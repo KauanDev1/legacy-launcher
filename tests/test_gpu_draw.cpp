@@ -1055,6 +1055,25 @@ TEST_CASE("quad lists without indices draw every quad, few or many", "[unit][vul
   CHECK(vk_errors.errors().empty());
 }
 
+TEST_CASE("a long frame is submitted as it is recorded, and draws the same", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.guest.put(kTextureBase, be_words({kRed, kGreen}));
+    f.set(front_buffer_fetch(kTextureBase, 2, 1));
+    f.vertices(fullscreen({0, 0, 1, 1}));
+    f.ps_constant(0, {1.25f, 0.5f, 0.0f, 0.0f});
+    for (int i = 0; i < 600; ++i) f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    CHECK(f.backend->draw_stats().submissions > 1);
+    // A sampler the draws in flight never used: its descriptor is written while they may still run.
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_texture());
+    REQUIRE(f.fatals.empty());
+    CHECK(at(f.read(), 16, 16) != kBlue);
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
 TEST_CASE("alpha test greater-equal discards", "[unit][vulkan][draw]") {
   ValidationErrors vk_errors;
   {

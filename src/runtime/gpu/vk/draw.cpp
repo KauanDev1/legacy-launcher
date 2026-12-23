@@ -159,6 +159,8 @@ uint32_t stencil_op(uint32_t xenos) { return uint32_t(VK_STENCIL_OP_KEEP) + (xen
 
 // Large enough that a frame's draws seldom fill it: a full ring submits and waits for the GPU.
 constexpr VkDeviceSize kRingInitialBytes = VkDeviceSize{32} << 20;
+// The draws recorded before the stream is handed to the GPU, so it works while the rest of the frame is recorded.
+constexpr uint32_t kDrawsPerSubmission = 256;
 // Indices of the quad list 0 .. kMostQuadVertices - 1 as triangles, shared by every quad list drawn without indices of
 // its own (the packet's count has 16 bits).
 constexpr uint32_t kMostQuadVertices = 0x10000;
@@ -470,6 +472,7 @@ struct DrawPath::Impl {
   VkDeviceSize ring_capacity = 0;
   VkDeviceSize ring_offset = 0;
   uint64_t ring_epoch = 1;  // bumped when the ring starts over: what was in it is gone
+  uint32_t unsubmitted = 0;  // draws recorded since the last submission
 
   // A stage's float constants as last put in the ring: the next draw with the same ones uses that copy.
   struct Constants {
@@ -616,7 +619,7 @@ struct DrawPath::Impl {
   // ring is full, and grows it when one draw needs more than it holds.
   Result<void> ring_reserve(VkDeviceSize bytes) {
     if (ring_offset + bytes <= ring_capacity) return {};
-    if (stream.recording()) LR_TRY(stream.flush());
+    LR_TRY(stream.flush());  // submissions in flight read the ring too
     restart_ring();
     if (bytes <= ring_capacity) return {};
     VkDeviceSize cap = ring_capacity;
@@ -916,6 +919,10 @@ struct DrawPath::Impl {
     } else {
       vkCmdDraw(cmd, vertex_count, 1, 0, 0);
     }
+    if (++unsubmitted >= kDrawsPerSubmission) {
+      unsubmitted = 0;
+      LR_TRY(stream.submit());
+    }
     ++stats.draws;
     if (on_1x) ++stats.redirected;
     stats.pipelines = pipelines->pipeline_count();
@@ -1171,6 +1178,7 @@ Result<void> DrawPath::draw(const RegisterFile& regs, const DrawInfo& info, cons
 DrawStats DrawPath::stats() const {
   DrawStats s = impl_->stats;
   s.transfers = impl_->edram.transfers();
+  s.submissions = impl_->stream.submissions();
   return s;
 }
 

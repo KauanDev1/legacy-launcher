@@ -394,3 +394,15 @@ Formato: o quê, por quê, custo se estiver errada.
 - Custo se errado: um cache que não é invalidado desenha com dados velhos. Cada um tem a sua regra de invalidação
   (anel reiniciado; quadro novo, `invalidate_range` ou despejo; mudança de dono de um tile) e um teste.
 
+### M21. Vários envios em voo dentro do quadro (desempenho, 2026-12-23; revisa M12)
+- O quê: o `CommandStream` passa a ter oito command buffers com fences próprias; o desenho envia sem esperar a cada
+  256 draws. Resolve, swap e `wait_idle` continuam esperando tudo. Os heaps de descritores ganham
+  `UPDATE_UNUSED_WHILE_PENDING`.
+- Por quê: com o M12 a GPU só começava quando a CPU terminava de gravar, e a CPU esperava a GPU no resolve (cerca de
+  15 ms por quadro medidos; 3 ms depois). Na mesma carga, 19 contra 22 quadros por segundo no mundo.
+- O que não foi feito: adiar o write-back do front buffer para quando o envio terminar. O jogo grava uma fence logo
+  depois do resolve, e o convidado só pode vê-la com os bytes já na memória, então a espera só mudaria de lugar; para
+  ganhar, as escritas de fence e as interrupções também teriam de ser adiadas, o que muda o processador de comandos.
+- Custo se errado: um objeto do host mudado ou destruído enquanto um envio o usa. Os testes rodam com a camada de
+  validação, que não cobre tudo (não aponta, por exemplo, a falta de `UPDATE_UNUSED_WHILE_PENDING`).
+

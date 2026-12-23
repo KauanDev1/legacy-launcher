@@ -36,6 +36,7 @@ struct DrawStats {
   uint64_t pipelines = 0;          // pipelines created so far
   bool last_fragment_stage = false;  // the last recorded draw's pipeline has a fragment stage
   uint64_t redirected = 0;  // draws through a multisampled surface drawn on the 1x surface on its tiles (draw.h)
+  uint64_t submissions = 0;  // command buffers submitted so far (stream.h)
   uint64_t transfers = 0;   // EDRAM ownership transfers recorded, by draws, clears and resolves (edram.h)
 };
 

@@ -60,8 +60,10 @@ Result<DescriptorHeap> create_descriptor_heap(VkDevice device, VkDescriptorType 
   binding.descriptorType = type;
   binding.descriptorCount = count;
   binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-  const VkDescriptorBindingFlags flags =
-      VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
+  // New entries are written while earlier submissions of the frame may still run (stream.h); none of those uses them.
+  const VkDescriptorBindingFlags flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+                                         VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                                         VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
   VkDescriptorSetLayoutBindingFlagsCreateInfo fci =
       make<VkDescriptorSetLayoutBindingFlagsCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO);
   fci.bindingCount = 1;

@@ -994,29 +994,33 @@ frame is captured` pinta o front buffer em tiles com um padrão por pixel e conf
 
 ## Fluxo de comandos (M3, Tarefa 20)
 
-`runtime/gpu/vk/stream.h` (`CommandStream`). Um command buffer compartilhado pelos draws, pelas limpezas e resolves
-da EDRAM e pela inicialização dos render targets, enviado em pontos de sincronização em vez de uma vez por operação.
-O envio (`flush`) submete o que foi gravado e espera a fence; acontece no resolve (os bytes do convidado precisam
-estar na CPU), no swap, no `wait_idle`, antes de todo trabalho próprio do cache de texturas (gancho
-`TextureCache::set_before_gpu_work`) e quando o anel de envio do desenho enche. Depois de um envio, a GPU não usa
-mais nada gravado antes, o que deixa as regras de tempo de vida simples:
+`runtime/gpu/vk/stream.h` (`CommandStream`). Command buffers compartilhados pelos draws, pelas limpezas e resolves
+da EDRAM e pela inicialização dos render targets, enviados em pontos de sincronização em vez de uma vez por operação.
+São oito, cada um com a sua fence, usados em rodízio (ADR 0005 M21):
 
-- tudo que um comando gravado pode usar é destruído por `defer`: roda depois do próximo envio concluído (na hora,
-  quando nada está gravado). O despejo LRU de render targets da EDRAM passa por aí;
-- uma regravação de descritor ou um reenvio de textura que comandos já gravados não podem ver vem depois de um
-  envio (o gancho do cache de texturas), então nenhum descritor é atualizado enquanto um command buffer que o usa
-  está pendente: todo envio é esperado antes da próxima mudança no host. Os heaps continuam update-after-bind,
-  porque um índice novo pode ser gravado enquanto o command buffer do quadro ainda está sendo gravado (nunca
-  enviado);
+- `submit()` entrega o que foi gravado à GPU e segue gravando noutro command buffer, sem esperar (só quando os oito
+  estão pendentes espera o mais antigo). O desenho o chama a cada 256 draws, para a GPU trabalhar enquanto a CPU grava
+  o resto do quadro;
+- `flush()` faz `submit()` e espera tudo. Acontece no resolve (os bytes do convidado precisam estar na CPU), no swap,
+  no `wait_idle`, antes de todo trabalho próprio do cache de texturas (gancho `TextureCache::set_before_gpu_work`) e
+  quando o anel de envio do desenho enche.
+
+O convidado não vê diferença: tudo o que um draw lê da memória dele é copiado na gravação, e nada que ele pode observar
+(memória de um resolve, fences, interrupções) sai antes de um `flush()`. As regras de tempo de vida:
+
+- tudo que um comando gravado ou enviado pode usar é destruído por `defer`: roda quando os envios gravados antes
+  terminam (na hora, quando não há nenhum). O despejo LRU de render targets da EDRAM passa por aí;
+- memória do host e descritores que um envio pendente lê só mudam depois de um `flush()`. Um descritor que nenhum
+  pendente usa (um índice novo do heap de samplers) pode ser escrito a qualquer momento: os heaps são update-after-bind
+  e update-unused-while-pending (`descriptorBindingUpdateUnusedWhilePending`, exigido do dispositivo);
 - só um render pass fica aberto por vez: `begin()` o fecha (transferências, limpezas e compute ficam fora de render
   passes) e `begin_render_pass()` mantém o aberto quando pedem o mesmo par (render pass, framebuffer).
 
 `request_stop` faz a espera da fence desistir (`Cancelled`); o fluxo fica abandonado e não envia mais nada. Na
 destruição, `drain()` espera o dispositivo ficar ocioso e roda o trabalho adiado.
 
-**Decisão (M3).** O envio espera a fence na hora, em vez de manter quadros em voo: o resolve precisa do resultado na
-CPU de qualquer jeito, e o jogo costuma resolver uma ou mais vezes por quadro. Quadros em voo (vários command buffers,
-anel de envio por quadro e reciclagem de descritores pela fence de cada um) ficam para quando o desempenho pedir.
+O apresentador ainda espera o próprio envio, e o resolve ainda espera a GPU: adiar o write-back do front buffer só
+tiraria a espera se as fences e interrupções que o jogo pede em seguida fossem adiadas junto (ADR 0005 M21).
 
 ## Desenho (M3, Tarefa 20)
 
@@ -1041,7 +1045,7 @@ em `GENERAL` com load/store, como os passes da EDRAM. O framebuffer é cacheado 
 adiada) quando a EDRAM despeja um alvo.
 
 **Anel de envio.** Um buffer visível pelo host com endereço de dispositivo, de 32 MiB que dobram até 512 MiB quando um
-draw pede mais; quando enche, o fluxo é enviado e o anel recomeça (zerado a cada envio concluído, com a GPU parada).
+draw pede mais; quando enche, o fluxo é enviado e esperado e o anel recomeça (zerado a cada `flush()`, com a GPU parada).
 As constantes float de um estágio iguais às do draw anterior reaproveitam a cópia que já está no anel (ADR 0005 M20).
 Por draw: as 256 constantes float do VS e as 256 do PS (registradores 0..255 e 256..511, como estão), o bloco
 compartilhado (índices dos heaps de textura e sampler de cada fetch constant usada, 0 nas outras; booleanos; laços;
