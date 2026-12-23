@@ -1034,3 +1034,88 @@ TEST_CASE("a backend fatal reaches GpuHooks::fatal through GpuSystem", "[unit][v
   }
   CHECK(vk_errors.errors().empty());
 }
+
+// --- fence waits ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Replaces volk's vkWaitForFences for the scope: the real wait runs first (so nothing stays pending), then `after`
+// decides the result the caller sees, given the number of earlier waits.
+class FakeFenceWait {
+ public:
+  explicit FakeFenceWait(std::function<VkResult(uint32_t)> after) : real_(vkWaitForFences) {
+    self_ = this;
+    after_ = std::move(after);
+    vkWaitForFences = [](VkDevice d, uint32_t n, const VkFence* f, VkBool32 all, uint64_t) -> VkResult {
+      const VkResult r = self_->real_(d, n, f, all, UINT64_MAX);
+      return r == VK_SUCCESS ? self_->after_(self_->calls_++) : r;
+    };
+  }
+  ~FakeFenceWait() { vkWaitForFences = real_; }
+  uint32_t calls() const { return calls_; }
+
+ private:
+  static inline FakeFenceWait* self_ = nullptr;
+  PFN_vkWaitForFences real_;
+  std::function<VkResult(uint32_t)> after_;
+  uint32_t calls_ = 0;
+};
+
+// A kSize x kSize linear k_8_8_8_8 front buffer at kTextureBase in texture fetch constant 0, as VdSwap describes it.
+RegList front_buffer_fetch() {
+  return {{gpu::kShaderConstantFetchBase + 0, 2u | ((kSize / 32) << 22)},
+          {gpu::kShaderConstantFetchBase + 1, 6u | (2u << 6) | kTextureBase},
+          {gpu::kShaderConstantFetchBase + 2, (kSize - 1) | ((kSize - 1) << 13)},
+          {gpu::kShaderConstantFetchBase + 3, (0u | (1u << 3) | (2u << 6) | (3u << 9)) << 1},
+          {gpu::kShaderConstantFetchBase + 4, 0},
+          {gpu::kShaderConstantFetchBase + 5, 1u << 9}};
+}
+
+}  // namespace
+
+TEST_CASE("a lost device during a resolve is fatal", "[unit][vulkan][draw]") {
+  Fixture f;
+  if (!f.ok) SKIP("no Vulkan ICD installed");
+  f.vertices(fullscreen());
+  f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+  REQUIRE(f.fatals.empty());
+  FakeFenceWait lost([](uint32_t) { return VK_ERROR_DEVICE_LOST; });
+  f.set(resolve_state(kDestBase));
+  f.backend->resolve(f.regs);
+  REQUIRE(lost.calls() > 0);
+  REQUIRE(f.fatals.size() == 1);
+  INFO(f.fatals.front());
+  CHECK(f.fatals.front().find("GPU resolve") != std::string::npos);
+  CHECK(f.fatals.front().find("vkWaitForFences") != std::string::npos);
+}
+
+TEST_CASE("a lost device during a swap is fatal", "[unit][vulkan][draw]") {
+  Fixture f;
+  if (!f.ok) SKIP("no Vulkan ICD installed");
+  f.set(front_buffer_fetch());
+  // Wait 0 is the front buffer upload, wait 1 the presenter's copy.
+  const uint32_t failing = GENERATE(0u, 1u);
+  INFO("failing wait " << failing);
+  FakeFenceWait lost([failing](uint32_t n) { return n >= failing ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; });
+  f.backend->swap(f.regs, kTextureBase, kSize, kSize);
+  REQUIRE(lost.calls() == failing + 1);
+  REQUIRE(f.fatals.size() == 1);
+  INFO(f.fatals.front());
+  CHECK(f.fatals.front().find("GPU swap") != std::string::npos);
+  CHECK(f.fatals.front().find("vkWaitForFences") != std::string::npos);
+}
+
+TEST_CASE("a stop request during a fence wait is not fatal", "[unit][vulkan][draw]") {
+  Fixture f;
+  if (!f.ok) SKIP("no Vulkan ICD installed");
+  f.vertices(fullscreen());
+  f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+  FakeFenceWait stopping([&f](uint32_t) {
+    f.backend->request_stop();
+    return VK_TIMEOUT;
+  });
+  f.set(resolve_state(kDestBase));
+  f.backend->resolve(f.regs);
+  CHECK(stopping.calls() == 1);
+  CHECK(f.fatals.empty());
+}

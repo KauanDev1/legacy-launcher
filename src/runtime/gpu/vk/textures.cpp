@@ -265,8 +265,7 @@ struct TextureCache::Impl {
     si.pCommandBuffers = &cmd;
     if (VkResult r = vkQueueSubmit(device.graphics_queue(), 1, &si, fence); r != VK_SUCCESS)
       return vk_error("vkQueueSubmit (textures)", r);
-    if (!wait_fence(device.device(), fence, stop))
-      return Error{ErrorCode::Cancelled, "texture upload abandoned: the GPU is stopping", ""};
+    LR_TRY(wait_fence(device.device(), fence, stop));
     vkResetFences(device.device(), 1, &fence);
     return {};
   }

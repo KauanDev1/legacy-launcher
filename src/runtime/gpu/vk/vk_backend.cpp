@@ -72,11 +72,11 @@ struct VkBackend::Impl {
   bool failed = false;  // a fatal was reported: no more work
   // request_stop (another thread): fence waits give up, swap() does nothing more.
   std::atomic<bool> stopping{false};
-  bool abandoned = false;  // an upload wait gave up: its fence may still be pending, nothing more is submitted
+  bool abandoned = false;  // an upload wait gave up: its fence may still be pending: nothing more is submitted
 
   explicit Impl(Device d) : device(std::move(d)) {}
 
-  // A draw or resolve error: Cancelled (stopping) is dropped; anything else is a guest fatal (exit 5) through
+  // A draw, resolve or swap error: Cancelled (stopping) is dropped; anything else is a guest fatal (exit 5) through
   // GpuSystem, naming it, and the backend does no more work. Without a handler (a backend used on its own), stderr.
   void report(const char* what, const Error& e) {
     if (e.code == ErrorCode::Cancelled) return;
@@ -201,9 +201,9 @@ struct VkBackend::Impl {
     si.pCommandBuffers = &cmd;
     if (VkResult r = vkQueueSubmit(device.graphics_queue(), 1, &si, fence); r != VK_SUCCESS)
       return vk_error("vkQueueSubmit (front buffer upload)", r);
-    if (!wait_fence(d, fence, &stopping)) {
+    if (auto r = wait_fence(d, fence, &stopping); !r) {
       abandoned = true;
-      return Error{ErrorCode::Cancelled, "front buffer upload abandoned: the GPU is stopping", ""};
+      return r.error();
     }
     vkResetFences(d, 1, &fence);
     frame_written = true;
@@ -219,6 +219,7 @@ struct VkBackend::Impl {
     }
     const uint64_t n = ++swaps;
     present_front_buffer(regs, phys, w, h);
+    if (failed) return;
     if (textures) textures->begin_frame();
     if (options.screenshot_after != 0 && n == options.screenshot_after && !stopping.load(std::memory_order_acquire)) {
       Result<void> written = presenter->capture_png(options.screenshot_path);
@@ -248,10 +249,10 @@ struct VkBackend::Impl {
     std::memcpy(staging_map, rgba.value().data(), rgba.value().size());
     vmaFlushAllocation(device.allocator(), staging_alloc, 0, VkDeviceSize{w} * h * 4);
     if (auto r = upload(w, h); !r) {
-      if (!abandoned) std::fprintf(stderr, "error: [gpu] swap: %s\n", r.error().message.c_str());
+      report("swap", r.error());
       return;
     }
-    presenter->present(frame, w, h);
+    if (auto r = presenter->present(frame, w, h); !r) report("swap", r.error());
   }
 };
 

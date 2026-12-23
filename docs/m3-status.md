@@ -184,6 +184,8 @@ Revisão do repositório inteiro antes da conferência visual, já no Linux nati
 Correções, cada uma com teste:
 - a instalação recusa uma raiz com `game/`, `work/generated/` ou `work/build/` de outra pessoa, em vez de apagar a
   pasta (`claim_data_root`, `docs/pipeline.md`);
+- um dispositivo Vulkan perdido durante uma espera por fence encerra com saída 5; antes era tratado como parada
+  pedida, e o jogo seguia com a imagem congelada;
 
 ## Observações de processo
 

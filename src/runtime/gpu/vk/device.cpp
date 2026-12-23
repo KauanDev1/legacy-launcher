@@ -110,16 +110,15 @@ std::string check_device_limits(const VkPhysicalDeviceLimits& limits) {
   return {};
 }
 
-bool wait_fence(VkDevice device, VkFence fence, const std::atomic<bool>* stop) {
+Result<void> wait_fence(VkDevice device, VkFence fence, const std::atomic<bool>* stop) {
   constexpr std::uint64_t kSliceNs = 100'000'000;
   for (;;) {
     const VkResult r = vkWaitForFences(device, 1, &fence, VK_TRUE, kSliceNs);
-    if (r == VK_SUCCESS) return true;
-    if (r != VK_TIMEOUT) {
-      log::error("[gpu] vkWaitForFences failed (VkResult " + std::to_string(r) + ")");
-      return false;
-    }
-    if (stop != nullptr && stop->load(std::memory_order_acquire)) return false;
+    if (r == VK_SUCCESS) return {};
+    if (r != VK_TIMEOUT)
+      return Error{ErrorCode::Internal, "vkWaitForFences failed (VkResult " + std::to_string(r) + ")", ""};
+    if (stop != nullptr && stop->load(std::memory_order_acquire))
+      return Error{ErrorCode::Cancelled, "submission abandoned: the GPU is stopping", ""};
   }
 }
 

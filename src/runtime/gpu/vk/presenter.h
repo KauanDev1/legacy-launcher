@@ -38,7 +38,9 @@ class Presenter {
   Presenter& operator=(const Presenter&) = delete;
   ~Presenter();
 
-  void present(VkImage frame, uint32_t w, uint32_t h);
+  // Errors: Cancelled when the stop flag ended the wait; Internal when the submission or its wait failed (device lost).
+  // Window problems (a swapchain that cannot be created, acquired or presented) are logged and only skip the window.
+  Result<void> present(VkImage frame, uint32_t w, uint32_t h);
   // The last presented frame as an RGBA PNG (runtime/gpu/screenshot.h). Error before the first present().
   Result<void> capture_png(const std::filesystem::path& path);
 

@@ -711,7 +711,8 @@ A saída ordenada tem limite. Ao começar, ela inicia uma thread de guarda que e
 três sinais, por até 5 s. Se chegar um segundo sinal, ou se o tempo acabar antes da saída, a guarda escreve
 `[game] shutdown timed out` e sai na hora por `exit_now`, com o mesmo código. Isso cobre uma thread da GPU presa no
 backend ou um driver que não responde. As esperas por fence do `Presenter` e do `VkBackend` também têm limite: esperam
-em fatias de 100 ms (`wait_fence`, `device.h`) e desistem quando `request_stop` foi chamado. O quadro é então
+em fatias de 100 ms (`wait_fence`, `device.h`) e desistem com `Cancelled` quando `request_stop` foi chamado. Uma espera
+que falha (dispositivo perdido) é outro erro, `Internal`, e é fatal (saída 5), no draw, no resolve ou no swap. O quadro é então
 abandonado e nada mais é enviado à GPU. Só a espera final pelo dispositivo ocioso, na destruição, fica sem limite
 próprio; a guarda cobre essa espera. Para os testes, `--gpu test-stall` instala um backend cujo primeiro `swap()`
 nunca volta (`shutdown is bounded when the GPU thread hangs`). Fechar a

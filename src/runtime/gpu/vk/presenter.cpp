@@ -280,12 +280,12 @@ Result<void> Presenter::ensure_last_frame(uint32_t w, uint32_t h) {
   return {};
 }
 
-void Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
-  if (device_ == nullptr || abandoned_ || frame == VK_NULL_HANDLE || w == 0 || h == 0) return;
+Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
+  if (device_ == nullptr || abandoned_ || frame == VK_NULL_HANDLE || w == 0 || h == 0) return {};
   const VkDevice d = device_->device();
   if (auto r = ensure_last_frame(w, h); !r) {
     log::error("[gpu] present: " + r.error().message);
-    return;
+    return {};
   }
 
   // Window: the swapchain image this frame goes to (none when minimised, out of date or not ready in time).
@@ -377,10 +377,8 @@ void Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &rendered_[index];
   }
-  if (VkResult r = vkQueueSubmit(device_->graphics_queue(), 1, &si, fence_); r != VK_SUCCESS) {
-    log::error("[gpu] present: vkQueueSubmit failed (VkResult " + std::to_string(r) + ")");
-    return;
-  }
+  if (VkResult r = vkQueueSubmit(device_->graphics_queue(), 1, &si, fence_); r != VK_SUCCESS)
+    return vk_error("vkQueueSubmit (present)", r);
   if (index != UINT32_MAX) {
     VkPresentInfoKHR pi = make<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
     pi.waitSemaphoreCount = 1;
@@ -392,12 +390,13 @@ void Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_ = true;
     else if (r != VK_SUCCESS) log::error("[gpu] vkQueuePresentKHR: " + std::to_string(r));
   }
-  if (!wait_fence(d, fence_, stop_)) {
-    abandoned_ = true;  // stopping (or device lost): this frame is dropped and the presenter does nothing more
-    return;
+  if (auto r = wait_fence(d, fence_, stop_); !r) {
+    abandoned_ = true;  // stopping or device lost: this frame is dropped and the presenter does nothing more
+    return r.error();
   }
   vkResetFences(d, 1, &fence_);
   ++frames_;
+  return {};
 }
 
 Result<void> Presenter::capture_png(const std::filesystem::path& path) {
@@ -436,9 +435,9 @@ Result<void> Presenter::capture_png(const std::filesystem::path& path) {
   si.pCommandBuffers = &cmd_;
   VkResult r = vkQueueSubmit(device_->graphics_queue(), 1, &si, fence_);
   if (r == VK_SUCCESS) {
-    if (!wait_fence(d, fence_, stop_)) {
+    if (auto waited = wait_fence(d, fence_, stop_); !waited) {
       abandoned_ = true;  // the copy may still run: the buffer is left to the device teardown
-      return Error{ErrorCode::Cancelled, "cannot capture " + path.string() + ": the GPU is stopping", ""};
+      return Error{waited.error().code, "cannot capture " + path.string() + ": " + waited.error().message, ""};
     }
     vkResetFences(d, 1, &fence_);
   }

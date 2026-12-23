@@ -103,9 +103,9 @@ Result<void> CommandStream::flush() {
   si.pCommandBuffers = &cmd_;
   if (VkResult r = vkQueueSubmit(device_.graphics_queue(), 1, &si, fence_); r != VK_SUCCESS)
     return vk_error("vkQueueSubmit", r);
-  if (!wait_fence(device_.device(), fence_, stop_)) {
+  if (auto r = wait_fence(device_.device(), fence_, stop_); !r) {
     abandoned_ = true;
-    return Error{ErrorCode::Cancelled, "command stream: submission abandoned, the GPU is stopping", ""};
+    return r.error();
   }
   vkResetFences(device_.device(), 1, &fence_);
   ++submissions_;
