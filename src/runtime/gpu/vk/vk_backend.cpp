@@ -389,6 +389,10 @@ void VkBackend::set_overlay(OverlayPixels overlay) {
   if (impl_) impl_->presenter->set_overlay(std::move(overlay));
 }
 
+void VkBackend::set_dialog(OverlayPixels dialog) {
+  if (impl_) impl_->presenter->set_dialog(std::move(dialog));
+}
+
 VkBackend::ScreenInfo VkBackend::screen_info() const {
   ScreenInfo info;
   if (!impl_) return info;

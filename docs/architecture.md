@@ -528,7 +528,10 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   `XAudioGetVoiceCategoryVolume` escreve `1.0f`, o ducker responde volume cheio (`XAudioEnableDucker` 0; nível,
   limiar e tempos 1.0 em `f1`), `XMACreateContext` entrega uma entrada do vetor XMA (ver "Áudio"); `exports/xam_ui.cpp` — `XamShowMessageBoxUI` imprime
   `[game] message box: <título> — <texto> [<botões>]` no stderr e pergunta a `Kernel::message_box_handler`: com janela,
-  um diálogo do SDL na thread principal (a thread do jogo espera; fechar sem responder dá `ERROR_CANCELLED`); sem janela,
+  um diálogo desenhado sobre a imagem do jogo (`runtime/dialog.h`, com a fonte de `runtime/text_font.h`) e respondido pelo
+  teclado, pelo mouse ou pelo controle enquanto o jogo vê um controle parado (`Input::divert`); a thread do jogo que perguntou
+  espera e a janela segue atendida. Se a fonte não escreve o texto (só letras latinas), sem Vulkan, ou se a imagem não muda há
+  3 s, o diálogo é uma janela do SDL (`zenity`), e a do jogo fica parada até a resposta; sem janela,
   vale o botão em foco, ou o `n`-ésimo com `--answer <n>`. `XamShowSigninUI` dá sucesso (o perfil local já está
   conectado), `XamShowKeyboardUI` pergunta a `Kernel::text_prompt_handler`: com janela, uma caixa do zenity ou do kdialog
   (`runtime/text_dialog.h`; cancelar dá `ERROR_CANCELLED`); sem janela, ou sem nenhum dos dois, vale o texto padrão.
@@ -718,9 +721,9 @@ quadro de volta e grava um PNG RGBA (`runtime/gpu/screenshot.h`, stb_image_write
 `[gpu] screenshot after n swaps: <png>` no stderr e sai com 0 pela thread da GPU, como o `--exit-after-swaps`
 (saída 2 se o arquivo não puder ser gravado).
 
-**`--resolution-scale <1|2|3>`** (padrão 1; `VkBackendOptions::resolution_scale`; ADR 0005 M25): o 1280×720 do jogo é
-rasterizado e apresentado em 2560×1440 ou 3840×2160, e o que o convidado lê de volta continua 1x (seções "EDRAM" e
-"Desenho"). Outro valor é erro de uso (saída 2). Não há o que consultar no dispositivo para oferecer as três: o mínimo
+**`--resolution-scale <1|1.5|2|3>`** (padrão 1; `VkBackendOptions::resolution_scale`; ADR 0005 M25): o 1280×720 do jogo é
+rasterizado e apresentado em 1920×1080, 2560×1440 ou 3840×2160, e o que o convidado lê de volta continua 1x (seções "EDRAM" e
+"Desenho"). Outro valor é erro de uso (saída 2). Não há o que consultar no dispositivo para oferecê-las: o mínimo
 garantido do Vulkan (`maxImageDimension2D`, framebuffer e viewport de 4096) já comporta 3 × 1280, e a altura das
 imagens é limitada ao que o dispositivo aceita. O que muda é a memória de vídeo e o trabalho da GPU. O apresentador
 reduz o quadro para a janela com um blit linear: em 3x numa janela de 1280×720 ele pula pixels.
@@ -802,7 +805,7 @@ laços, saltos ou endereçamento relativo de temporários contam como "varia". O
 estêncil, blend, alpha test) age igual por amostra nos dois caminhos e não entra na condição. Os contadores estão em
 `DrawStats::redirected` e `DrawStats::transfers`.
 
-**Escala de resolução interna** (ADR 0005 M25). Com `Edram::create(..., scale)` em 2 ou 3, cada imagem do host tem
+**Escala de resolução interna** (ADR 0005 M25). Com `Edram::create(..., scale)` em 1,5, 2 ou 3 (`vk/scale.h`), cada imagem do host tem
 `scale` × `scale` pixels por pixel do convidado (`RenderTarget::width`/`height` continuam em pixels do convidado,
 `host_width`/`host_height` são os da imagem). Retângulos, linhas e tiles seguem em pixels do convidado; só o que vai ao
 Vulkan é multiplicado. O que cada operação faz:

@@ -103,6 +103,7 @@
 #include "runtime/host_stats.h"
 #include "runtime/key_glyphs.h"
 #include "runtime/loader.h"
+#include "runtime/dialog.h"
 #include "runtime/overlay.h"
 #include "runtime/text_dialog.h"
 #include "runtime/write_watch.h"
@@ -572,7 +573,9 @@ SDL_Window* create_window(bool vulkan, bool fullscreen) {
   return win;
 }
 
-// Message boxes: a guest thread asks and waits; the main thread, the only one that may show SDL dialogs, answers.
+// Message boxes: a guest thread asks and waits; the main thread shows the box over the game's picture (runtime/dialog.h) and
+// goes on attending the window. A box the picture cannot show (another script, no Vulkan, a guest that stopped drawing)
+// is a window of SDL's.
 class MessageBoxes {
  public:
   // On a guest thread.
@@ -583,21 +586,83 @@ class MessageBoxes {
     answered_.wait(lock, [&] { return box_ == nullptr; });
     return answer_;
   }
-  bool pending() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return box_ != nullptr;
+
+  // The rest on the main thread. True while a box is open: the mouse is for it.
+  bool open() const { return dialog_.has_value(); }
+  void mouse(SDL_Window* window, const SDL_Event& ev) {
+    if (!dialog_) return;
+    const bool click = ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT;
+    if (!click && ev.type != SDL_MOUSEMOTION) return;
+    int w = 0, h = 0;  // where the mouse is counted, and the picture's pixels: not the same on a scaled desktop
+    SDL_GetWindowSize(window, &w, &h);
+    if (w <= 0 || h <= 0) return;
+    const int x = ev.type == SDL_MOUSEMOTION ? ev.motion.x : ev.button.x, y = ev.type == SDL_MOUSEMOTION ? ev.motion.y : ev.button.y;
+    if (dialog_->mouse(view_, width_, height_, static_cast<int>(int64_t{x} * width_ / w), static_cast<int>(int64_t{y} * height_ / h), click))
+      finish(dialog_->answer());
   }
-  // On the main thread, once per event loop turn.
-  void show_pending(SDL_Window* window) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (box_ == nullptr) return;
-    answer_ = show(window, *box_);
-    box_ = nullptr;
-    answered_.notify_all();
+  // Once per event loop turn. True when a box has just opened.
+  bool update(SDL_Window* window) {
+    bool opened = false;
+    if (!dialog_) {
+      const lr::kernel::MessageBox* box = nullptr;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        box = box_;  // stays until it is answered
+      }
+      if (box == nullptr) return false;
+      opened = true;
+      if (g_vk_backend != nullptr) dialog_ = Dialog::open(*box);
+      if (!dialog_) {
+        answer(show_window(window, *box));
+        return true;
+      }
+      asked_ = box;
+      drawn_ = false;
+      swaps_ = gpu_swaps();
+      since_ = std::chrono::steady_clock::now();
+      input().divert(true);
+    }
+    while (const auto e = input().next_diverted())
+      if (dialog_->press(*e)) {
+        finish(dialog_->answer());
+        return opened;
+      }
+    // Nobody sees a dialog on a picture that does not change.
+    if (const uint64_t now = gpu_swaps(); now != swaps_) {
+      swaps_ = now;
+      since_ = std::chrono::steady_clock::now();
+    } else if (std::chrono::steady_clock::now() - since_ > std::chrono::seconds(3)) {
+      finish(show_window(window, *asked_));
+      return opened;
+    }
+    const auto screen = g_vk_backend->screen_info();
+    if (!drawn_ || focus_ != dialog_->focus() || width_ != screen.window_width || height_ != screen.window_height) {
+      drawn_ = true;
+      focus_ = dialog_->focus();
+      width_ = screen.window_width;
+      height_ = screen.window_height;
+      view_ = dialog_->render(width_, height_);
+      g_vk_backend->set_dialog({view_.image.width, view_.image.height, view_.image.rgba, true});
+    }
+    return opened;
   }
 
  private:
-  static std::optional<uint32_t> show(SDL_Window* window, const lr::kernel::MessageBox& box) {
+  static lr::kernel::Input& input() { return lr::kernel::kernel().input(); }
+  static uint64_t gpu_swaps() { return lr::kernel::kernel().gpu().swaps(); }
+  void answer(std::optional<uint32_t> a) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    answer_ = a;
+    box_ = nullptr;
+    answered_.notify_all();
+  }
+  void finish(std::optional<uint32_t> a) {
+    g_vk_backend->set_dialog({});
+    dialog_.reset();
+    input().divert(false);
+    answer(a);
+  }
+  static std::optional<uint32_t> show_window(SDL_Window* window, const lr::kernel::MessageBox& box) {
     std::vector<SDL_MessageBoxButtonData> buttons;
     for (size_t i = 0; i < box.buttons.size(); ++i)
       buttons.push_back({i == box.focus ? Uint32{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT} : Uint32{0},
@@ -618,6 +683,14 @@ class MessageBoxes {
   std::condition_variable answered_;
   const lr::kernel::MessageBox* box_ = nullptr;
   std::optional<uint32_t> answer_;
+  // The main thread's.
+  std::optional<Dialog> dialog_;
+  const lr::kernel::MessageBox* asked_ = nullptr;
+  Dialog::View view_;
+  bool drawn_ = false;
+  uint32_t focus_ = 0, width_ = 0, height_ = 0;  // of view_
+  uint64_t swaps_ = 0;
+  std::chrono::steady_clock::time_point since_;  // the picture last changed
 };
 
 // What the gamepad in use has printed on it, for the hints.
@@ -656,13 +729,14 @@ class HostInput {
     });
   }
 
-  void event(const SDL_Event& ev) {
+  // `dialog`: one of our own is open, and its Esc is not the game's.
+  void event(const SDL_Event& ev, bool dialog) {
     switch (ev.type) {
       case SDL_KEYDOWN:
       case SDL_KEYUP:
         if (own_key(ev.key)) break;
         // Esc pauses (Start) and frees the mouse; in a menu it closes it (B), and the mouse goes back to the game.
-        if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0 &&
+        if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0 && !dialog &&
             (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE ||
              controls_.action_of(static_cast<uint32_t>(ev.key.keysym.scancode)) == lr::controls::Action::Pause)) {
           if (input().screen() == lr::kernel::PadScreen::World) {
@@ -739,6 +813,7 @@ class HostInput {
     }
   }
 
+  bool captured() const { return captured_; }
   void capture(bool on) {
     if (on == captured_ || (on && SDL_SetRelativeMouseMode(SDL_TRUE) != 0)) return;
     if (!on) {
@@ -793,17 +868,25 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
     done = true;
   });
   bool closed = false;
+  bool give_back = false;  // a message box took the mouse from the game
   HostInput host(window);
   while (!done && !closed) {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
       closed = closed || ev.type == SDL_QUIT;
-      host.event(ev);
+      const bool of_mouse = ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP;
+      if (of_mouse && boxes.open()) boxes.mouse(window, ev);
+      else host.event(ev, boxes.open());
     }
     host.update();
-    if (boxes.pending()) {
+    const bool captured = host.captured();
+    if (boxes.update(window) && captured) {
       host.capture(false);
-      boxes.show_pending(window);
+      give_back = true;
+    }
+    if (give_back && !boxes.open()) {
+      host.capture(true);
+      give_back = false;
     }
     SDL_WaitEventTimeout(nullptr, 5);  // until input: the mouse's motion must reach the next frame
   }

@@ -49,6 +49,12 @@ menu, 70 a 85 olhando para o céu e perto de 60 no meio da grama. O jogo não ac
 segundo com 60 e com 120, e a mesma caminhada de 3 s dá a mesma distância. Ligar o mostrador não mudou o FPS além da
 variação normal. O launcher parado gastava 23% de um núcleo (redesenhava à toa) e agora gasta 1%.
 
+**Avisos do jogo** (2026-12-23): o dono relatou queda ao criar um mundo. Os dois registros acabam logo depois do aviso do
+modo Criativo, sem falha nem saída anotada (fato). O aviso era uma janela do `zenity`, e a do jogo ficava sem ser atendida
+até a resposta (fato); que o sistema a tenha dado como travada é o mais provável, não provado (palpite). Agora o aviso é
+desenhado dentro do jogo (`src/runtime/dialog.*`, `docs/architecture.md`). Conferido no jogo: criar um mundo Criativo com OK,
+voltar com Esc, e as duas perguntas de "Sair do Jogo". Digitar o nome do mundo ainda usa o `zenity`.
+
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca
 entram no repositório. A regra sobre código, microcódigo e arquivos do jogo não mudou.

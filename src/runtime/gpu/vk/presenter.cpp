@@ -319,8 +319,8 @@ Result<void> Presenter::draw_screen(const ScreenPass::Target& target) {
                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   {
     std::lock_guard<std::mutex> lock(shared_->mutex);
-    if (shared_->overlay) screen_->set_overlay(std::move(*shared_->overlay));
-    shared_->overlay.reset();
+    if (std::exchange(shared_->changed, false))
+      screen_->set_overlay(shared_->dialog.rgba.empty() ? shared_->overlay : shared_->dialog);
   }
   LR_TRY(screen_->record(cmd_, last_, last_w_, last_h_, target, picture_));
   image_barrier(cmd_, last_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -332,6 +332,13 @@ Result<void> Presenter::draw_screen(const ScreenPass::Target& target) {
 void Presenter::set_overlay(OverlayPixels overlay) {
   std::lock_guard<std::mutex> lock(shared_->mutex);
   shared_->overlay = std::move(overlay);
+  shared_->changed = true;
+}
+
+void Presenter::set_dialog(OverlayPixels dialog) {
+  std::lock_guard<std::mutex> lock(shared_->mutex);
+  shared_->dialog = std::move(dialog);
+  shared_->changed = true;
 }
 
 Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {

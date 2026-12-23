@@ -15,7 +15,7 @@
 //
 // With an internal resolution scale (Edram::scale, ADR 0005 M25) everything is computed in guest pixels as at 1x;
 // the viewport and scissor are multiplied by the scale last, lines are that wide, the polygon offset's slope term is
-// multiplied by it and pixel shaders divide FragCoord by it.
+// multiplied by it and pixel shaders see the guest pixel that owns their FragCoord.
 //
 // The pure helpers below (no device) are what the tests check one by one.
 //

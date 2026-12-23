@@ -64,6 +64,7 @@ class Presenter {
     pacing_ = pacing;
   }
   void set_overlay(OverlayPixels overlay);  // any thread: over the next frame, until the next one; empty: none
+  void set_dialog(OverlayPixels dialog);    // the same, shown instead of the overlay while there is one
   VkExtent2D window_extent() const { return extent_; }
   uint32_t frame_width() const { return last_w_; }
   uint32_t frame_height() const { return last_h_; }
@@ -85,7 +86,8 @@ class Presenter {
 
   struct Shared {
     std::mutex mutex;
-    std::optional<OverlayPixels> overlay;  // set and not taken yet
+    OverlayPixels overlay, dialog;
+    bool changed = false;  // since the screen pass took one
   };
   std::unique_ptr<Shared> shared_ = std::make_unique<Shared>();  // movable
   std::optional<ScreenPass> screen_;

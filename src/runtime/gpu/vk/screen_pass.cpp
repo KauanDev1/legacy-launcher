@@ -386,8 +386,8 @@ Result<void> ScreenPass::record(VkCommandBuffer cmd, VkImage frame, uint32_t w, 
   push.picture[3] = float(ph);
   if (!overlay_.rgba.empty()) {
     const uint32_t margin = std::max(4u, th / 90);
-    push.overlay[0] = float(margin);
-    push.overlay[1] = float(margin);
+    push.overlay[0] = float(!overlay_.centered ? margin : tw > overlay_w_ ? (tw - overlay_w_) / 2 : 0);
+    push.overlay[1] = float(!overlay_.centered ? margin : th > overlay_h_ ? (th - overlay_h_) / 2 : 0);
     push.overlay[2] = float(overlay_w_);
     push.overlay[3] = float(overlay_h_);
   }

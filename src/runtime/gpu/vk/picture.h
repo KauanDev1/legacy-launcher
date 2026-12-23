@@ -22,6 +22,7 @@ constexpr Pacing pacing_for(bool vsync, int fps) { return !vsync ? Pacing::Tear 
 struct OverlayPixels {
   uint32_t width = 0, height = 0;
   std::vector<uint8_t> rgba;  // straight alpha
+  bool centered = false;      // in the window; else at its top left
 };
 
 }  // namespace lr::gpu::vk

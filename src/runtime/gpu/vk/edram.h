@@ -9,7 +9,7 @@
 // of half its size). Colour and depth have separate owners: a colour surface read as depth, or the other way round, is
 // not emulated, nor is a 32bpp surface read as 64bpp. There is no per-pixel interlock path.
 //
-// Internal resolution scale (ADR 0005 M25): (scale.h): with scale 1.5, 2 or 3 every host image has that many pixels per guest pixel
+// Internal resolution scale (ADR 0005 M25, scale.h): with scale 1.5, 2 or 3 every host image has that many pixels per guest pixel
 // on each side. Everything this class is told (rectangles, rows, tiles) stays in guest pixels; transfers keep each host
 // pixel's place inside its guest pixel, resolves write the guest bytes of a 1x run (the average of a pixel's host
 // pixels for colour, one of them for depth and stencil), and resolved_picture is the scaled one.

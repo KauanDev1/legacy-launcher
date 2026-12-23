@@ -298,4 +298,18 @@ TEST_CASE("the performance display sits at the top left", "[unit][vulkan]") {
   CHECK(shot.at(10, 20) == Rgb{40, 40, 40});
   s.presenter().set_overlay({});
   CHECK(s.shot().at(10, 10) == Rgb{40, 40, 40});
+
+  // A dialog takes its place, in the middle.
+  s.presenter().set_overlay(fill(50, 20, 255));
+  auto dialog = fill(100, 40, 255);
+  dialog.centered = true;
+  s.presenter().set_dialog(dialog);
+  shot = s.shot();
+  CHECK(shot.at(10, 10) == Rgb{40, 40, 40});
+  CHECK(shot.at(110, 70) == Rgb{240, 240, 240});
+  CHECK(shot.at(209, 109) == Rgb{240, 240, 240});
+  CHECK(shot.at(109, 70) == Rgb{40, 40, 40});
+  CHECK(shot.at(210, 109) == Rgb{40, 40, 40});
+  s.presenter().set_dialog({});
+  CHECK(s.shot().at(10, 10) == Rgb{240, 240, 240});
 }

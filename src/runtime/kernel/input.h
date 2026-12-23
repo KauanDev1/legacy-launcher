@@ -107,6 +107,11 @@ class Input {
   PointerMotion take_view_motion();
   bool mouse_turns_view() const;
 
+  // While on, the guest sees a controller at rest and next_diverted() has what is pressed, as in a menu: one of our own
+  // dialogs is open. Turned off, the guest goes on seeing nothing until everything held then is released.
+  void divert(bool on);
+  std::optional<PadElement> next_diverted();
+
   // The last input came from the keyboard or the mouse, not from a gamepad: the hints show keys.
   bool keyboard_active() const;
 
@@ -149,7 +154,10 @@ class Input {
   std::vector<ScriptedPress> script_;
   uint64_t swaps_ = 0;
   uint32_t scripted_ = 0;  // elements the script holds, one bit per PadElement
-  uint32_t elements_ = 0;  // elements pressed as of the last refresh
+  uint32_t elements_ = 0;  // elements the guest sees pressed as of the last refresh
+  uint32_t held_ = 0;      // elements really pressed
+  bool diverting_ = false, muted_ = false;  // muted: the guest sees nothing pressed
+  std::deque<PadElement> diverted_;
   PadState state_;
   std::deque<PadKeystroke> keystrokes_;
 };

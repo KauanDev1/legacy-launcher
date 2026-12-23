@@ -207,6 +207,26 @@ void Input::key(uint32_t scancode, bool down) {
   refresh();
 }
 
+void Input::divert(bool on) {
+  std::lock_guard lock(mutex_);
+  if (on == diverting_) return;
+  diverting_ = on;
+  muted_ = true;
+  diverted_.clear();
+  mouse_.clear();
+  pointer_ = view_ = {};
+  if (!on) keys_.clear();  // a key means something else to the guest: it counts when pressed again
+  refresh();
+}
+
+std::optional<PadElement> Input::next_diverted() {
+  std::lock_guard lock(mutex_);
+  if (diverted_.empty()) return std::nullopt;
+  const PadElement e = diverted_.front();
+  diverted_.pop_front();
+  return e;
+}
+
 void Input::release_all() {
   std::lock_guard lock(mutex_);
   keys_.clear();
@@ -257,6 +277,7 @@ PadScreen Input::screen() const {
 }
 
 PadScreen Input::screen_locked() const {
+  if (diverting_) return PadScreen::List;
   if (!menu_probe_ || !menu_probe_()) return PadScreen::World;
   return pointer_seen_ && Clock::now() - *pointer_seen_ < kPointerTimeout ? PadScreen::Pointer : PadScreen::List;
 }
@@ -396,11 +417,21 @@ void Input::refresh() {
     s.rx = axis(r.x, r.y != 0);
     s.ry = axis(r.y, r.x != 0);
   }
+  uint32_t now = held | elements_of(pad_);
+  const uint32_t pressed = now & ~std::exchange(held_, now);
+  if (diverting_)
+    for (uint8_t i = 0; i < 32; ++i)
+      if (((pressed >> i) & 1) != 0) diverted_.push_back(static_cast<PadElement>(i));
+  if (!diverting_ && now == 0) muted_ = false;
+  if (muted_) {
+    s = PadState{};
+    s.packet = state_.packet;
+    now = 0;
+  }
   if (s == state_) return;
   ++s.packet;
   state_ = s;
 
-  const uint32_t now = held | elements_of(pad_);
   const uint32_t before = std::exchange(elements_, now);
   auto push = [this](uint16_t vk, bool down) {
     if (vk == 0) return;
