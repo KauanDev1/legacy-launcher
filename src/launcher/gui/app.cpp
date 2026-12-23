@@ -19,6 +19,7 @@
 #include "pipeline/game_exit.h"
 #include "pipeline/pipeline.h"
 #include "pipeline/process.h"
+#include "pipeline/stages/build_stage.h"
 #include "pipeline/state.h"
 
 namespace lr::gui {
@@ -93,6 +94,7 @@ void App::refresh_from_disk() {
   const DataPaths p = DataPaths::from_root(settings_.root);
   auto store = pipeline::StateStore::load(p.state_file);
   build_ready_ = false;
+  sound_ready_ = pipeline::has_ffmpeg_headers();
   if (!store) {
     add_log("[ERROR] state.toml ilegível: " + store.error().message);
     return;
@@ -611,6 +613,12 @@ void App::draw_play_card(float height) {
       caption = "Escolha a imagem ISO do jogo e clique em Instalar para gerar o executável nativo.";
   }
   if (!tight) widgets::text_wrapped(f.small, rgb(theme::kMuted), caption);
+  if (!tight && !sound_ready_ && !busy && !has_error && !game_running_) {
+    widgets::text_wrapped(f.small, rgb(theme::kWarning),
+                          build_ready_ ? "Sem o FFmpeg, a música fica muda. Instale-o e clique em Instalar outra vez."
+                                       : "Para ter música, instale o FFmpeg antes (veja o README).");
+    widgets::tooltip_for_last_item("Arch, Manjaro: ffmpeg\nDebian, Ubuntu: libavcodec-dev\nFedora: libavcodec-free-devel");
+  }
   if (game_error_)
     widgets::error_alert("game_error", "Não foi possível iniciar o jogo", game_error_->message, game_error_->hint);
 

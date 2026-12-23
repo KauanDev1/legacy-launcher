@@ -48,9 +48,29 @@ It is playable, and still in development. Expect bugs, and keep a copy of worlds
 - Linux on an x86-64 processor with AVX, and a graphics driver with Vulkan 1.2.
 - About 8 GB of free disk space.
 
-### 2. Build the launcher
+### 2. Get the launcher
 
-There is no download yet, so it is built from source. First the tools (FFmpeg is only for the sound):
+Download **LegacyRecomp-x86_64.AppImage** from the [releases page on GitHub](https://github.com/KauanDev1/legacy-launcher/releases/latest). It is a single file with everything it needs to build the game, so there is no compiler to install. It does not contain the game. Then allow it to run and open it:
+
+```sh
+chmod +x LegacyRecomp-x86_64.AppImage
+./LegacyRecomp-x86_64.AppImage
+```
+
+If it complains about FUSE, open it with `./LegacyRecomp-x86_64.AppImage --appimage-extract-and-run`.
+
+For the music and most of the sounds, install FFmpeg before installing the game:
+
+```sh
+sudo pacman -S --needed ffmpeg           # Arch, Manjaro
+sudo apt install libavcodec-dev          # Debian, Ubuntu
+sudo dnf install libavcodec-free-devel   # Fedora
+```
+
+<details>
+<summary>Or build it from source</summary>
+
+First the tools:
 
 ```sh
 # Arch, Manjaro
@@ -69,19 +89,42 @@ cmake --build --preset release
 build/release/bin/legacyrecomp-gui
 ```
 
+To pack it into an AppImage yourself, see [docs/packaging.md](docs/packaging.md).
+
+</details>
+
 ### 3. Install the game and play
 
-In the launcher, drop your ISO on the window or press **Procurar…**, then **Instalar**. It takes around 6 minutes on a 12-thread processor. When it ends, press **Jogar**. The launcher is in Portuguese for now.
+The launcher is in Portuguese for now: *Procurar* is browse, *Instalar* install, and *Jogar* play.
 
-If you prefer the terminal:
+**Drop your ISO on the window**, or press **Procurar…** and choose it. Then press **Instalar**.
+
+<p align="center">
+  <img src="docs/assets/install-1.png" alt="1/3" width="620">
+</p>
+
+**Wait for the seven steps.** It takes around 6 minutes on a 12-thread processor. You can cancel: the finished steps are kept.
+
+<p align="center">
+  <img src="docs/assets/install-2.png" alt="2/3" width="620">
+</p>
+
+**Press Jogar.** From the next time on, just open the launcher and play.
+
+<p align="center">
+  <img src="docs/assets/install-3.png" alt="3/3" width="620">
+</p>
+
+<details>
+<summary>Prefer the terminal?</summary>
 
 ```sh
-build/release/bin/legacyrecomp doctor
-build/release/bin/legacyrecomp install --iso ~/minecraft.iso
-build/release/bin/legacyrecomp run
+./LegacyRecomp-x86_64.AppImage doctor
+./LegacyRecomp-x86_64.AppImage install --iso ~/minecraft.iso
+./LegacyRecomp-x86_64.AppImage run
 ```
 
-To build a single file that runs without installing any tool (AppImage), see [docs/packaging.md](docs/packaging.md).
+</details>
 
 ## Controls
 

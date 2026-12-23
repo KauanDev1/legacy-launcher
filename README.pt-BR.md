@@ -48,9 +48,29 @@ Dá para jogar, e ainda está em desenvolvimento. Espere defeitos e guarde uma c
 - Linux num processador x86-64 com AVX, e um driver de vídeo com Vulkan 1.2.
 - Cerca de 8 GB livres no disco.
 
-### 2. Compile o launcher
+### 2. Baixe o launcher
 
-Ainda não há download pronto, então ele é compilado a partir do código. Primeiro as ferramentas (o FFmpeg é só para o som):
+Baixe o **LegacyRecomp-x86_64.AppImage** na [página de downloads do GitHub](https://github.com/KauanDev1/legacy-launcher/releases/latest). É um arquivo único, que já traz tudo para montar o jogo: não precisa instalar compilador nenhum. Ele não contém o jogo. Depois, dê permissão de execução e abra:
+
+```sh
+chmod +x LegacyRecomp-x86_64.AppImage
+./LegacyRecomp-x86_64.AppImage
+```
+
+Se ele reclamar do FUSE, abra com `./LegacyRecomp-x86_64.AppImage --appimage-extract-and-run`.
+
+Para ter a música e a maior parte dos sons, instale o FFmpeg antes de instalar o jogo:
+
+```sh
+sudo pacman -S --needed ffmpeg           # Arch, Manjaro
+sudo apt install libavcodec-dev          # Debian, Ubuntu
+sudo dnf install libavcodec-free-devel   # Fedora
+```
+
+<details>
+<summary>Ou compile a partir do código</summary>
+
+Primeiro as ferramentas:
 
 ```sh
 # Arch, Manjaro
@@ -69,19 +89,40 @@ cmake --build --preset release
 build/release/bin/legacyrecomp-gui
 ```
 
+Para gerar o AppImage você mesmo, veja [docs/packaging.md](docs/packaging.md).
+
+</details>
+
 ### 3. Instale o jogo e jogue
 
-No launcher, arraste a sua ISO para a janela ou clique em **Procurar…**, depois em **Instalar**. Leva uns 6 minutos num processador de 12 threads. No fim, clique em **Jogar**.
+**Arraste a sua ISO para a janela**, ou clique em **Procurar…** e escolha o arquivo. Depois clique em **Instalar**.
 
-Se preferir o terminal:
+<p align="center">
+  <img src="docs/assets/install-1.png" alt="1/3" width="620">
+</p>
+
+**Espere as sete etapas.** Leva uns 6 minutos num processador de 12 threads. Pode cancelar: o que já terminou fica guardado.
+
+<p align="center">
+  <img src="docs/assets/install-2.png" alt="2/3" width="620">
+</p>
+
+**Clique em Jogar.** Da próxima vez, é só abrir o launcher e jogar.
+
+<p align="center">
+  <img src="docs/assets/install-3.png" alt="3/3" width="620">
+</p>
+
+<details>
+<summary>Prefere o terminal?</summary>
 
 ```sh
-build/release/bin/legacyrecomp doctor
-build/release/bin/legacyrecomp install --iso ~/minecraft.iso
-build/release/bin/legacyrecomp run
+./LegacyRecomp-x86_64.AppImage doctor
+./LegacyRecomp-x86_64.AppImage install --iso ~/minecraft.iso
+./LegacyRecomp-x86_64.AppImage run
 ```
 
-Para gerar um arquivo único, que roda sem instalar ferramenta nenhuma (AppImage), veja [docs/packaging.md](docs/packaging.md).
+</details>
 
 ## Controles
 

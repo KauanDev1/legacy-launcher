@@ -23,6 +23,11 @@ Result<std::string> build_fingerprint(const fs::path& generated, const fs::path&
 // The libavcodec major of the first include directory with FFmpeg headers ("63"), or "none": part of the build
 // stage's fingerprint, since the game's optional XMA decoder is compiled against them (ADR 0006).
 std::string ffmpeg_headers_id(const std::vector<fs::path>& include_dirs);
+// Whether this machine has them where the build looks: without, the game's music and most of its sounds are silent.
+bool has_ffmpeg_headers();
+inline constexpr const char* kNoFfmpegWarning =
+    "FFmpeg's development files were not found: the game's music and most of its sounds will be silent "
+    "(install ffmpeg on Arch, libavcodec-dev on Debian or Ubuntu, libavcodec-free-devel on Fedora, then install again)";
 
 // Parallel compile jobs for the game: `requested` if non-zero, else min(hardware threads, RAM / 2 GiB), at least 1.
 // Generated translation units are 1-3 MB of C++ each; one clang -O2 process peaks at ~0.3-1 GiB on them.

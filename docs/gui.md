@@ -50,7 +50,7 @@ dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_gl
 | `--install` | Começa a instalação ao abrir. |
 | `--customize` | Abre na personalização do logo. |
 | `--controls` | Abre nos controles. |
-| `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
+| `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`, `shot arquivo.bmp`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
 | `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |
 

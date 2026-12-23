@@ -113,6 +113,12 @@ Result<bool> reset_stale_build_dir(const fs::path& build_dir, const fs::path& te
   return true;
 }
 
+namespace {
+std::vector<fs::path> ffmpeg_include_dirs() { return {"/usr/local/include", "/usr/include", "/usr/include/x86_64-linux-gnu"}; }
+}  // namespace
+
+bool has_ffmpeg_headers() { return ffmpeg_headers_id(ffmpeg_include_dirs()) != "none"; }
+
 std::string ffmpeg_headers_id(const std::vector<fs::path>& include_dirs) {
   constexpr std::string_view kDefine = "#define LIBAVCODEC_VERSION_MAJOR";
   for (const fs::path& dir : include_dirs) {
@@ -154,7 +160,7 @@ class BuildStage : public Stage {
     LR_TRY_ASSIGN(inputs, build_fingerprint(ctx.paths.generated, ctx.resources / "runtime"));
     // The directories the game template looks in (find_path in runtime/template/CMakeLists.txt).
     return inputs + " ffmpeg=" +
-           ffmpeg_headers_id({"/usr/local/include", "/usr/include", "/usr/include/x86_64-linux-gnu"});
+           ffmpeg_headers_id(ffmpeg_include_dirs());
   }
 
   std::vector<fs::path> outputs(StageContext& ctx) const override { return {ctx.paths.bin / kGameBinary}; }

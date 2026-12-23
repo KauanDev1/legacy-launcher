@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "pipeline/stages/build_stage.h"
 #include "pipeline/stages/doctor_stage.h"
 
 #include <string>
@@ -21,6 +22,7 @@ class DoctorStage : public Stage {
   Result<void> execute(StageContext& ctx) override {
     LR_TRY_ASSIGN(report, run_doctor(probe_, ctx.paths.root, ctx.resources));
     for (auto& w : report.warnings) ctx.sink.on_log("warning: " + w);
+    if (!has_ffmpeg_headers()) ctx.sink.on_log(std::string("warning: ") + kNoFfmpegWarning);
     if (!report.vulkan_device.empty()) ctx.sink.on_log("Vulkan device: " + report.vulkan_device);
     return {};
   }

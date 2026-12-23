@@ -236,3 +236,12 @@ Linux, CMake e as bibliotecas que ele embute (incluindo a OpenSSL 3.6.0, ligada 
 oficial do CMake), Ninja, SDL2, o runtime do AppImage e o que ele liga (com o aviso de copyright da libfuse). Os textos
 que não estão no código nem nos downloads ficam em `packaging/appimage/licenses/` (origem em `SOURCES`),
 incluindo o texto da GPL-2.0 que o `disasm/` não traz.
+
+## Aceite de 2026-12-23 (`0.3.0-m3`)
+
+- `LR_VERSION=0.3.0-m3 packaging/appimage/build.sh`: AppImage de 92 MB; downloads de 150 MB; `cache/` e `out/` ocupam 2 GB.
+- Instalação completa com `env -i` e um `PATH` só com `bash`, `sh`, `dirname`, `readlink`, `env` e `fusermount3`: saída 0, em
+  cerca de 5 minutos. Sem o `fusermount` o AppImage não monta; `--appimage-extract-and-run` resolve.
+- O jogo gerado abriu janela no Wayland a 60 quadros/s na tela de título, criou um mundo e gravou som (música incluída, com
+  os cabeçalhos do FFmpeg da máquina). Sem eles, o launcher e o `doctor` avisam que a música fica muda.
+- O SDL2 embutido não tem Vulkan no driver `offscreen`: testes sem janela usam `--headless`.

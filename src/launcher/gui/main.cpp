@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "backends/imgui_impl_sdl2.h"
@@ -118,12 +119,13 @@ uint32_t pressed_key(const SDL_Event& ev) {
   }
 }
 
-// --events: one a line, `click <x> <y>`, `rclick <x> <y>`, `wheel <n>`, `key <scancode>`, `wait <ms>`. Pushed into SDL's queue, so a
+// --events: one a line, `click <x> <y>`, `rclick <x> <y>`, `wheel <n>`, `key <scancode>`, `wait <ms>`, `shot <file.bmp>`. Pushed into SDL's queue, so a
 // test needs no desktop (SDL_VIDEODRIVER=offscreen).
 struct EventScript {
   std::vector<std::string> lines;
   size_t next = 0;
   Uint64 not_before = 0;
+  std::string shot;  // to take after the next frame
 
   void load(const char* path) {
     std::ifstream in(path);
@@ -135,7 +137,12 @@ struct EventScript {
     std::istringstream in(lines[next++]);
     std::string what;
     int a = 0, b = 0;
-    in >> what >> a >> b;
+    in >> what;
+    if (what == "shot") {
+      in >> shot;
+      return;
+    }
+    in >> a >> b;
     constexpr Uint64 kPace = 350;  // the transitions end
     not_before = SDL_GetTicks64() + (what == "wait" ? static_cast<Uint64>(a) : kPace);
     SDL_Event ev{};
@@ -454,6 +461,7 @@ int main(int argc, char** argv) {
                              (lr::gui::theme::colors().background >> 8) & 0xFF, lr::gui::theme::colors().background & 0xFF, 255);
       SDL_RenderClear(renderer);
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+      if (!script.shot.empty()) save_screenshot(renderer, std::exchange(script.shot, {}).c_str());
       if (screenshot && script.done() && !app.installing() && !app.animating() && ++settled_frames > 10) {
         if (!save_screenshot(renderer, screenshot)) {
           std::fprintf(stderr, "screenshot failed: %s\n", SDL_GetError());

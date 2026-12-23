@@ -157,6 +157,7 @@ class App {
   bool editing_path_ = false;  // the ISO path is being typed instead of browsed/dropped
   bool focus_path_ = false;
   int scroll_to_stage_ = -1;  // stepper row to bring into view (it just started or failed)
+  bool sound_ready_ = true;   // FFmpeg is there for the build: without it the music is silent
   bool build_ready_ = false;  // build stage complete and bin/legacyrecomp-game present
   std::optional<Error> install_error_;
   std::optional<Error> game_error_;

@@ -23,6 +23,7 @@
 
 #include "launcher/cli/args.h"
 #include "launcher/cli/progress_bar.h"
+#include "pipeline/stages/build_stage.h"
 #include "pipeline/doctor.h"
 #include "pipeline/game_exit.h"
 #include "pipeline/pipeline.h"
@@ -265,6 +266,7 @@ int run_doctor_cmd(const fs::path& root) {
   auto report = lr::pipeline::run_doctor(probe, root, resources ? resources.value() : fs::path{});
   if (!report) return report_error(report.error());
   for (const auto& w : report.value().warnings) std::printf("warning: %s\n", w.c_str());
+  if (!lr::pipeline::has_ffmpeg_headers()) std::printf("warning: %s\n", lr::pipeline::kNoFfmpegWarning);
   if (!report.value().vulkan_device.empty())
     std::printf("doctor: Vulkan device: %s\n", report.value().vulkan_device.c_str());
   std::printf("doctor: all checks passed (data root: %s)\n", root.c_str());

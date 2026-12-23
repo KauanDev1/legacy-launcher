@@ -48,9 +48,29 @@ Minecraft: Xbox 360 Edition 只能在 Xbox 360 上运行，它的处理器与你
 - 支持 AVX 的 x86-64 处理器上的 Linux，以及支持 Vulkan 1.2 的显卡驱动。
 - 约 8 GB 可用磁盘空间。
 
-### 2. 编译启动器
+### 2. 下载启动器
 
-目前还没有可下载的版本，需要从源码编译。先安装工具（FFmpeg 仅用于声音）：
+从 [GitHub 的下载页面](https://github.com/KauanDev1/legacy-launcher/releases/latest)下载 **LegacyRecomp-x86_64.AppImage**。它是单个文件，包含构建游戏所需的一切，无需安装编译器。其中不包含游戏。然后赋予执行权限并打开：
+
+```sh
+chmod +x LegacyRecomp-x86_64.AppImage
+./LegacyRecomp-x86_64.AppImage
+```
+
+如果提示 FUSE 出错，请用 `./LegacyRecomp-x86_64.AppImage --appimage-extract-and-run` 打开。
+
+要有音乐和大部分音效，请在安装游戏之前先安装 FFmpeg：
+
+```sh
+sudo pacman -S --needed ffmpeg           # Arch, Manjaro
+sudo apt install libavcodec-dev          # Debian, Ubuntu
+sudo dnf install libavcodec-free-devel   # Fedora
+```
+
+<details>
+<summary>或从源码编译</summary>
+
+先安装工具：
 
 ```sh
 # Arch, Manjaro
@@ -69,19 +89,42 @@ cmake --build --preset release
 build/release/bin/legacyrecomp-gui
 ```
 
+要自己制作 AppImage，请参阅 [docs/packaging.md](docs/packaging.md)。
+
+</details>
+
 ### 3. 安装游戏并开始玩
 
-在启动器中，把你的 ISO 拖到窗口上，或点击 **Procurar…**，然后点击 **Instalar**。在 12 线程的处理器上大约需要 6 分钟。完成后点击 **Jogar**。启动器目前只有葡萄牙语界面。
+启动器目前只有葡萄牙语界面：*Procurar* 是浏览，*Instalar* 是安装，*Jogar* 是开始游戏。
 
-如果你更喜欢终端：
+**把你的 ISO 拖到窗口上**，或点击 **Procurar…** 选择文件，然后点击 **Instalar**。
+
+<p align="center">
+  <img src="docs/assets/install-1.png" alt="1/3" width="620">
+</p>
+
+**等待七个步骤完成。** 在 12 线程的处理器上大约需要 6 分钟。可以中途取消，已完成的步骤会保留。
+
+<p align="center">
+  <img src="docs/assets/install-2.png" alt="2/3" width="620">
+</p>
+
+**点击 Jogar。** 以后只需打开启动器即可游玩。
+
+<p align="center">
+  <img src="docs/assets/install-3.png" alt="3/3" width="620">
+</p>
+
+<details>
+<summary>更喜欢终端？</summary>
 
 ```sh
-build/release/bin/legacyrecomp doctor
-build/release/bin/legacyrecomp install --iso ~/minecraft.iso
-build/release/bin/legacyrecomp run
+./LegacyRecomp-x86_64.AppImage doctor
+./LegacyRecomp-x86_64.AppImage install --iso ~/minecraft.iso
+./LegacyRecomp-x86_64.AppImage run
 ```
 
-要制作无需安装任何工具即可运行的单个文件（AppImage），请参阅 [docs/packaging.md](docs/packaging.md)。
+</details>
 
 ## 操作方式
 
