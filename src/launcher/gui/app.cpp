@@ -380,8 +380,12 @@ void App::show_settings(SettingsTab tab) {
 void App::draw_settings() {
   if (!begin_dialog("Configurações##settings", settings_dialog_, px(820), px(630))) return;
   const float inner = ImGui::GetContentRegionAvail().x, left = ImGui::GetCursorStartPos().x;
-  // Esc closes the menu, or leaves the key or the gamepad being set up, before the dialog.
-  const bool esc = !ImGui::IsPopupOpen("presets") && !listening_ && setup_step_ < 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+  // Esc or a click outside closes the menu, or leaves the key or the gamepad being set up, before the dialog.
+  const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+  const bool outside = ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                       !ImGui::IsMouseHoveringRect(at, ImVec2(at.x + size.x, at.y + size.y), false);
+  const bool leave = !ImGui::IsPopupOpen("presets") && !listening_ && setup_step_ < 0 &&
+                     (outside || ImGui::IsKeyPressed(ImGuiKey_Escape, false));
 
   // The tabs, in the middle.
   constexpr std::pair<SettingsTab, const char*> kTabs[] = {
@@ -412,7 +416,7 @@ void App::draw_settings() {
   ImGui::PopStyleVar();
 
   ImGui::SetCursorPos(ImVec2(left + inner - close.x, footer));
-  if (widgets::button("Concluir##settings", ImVec2(0, 0), widgets::ButtonKind::Primary) || esc) {
+  if (widgets::button("Concluir##settings", ImVec2(0, 0), widgets::ButtonKind::Primary) || leave) {
     settings_dialog_.open = false;
     setup_step_ = -1;
     stop_listening();

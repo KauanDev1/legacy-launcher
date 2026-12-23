@@ -29,7 +29,7 @@ Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo
 ## Controles
 
 A engrenagem abre as **Configurações**: uma tela só, com as abas **Gráficos**, **Controles** e **Personalização** no topo. Ela volta
-na aba em que ficou; Esc ou **Concluir** fecha.
+na aba em que ficou; Esc, **Concluir** ou um clique fora fecha.
 
 **Controles**, na engrenagem do topo, troca o que cada tecla, botão do mouse e botão do controle faz. Cada mudança é gravada na hora em
 `~/.config/legacyrecomp/controls.toml` (ou no arquivo de `LEGACYRECOMP_CONTROLS`), que o jogo lê ao abrir.
