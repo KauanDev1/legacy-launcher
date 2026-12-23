@@ -93,6 +93,29 @@ TEST_CASE("physical allocation end bounds GPU writes to one allocation", "[unit]
   CHECK(k.gpu_memory_access().allocation_end(kphys + 4) == kphys + 0x1000);
 }
 
+TEST_CASE("translation follows the pages through frees and new allocations", "[unit][gpu]") {
+  PhysicalHeap heap;
+  const auto a = heap.allocate(0x3000, 0x04, 0, 0x102FFF, 0);  // E0: 3 pages at physical 0x100000
+  const auto b = heap.allocate(0x2000, 0x04, 0, 0x104FFF, 0);  // the next 2
+  REQUIRE(a);
+  REQUIRE(b);
+  CHECK(heap.guest_from_physical(0x102FFF) == a.value() + 0x2FFF);
+  CHECK(heap.guest_from_physical(0x103000) == b.value());
+  CHECK(heap.physical_allocation_end(0x102FFF) == 0x103000u);
+  CHECK(heap.physical_allocation_end(0x103001) == 0x105000u);
+  REQUIRE(heap.free(a.value()));
+  CHECK_FALSE(heap.guest_from_physical(0x100000).has_value());
+  CHECK_FALSE(heap.physical_allocation_end(0x102FFF).has_value());
+  CHECK(heap.guest_from_physical(0x104004) == b.value() + 0x1004);
+  const auto c = heap.allocate(0x10000, PhysicalHeap::kMemLargePages | 0x04, 0x100000, 0x10FFFF, 0);  // over b: no room
+  CHECK_FALSE(c);
+  REQUIRE(heap.free(b.value()));
+  const auto d = heap.allocate(0x10000, PhysicalHeap::kMemLargePages | 0x04, 0x100000, 0x10FFFF, 0);  // A0 view
+  REQUIRE(d);
+  CHECK(heap.guest_from_physical(0x104004) == d.value() + 0x4004);
+  CHECK(heap.physical_allocation_end(0x104004) == 0x110000u);
+}
+
 TEST_CASE("untranslatable physical address is reported", "[unit][gpu]") {
   lr::testing::KernelFixture f;
   auto& k = kernel::kernel();

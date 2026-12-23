@@ -7,11 +7,13 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
 
 #include "runtime/gpu/vk/samplers.h"
+#include "runtime/gpu/vk/stream.h"
 #include "vk_mem_alloc.h"
 
 namespace lr::gpu::vk {
@@ -146,15 +148,21 @@ struct TextureCache::Impl {
   std::array<NullTexture, 3> nulls{};
   std::map<std::vector<uint32_t>, Entry> entries;
   std::array<TextureHeapIndices, kShaderConstantFetchCount> slots{};
+  // What bind() last did for each slot: the same fetch constant in the same frame, with no texture changed or dropped
+  // since (`epoch`), gives the same indices without looking the texture up again.
+  struct Bound {
+    std::array<uint32_t, 6> dwords{};
+    uint64_t frame = 0, epoch = 0;  // epoch 0: nothing bound
+  };
+  std::array<Bound, kShaderConstantFetchCount> bound{};
+  uint64_t epoch = 1;
   uint64_t frame = 0;
   uint64_t created = 0, upload_count = 0;
   uint64_t resident_bytes = 0;
   std::set<std::string> logged;
   std::map<VkFormat, bool> linear_ok;  // filterable() cache
   std::function<void()> after_hash_hook;  // tests: runs between the hash and the load (set_after_hash_hook)
-  // Flushes the frame's command stream (VkBackend): runs before this cache submits work, destroys an image or view
-  // or rewrites a descriptor, so commands recorded earlier never see the change and nothing pending is touched.
-  std::function<Result<void>()> before_gpu_work;
+  CommandStream* stream = nullptr;  // set_stream: uploads are recorded there; null: submitted and waited for
 
   Impl(const Device& d, MemoryAccess m, const std::atomic<bool>* s) : device(d), mem(std::move(m)), stop(s) {}
   Impl(const Impl&) = delete;
@@ -162,6 +170,7 @@ struct TextureCache::Impl {
 
   ~Impl() {
     const VkDevice d = device.device();
+    if (stream) stream->drain();  // the evictions still waiting run now, while the cache is there
     if (d) vkDeviceWaitIdle(d);
     for (auto& [key, e] : entries) destroy(e);
     for (NullTexture& n : nulls) {
@@ -195,6 +204,7 @@ struct TextureCache::Impl {
 
   void destroy(Entry& e) {
     const VkDevice d = device.device();
+    ++epoch;
     for (View& v : e.views) {
       if (v.view) vkDestroyImageView(d, v.view, nullptr);
       if (v.heap_index != 0) {
@@ -244,13 +254,9 @@ struct TextureCache::Impl {
   }
 
   // --- command submission -------------------------------------------------------------------------------------------
-  Result<void> flush_others() {
-    if (before_gpu_work) return before_gpu_work();
-    return {};
-  }
-
+  // The cache's own command buffer, submitted and waited for: without a stream, and for read-backs.
   Result<void> begin() {
-    LR_TRY(flush_others());
+    if (stream) LR_TRY(stream->flush());  // the uploads recorded so far come first
     vkResetCommandBuffer(cmd, 0);
     VkCommandBufferBeginInfo b = make<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
     b.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -270,7 +276,7 @@ struct TextureCache::Impl {
     return {};
   }
 
-  void barrier(VkImage image, uint32_t levels, uint32_t layers, VkImageLayout from, VkImageLayout to,
+  void barrier(VkCommandBuffer into, VkImage image, uint32_t levels, uint32_t layers, VkImageLayout from, VkImageLayout to,
                VkAccessFlags src_access, VkAccessFlags dst_access, VkPipelineStageFlags src_stage,
                VkPipelineStageFlags dst_stage) {
     VkImageMemoryBarrier b = make<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
@@ -281,7 +287,7 @@ struct TextureCache::Impl {
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = image;
     b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, layers};
-    vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
+    vkCmdPipelineBarrier(into, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
   }
 
   struct Staging {
@@ -370,22 +376,38 @@ struct TextureCache::Impl {
       r.imageExtent = {hl.width, hl.height, is_3d ? hl.layers : 1};
       regions.push_back(r);
     }
-    auto r = begin();
-    if (r) {
-      const uint32_t level_count = uint32_t(levels.size());
-      barrier(image, level_count, array_layers, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-              VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-      vkCmdCopyBufferToImage(cmd, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             uint32_t(regions.size()), regions.data());
-      barrier(image, level_count, array_layers, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-              VK_PIPELINE_STAGE_TRANSFER_BIT,
-              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-      r = submit();
+    VkCommandBuffer into = cmd;
+    if (stream) {
+      auto recorded = stream->begin();
+      if (!recorded) {
+        free_staging(staging);
+        return recorded.error();
+      }
+      into = recorded.value();
+    } else if (auto r = begin(); !r) {
+      free_staging(staging);
+      return r.error();
     }
-    free_staging(staging);
-    if (r) ++upload_count;
-    return r;
+    // The old contents are dropped. Sampling them by draws recorded or submitted before this ends first.
+    const uint32_t level_count = uint32_t(levels.size());
+    const VkPipelineStageFlags shaders =
+        VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    barrier(into, image, level_count, array_layers, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+            VK_ACCESS_TRANSFER_WRITE_BIT, shaders, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    vkCmdCopyBufferToImage(into, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(regions.size()),
+                           regions.data());
+    barrier(into, image, level_count, array_layers, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, shaders);
+    if (stream) {
+      stream->defer([this, staging]() mutable { free_staging(staging); });
+    } else {
+      auto r = submit();
+      free_staging(staging);
+      if (!r) return r.error();
+    }
+    ++upload_count;
+    return {};
   }
 
   Result<void> create_nulls() {
@@ -443,9 +465,15 @@ struct TextureCache::Impl {
       if (victim == entries.end() || e.last_use < victim->second.last_use) victim = it;
     }
     if (victim == entries.end()) return false;
-    LR_TRY(flush_others());
     resident_bytes -= victim->second.footprint.host_bytes;
-    destroy(victim->second);
+    ++epoch;  // no slot keeps the indices of the texture that goes
+    if (stream) {
+      // Submitted draws may still sample it.
+      auto gone = std::make_shared<Entry>(std::move(victim->second));
+      stream->defer([this, gone] { destroy(*gone); });
+    } else {
+      destroy(victim->second);
+    }
     entries.erase(victim);
     return true;
   }
@@ -531,6 +559,8 @@ struct TextureCache::Impl {
     std::vector<uint32_t>& free = free_indices[heap_of(e.desc)];
     if (free.empty()) {
       LR_TRY_ASSIGN(evicted, evict_one(heap_of(e.desc)));  // never `e`: it is used in this frame
+      // Its indices come back once what was submitted or recorded completed.
+      if (evicted && stream) LR_TRY(stream->flush());
       if (!evicted)
         return Error{ErrorCode::Internal,
                      "texture heap full (" + std::to_string(kTextureHeapSize - 1) + " views of one dimension)", ""};
@@ -540,10 +570,7 @@ struct TextureCache::Impl {
     View v;
     v.swizzle = swizzle;
     v.view = view;
-    if (auto r = flush_others(); !r) {
-      vkDestroyImageView(device.device(), view, nullptr);
-      return r.error();
-    }
+    // A free index: no recorded or submitted draw uses it, so it may be written now (update-unused-while-pending).
     v.heap_index = free.back();
     free.pop_back();
     write_descriptor(heap_of(e.desc), v.heap_index, v.view);
@@ -590,16 +617,22 @@ Result<VkImageView> TextureCache::get(const TextureFetch& fetch_constant) {
 }
 
 Result<void> TextureCache::bind(uint32_t fetch_slot, const TextureFetch& fetch_constant) {
-  TextureHeapIndices& slot = impl_->slots[fetch_slot % kShaderConstantFetchCount];
+  const uint32_t n = fetch_slot % kShaderConstantFetchCount;
+  Impl::Bound& bound = impl_->bound[n];
+  if (bound.epoch == impl_->epoch && bound.frame == impl_->frame && bound.dwords == fetch_constant.dwords) return {};
+  bound = {};
+  TextureHeapIndices& slot = impl_->slots[n];
   slot = TextureHeapIndices{};
   LR_TRY_ASSIGN(found, impl_->resolve(fetch_constant));
-  if (!found.second) return {};
-  slot.filter_linear = impl_->filterable(found.first->format);
-  switch (heap_of(found.first->desc)) {
-    case kHeap2D: slot.texture_2d = found.second->heap_index; break;
-    case kHeap3D: slot.texture_3d = found.second->heap_index; break;
-    case kHeapCube: slot.texture_cube = found.second->heap_index; break;
+  if (found.second) {
+    slot.filter_linear = impl_->filterable(found.first->format);
+    switch (heap_of(found.first->desc)) {
+      case kHeap2D: slot.texture_2d = found.second->heap_index; break;
+      case kHeap3D: slot.texture_3d = found.second->heap_index; break;
+      case kHeapCube: slot.texture_cube = found.second->heap_index; break;
+    }
   }
+  bound = {fetch_constant.dwords, impl_->frame, impl_->epoch};
   return {};
 }
 
@@ -610,16 +643,17 @@ TextureHeapIndices TextureCache::heap_index(uint32_t fetch_slot) const {
 void TextureCache::invalidate_range(uint32_t phys, uint32_t size) {
   const uint64_t lo = phys & pm4::kPhysicalMask, hi = lo + size;
   for (auto& [key, e] : impl_->entries)
-    if (overlaps(e.footprint.base, lo, hi) || overlaps(e.footprint.mips, lo, hi)) e.dirty = true;
+    if (overlaps(e.footprint.base, lo, hi) || overlaps(e.footprint.mips, lo, hi)) {
+      e.dirty = true;
+      ++impl_->epoch;
+    }
 }
 
 void TextureCache::begin_frame() { ++impl_->frame; }
 
 void TextureCache::set_after_hash_hook(std::function<void()> hook) { impl_->after_hash_hook = std::move(hook); }
 
-void TextureCache::set_before_gpu_work(std::function<Result<void>()> hook) {
-  impl_->before_gpu_work = std::move(hook);
-}
+void TextureCache::set_stream(CommandStream* stream) { impl_->stream = stream; }
 
 VkDescriptorSetLayout TextureCache::set_layout(uint32_t set) const { return impl_->heaps[std::min(set, 2u)].layout; }
 VkDescriptorSet TextureCache::set(uint32_t set) const { return impl_->heaps[std::min(set, 2u)].set; }
@@ -654,12 +688,12 @@ Result<std::vector<uint8_t>> TextureCache::download(const TextureFetch& fetch_co
   region.imageExtent = {w, h, d};
   auto r = m.begin();
   if (r) {
-    m.barrier(e.image, e.levels, e.array_layers, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    m.barrier(m.cmd, e.image, e.levels, e.array_layers, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
               VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
               VK_PIPELINE_STAGE_TRANSFER_BIT);
     vkCmdCopyImageToBuffer(m.cmd, e.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.buffer, 1, &region);
-    m.barrier(e.image, e.levels, e.array_layers, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+    m.barrier(m.cmd, e.image, e.levels, e.array_layers, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     VkMemoryBarrier mb = make<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);

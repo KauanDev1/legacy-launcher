@@ -38,24 +38,30 @@ Result<void> CommandStream::init() {
   cbai.commandPool = pool_;
   cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
   cbai.commandBufferCount = 1;
-  if (VkResult r = vkAllocateCommandBuffers(d, &cbai, &cmd_); r != VK_SUCCESS)
-    return vk_error("vkAllocateCommandBuffers", r);
   VkFenceCreateInfo fci = make<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
-  if (VkResult r = vkCreateFence(d, &fci, nullptr, &fence_); r != VK_SUCCESS) return vk_error("vkCreateFence", r);
+  for (Submission& s : slots_) {
+    if (VkResult r = vkAllocateCommandBuffers(d, &cbai, &s.cmd); r != VK_SUCCESS)
+      return vk_error("vkAllocateCommandBuffers", r);
+    if (VkResult r = vkCreateFence(d, &fci, nullptr, &s.fence); r != VK_SUCCESS) return vk_error("vkCreateFence", r);
+  }
   return {};
 }
 
 CommandStream::~CommandStream() {
   const VkDevice d = device_.device();
   drain();
-  if (fence_) vkDestroyFence(d, fence_, nullptr);
+  for (Submission& s : slots_)
+    if (s.fence) vkDestroyFence(d, s.fence, nullptr);
   if (pool_) vkDestroyCommandPool(d, pool_, nullptr);
 }
 
+bool CommandStream::stopping() const { return abandoned_ || (stop_ && stop_->load(std::memory_order_acquire)); }
+
 Result<VkCommandBuffer> CommandStream::begin() {
-  if (abandoned_ || (stop_ && stop_->load(std::memory_order_acquire)))
-    return Error{ErrorCode::Cancelled, "command stream: the GPU is stopping", ""};
+  if (stopping()) return Error{ErrorCode::Cancelled, "command stream: the GPU is stopping", ""};
   if (!recording_) {
+    if (in_flight_ == kSubmissionsInFlight) LR_TRY(wait_oldest());
+    cmd_ = slots_[(first_ + in_flight_) % kSubmissionsInFlight].cmd;
     vkResetCommandBuffer(cmd_, 0);
     VkCommandBufferBeginInfo bi = make<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -88,28 +94,46 @@ void CommandStream::end_render_pass() {
   open_framebuffer_ = VK_NULL_HANDLE;
 }
 
-Result<void> CommandStream::flush() {
-  if (!recording_) {
-    if (!abandoned_) run_deferred();
-    return {};
-  }
+Result<void> CommandStream::submit() {
+  if (!recording_) return {};
   end_render_pass();
   recording_ = false;
   if (VkResult r = vkEndCommandBuffer(cmd_); r != VK_SUCCESS) return vk_error("vkEndCommandBuffer", r);
-  if (abandoned_ || (stop_ && stop_->load(std::memory_order_acquire)))
-    return Error{ErrorCode::Cancelled, "command stream: the GPU is stopping", ""};
+  if (stopping()) return Error{ErrorCode::Cancelled, "command stream: the GPU is stopping", ""};
+  Submission& s = slots_[(first_ + in_flight_) % kSubmissionsInFlight];
   VkSubmitInfo si = make<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
   si.commandBufferCount = 1;
   si.pCommandBuffers = &cmd_;
-  if (VkResult r = vkQueueSubmit(device_.graphics_queue(), 1, &si, fence_); r != VK_SUCCESS)
+  if (VkResult r = vkQueueSubmit(device_.graphics_queue(), 1, &si, s.fence); r != VK_SUCCESS)
     return vk_error("vkQueueSubmit", r);
-  if (auto r = wait_fence(device_.device(), fence_, stop_); !r) {
+  s.deferred.swap(deferred_);
+  ++in_flight_;
+  ++submissions_;
+  return {};
+}
+
+Result<void> CommandStream::wait_oldest() {
+  Submission& s = slots_[first_];
+  if (auto r = wait_fence(device_.device(), s.fence, stop_); !r) {
     abandoned_ = true;
     return r.error();
   }
-  vkResetFences(device_.device(), 1, &fence_);
-  ++submissions_;
-  run_deferred();
+  vkResetFences(device_.device(), 1, &s.fence);
+  first_ = (first_ + 1) % kSubmissionsInFlight;
+  --in_flight_;
+  run(s.deferred);
+  return {};
+}
+
+Result<void> CommandStream::flush() {
+  LR_TRY(submit());
+  if (in_flight_ == 0) {
+    if (!abandoned_) run(deferred_);
+    return {};
+  }
+  if (abandoned_) return Error{ErrorCode::Cancelled, "command stream: the GPU is stopping", ""};
+  while (in_flight_ > 0) LR_TRY(wait_oldest());
+  run(deferred_);
   for (auto& [id, fn] : listeners_) fn();
   return {};
 }
@@ -122,15 +146,18 @@ void CommandStream::drain() {
     recording_ = false;
   }
   if (device_.device()) vkDeviceWaitIdle(device_.device());
-  run_deferred();
+  for (; in_flight_ > 0; first_ = (first_ + 1) % kSubmissionsInFlight, --in_flight_) run(slots_[first_].deferred);
+  run(deferred_);
 }
 
 void CommandStream::defer(std::function<void()> fn) {
-  if (!recording_ && !abandoned_) {
+  if (recording_ || (abandoned_ && in_flight_ == 0)) {
+    deferred_.push_back(std::move(fn));
+  } else if (in_flight_ > 0) {
+    slots_[(first_ + in_flight_ - 1) % kSubmissionsInFlight].deferred.push_back(std::move(fn));
+  } else {
     fn();
-    return;
   }
-  deferred_.push_back(std::move(fn));
 }
 
 uint64_t CommandStream::add_flush_listener(std::function<void()> fn) {
@@ -141,11 +168,11 @@ uint64_t CommandStream::add_flush_listener(std::function<void()> fn) {
 
 void CommandStream::remove_flush_listener(uint64_t id) { listeners_.erase(id); }
 
-void CommandStream::run_deferred() {
-  // A deferred function may defer more (it runs with nothing recorded, so that runs at once).
-  std::vector<std::function<void()>> fns;
-  fns.swap(deferred_);
-  for (auto& fn : fns) fn();
+void CommandStream::run(std::vector<std::function<void()>>& fns) {
+  // A deferred function may defer more (to what is recorded or in flight then, or at once).
+  std::vector<std::function<void()>> now;
+  now.swap(fns);
+  for (auto& fn : now) fn();
 }
 
 }  // namespace lr::gpu::vk

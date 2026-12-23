@@ -120,6 +120,7 @@ Presenter& Presenter::operator=(Presenter&& o) noexcept {
     cmd_ = std::exchange(o.cmd_, VK_NULL_HANDLE);
     fence_ = std::exchange(o.fence_, VK_NULL_HANDLE);
     acquired_ = std::exchange(o.acquired_, VK_NULL_HANDLE);
+    pending_ = std::exchange(o.pending_, false);
     last_ = std::exchange(o.last_, VK_NULL_HANDLE);
     last_alloc_ = std::exchange(o.last_alloc_, nullptr);
     last_w_ = std::exchange(o.last_w_, 0);
@@ -252,10 +253,21 @@ void Presenter::drawable_size(int& w, int& h) const {
 #endif
 }
 
+Result<void> Presenter::wait() {
+  if (!pending_) return {};
+  if (auto r = wait_fence(device_->device(), fence_, stop_); !r) {
+    abandoned_ = true;  // stopping or device lost: the presenter does nothing more
+    return r.error();
+  }
+  vkResetFences(device_->device(), 1, &fence_);
+  pending_ = false;
+  return {};
+}
+
 Result<void> Presenter::ensure_last_frame(uint32_t w, uint32_t h) {
   if (last_ && last_w_ == w && last_h_ == h) return {};
   if (last_) {
-    vmaDestroyImage(device_->allocator(), last_, last_alloc_);  // idle: every present waits for its submission
+    vmaDestroyImage(device_->allocator(), last_, last_alloc_);  // idle: present() waited for the one before
     last_ = VK_NULL_HANDLE;
     last_alloc_ = nullptr;
   }
@@ -283,6 +295,7 @@ Result<void> Presenter::ensure_last_frame(uint32_t w, uint32_t h) {
 Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
   if (device_ == nullptr || abandoned_ || frame == VK_NULL_HANDLE || w == 0 || h == 0) return {};
   const VkDevice d = device_->device();
+  LR_TRY(wait());  // the command buffer, the acquire semaphore and the last frame are free again
   if (auto r = ensure_last_frame(w, h); !r) {
     log::error("[gpu] present: " + r.error().message);
     return {};
@@ -390,11 +403,7 @@ Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_ = true;
     else if (r != VK_SUCCESS) log::error("[gpu] vkQueuePresentKHR: " + std::to_string(r));
   }
-  if (auto r = wait_fence(d, fence_, stop_); !r) {
-    abandoned_ = true;  // stopping or device lost: this frame is dropped and the presenter does nothing more
-    return r.error();
-  }
-  vkResetFences(d, 1, &fence_);
+  pending_ = true;
   ++frames_;
   return {};
 }
@@ -403,6 +412,8 @@ Result<void> Presenter::capture_png(const std::filesystem::path& path) {
   if (device_ == nullptr || abandoned_ || frames_ == 0 || last_ == VK_NULL_HANDLE)
     return Error{ErrorCode::IoError, "cannot capture " + path.string() + ": no frame was presented yet", ""};
   const VkDevice d = device_->device();
+  if (auto waited = wait(); !waited)
+    return Error{waited.error().code, "cannot capture " + path.string() + ": " + waited.error().message, ""};
   const VkDeviceSize bytes = VkDeviceSize{last_w_} * last_h_ * 4;
   VkBufferCreateInfo bci = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
   bci.size = bytes;

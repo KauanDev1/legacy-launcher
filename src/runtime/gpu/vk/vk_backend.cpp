@@ -151,7 +151,10 @@ struct VkBackend::Impl {
       staging_size = bytes;
     }
     if (frame && frame_w == w && frame_h == h) return {};
-    if (frame) vmaDestroyImage(device.allocator(), frame, frame_alloc);  // idle: every swap waits for its upload
+    if (frame) {
+      LR_TRY(presenter->wait());  // the last present may still copy it
+      vmaDestroyImage(device.allocator(), frame, frame_alloc);
+    }
     frame = VK_NULL_HANDLE;
     frame_written = false;
     VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
@@ -263,7 +266,7 @@ struct VkBackend::Impl {
       return;
     }
     if (auto r = ensure_resources(w, h); !r) {
-      std::fprintf(stderr, "error: [gpu] swap: %s\n", r.error().message.c_str());
+      report("swap", r.error());
       return;
     }
     std::memcpy(staging_map, rgba.value().data(), rgba.value().size());
@@ -290,7 +293,7 @@ Result<std::unique_ptr<VkBackend>> VkBackend::create(VkBackendOptions options) {
   impl->edram = std::move(edram);
   LR_TRY_ASSIGN(textures, TextureCache::create(impl->device, options.mem, &impl->stopping));
   impl->textures = std::move(textures);
-  impl->textures->set_before_gpu_work([stream = impl->stream.get()] { return stream->flush(); });
+  impl->textures->set_stream(impl->stream.get());
   LR_TRY_ASSIGN(samplers, SamplerCache::create(impl->device));
   impl->samplers = std::move(samplers);
   LR_TRY_ASSIGN(draws, DrawPath::create(impl->device, options.mem, *impl->stream, *impl->edram, *impl->textures,

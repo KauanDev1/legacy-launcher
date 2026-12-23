@@ -29,8 +29,11 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 branch `fix/review-findings` (local, não publicada) **o jogo é jogável**: menus, criar mundo, andar, minerar,
 inventário, salvar e carregar, com o teclado como controle. A história está em `docs/m3-status.md`, "Além da tela de
 título". Falta, em ordem de valor:
-- **desempenho**: cerca de 26 quadros/s numa Iris Xe a 1280x720. Medido: a GPU trabalha 16 ms por quadro, 9 deles em
-  transferências da EDRAM, e a CPU nunca trabalha ao mesmo tempo que ela (o fluxo é esperado a cada envio, M12);
+- **desempenho** (ADR 0005 M19 a M24): no mesmo ponto de um save, numa Iris Xe a 1280x720 com a máquina carregada,
+  13 quadros/s antes e 53 a 56 depois; ainda não é 60 estável. A GPU trabalha cerca de 9 ms por quadro; o limite é a
+  CPU na thread da GPU, cerca de 15 ms para 1 900 desenhos (cópia de 17 MiB de vértices por quadro, gravação no driver,
+  resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
+  do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
 - **som** (XMA e XAudio; hoje mudo);
 - defeitos visuais: lixo no fim de "Jogar Tutorial" na lista de mundos, o controle deslizante de dificuldade mais largo
   que o painel, a miniatura preta dos saves;
@@ -622,7 +625,8 @@ Para não reabrir. Cada linha: a decisão e o porquê. Os detalhes estão no ADR
 - Vulkan ausente é **aviso** no `doctor` (a instalação funciona sem GPU); o jogo é que sai com 2.
 - SIGTERM, SIGINT e SIGHUP saem com 0 de forma ordenada, com limite de 5 s; um segundo sinal encerra na hora.
 - `--gpu test-stall` fica no binário, só para testes e fora da ajuda.
-- Um command buffer por quadro, enviado e esperado nos pontos de sincronização (correção antes de desempenho, M12).
+- Command buffers enviados sem espera durante o quadro e esperados no resolve, no swap e no `wait_idle` (M12,
+  revisto pelo M21 e pelo M22).
 - Destile e hash de texturas na CPU (M11); retângulos por geometry shader (M13).
 - Referência de tiling na CPU em `tests/support/xenos_tiling.h` (Tarefa 18), reaproveitada pela 19.
 

@@ -475,6 +475,39 @@ TEST_CASE("clear then resolve writes the tiled guest surface", "[unit][vulkan]")
   CHECK(vk_errors.errors.empty());
 }
 
+TEST_CASE("a resolve over whole and part macro tiles keeps every other guest byte", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    auto e = Edram::create(h.value().device());
+    REQUIRE(e.ok());
+    Edram& edram_ = *e.value();
+    constexpr uint32_t kPitch = 96, kDestBase = 0x40000;
+    RegisterFile regs;
+    set_surface(regs, kPitch, edram::kMsaa1x);
+    Guest g(kGuestSize);
+    MemoryAccess mem = g.access();
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, true, false, 3));
+    regs.write(reg::RB_COLOR_CLEAR, 0x04030201u);
+    set_scissor(regs, 0, 0, kPitch, 128);
+    REQUIRE(edram_.clear(regs).ok());
+    // (32, 32)-(72, 104): whole 32x32 macro tiles, part ones at the right and bottom, and, between the rows, tiles of
+    // the first column that the copy's guest range holds but the rectangle does not touch.
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, false, false, 0));
+    set_scissor(regs, 32, 32, 72, 104);
+    set_dest(regs, kDestBase, kPitch, 128, 6 /* k_8_8_8_8 */, lr::gpu::pm4::kEndianNone);
+    REQUIRE(edram_.resolve(regs, mem).ok());
+    std::vector<uint8_t> want(kGuestSize, kSentinel);
+    for (uint32_t y = 32; y < 104; ++y)
+      for (uint32_t x = 32; x < 72; ++x)
+        put_word(want, kDestBase + lr::testing::xenos_tiled_offset_2d(x, y, kPitch, 2), 0x04030201u);
+    INFO("first difference: " << first_difference(g.bytes, want));
+    CHECK(g.bytes == want);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
 TEST_CASE("2x MSAA resolve averages samples", "[unit][vulkan]") {
   auto h = lr::testing::ShaderHarness::create();
   if (!h.ok()) SKIP("no Vulkan ICD installed");

@@ -43,6 +43,10 @@ struct TempUse {
   bool relative = false;
 };
 TempUse referenced_temps(const Program& program);
+// Fills ShaderInfo::attributes and interpolator_sources of a vertex shader (interpolator_trace.cpp).
+void trace_interpolators(const Program& program, ShaderInfo& info);
+// Dwords of one element of a vertex format; 0 for a format the translator does not fetch (translator_fetch.cpp).
+uint32_t vertex_format_words(uint32_t format);
 
 // The components an ALU instruction writes with each unit's result (the export masks on an export).
 inline uint32_t vector_result_mask(const AluInstr& a) {

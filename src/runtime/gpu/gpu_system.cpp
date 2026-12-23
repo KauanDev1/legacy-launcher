@@ -392,7 +392,8 @@ void GpuSystem::on_shader_load(ShaderStage stage, uint32_t guest_addr, uint32_t 
   if (mem_.base == nullptr || uint64_t{guest_addr} + uint64_t{dwords} * 4 > mem_.size) return;
   // Copied now: an IM_LOAD_IMMEDIATE pointer is only valid during the packet.
   const uint64_t hash = shader_cache_->load(stage, mem_.base + guest_addr, dwords);
-  active_[stage == ShaderStage::Vertex ? 0 : 1] = Active{true, hash, dwords};
+  active_[stage == ShaderStage::Vertex ? 0 : 1] =
+      Active{true, hash, dwords, shader_cache_->referenced_interpolators(stage, hash, dwords)};
   {
     std::lock_guard<std::mutex> lock(shader_mutex_);
     ++shader_stats_.loads;
@@ -410,8 +411,7 @@ ActiveShaders GpuSystem::prepare_draw(const RegisterFile& regs, const DrawInfo& 
   for (const ShaderStage stage : {ShaderStage::Vertex, ShaderStage::Pixel}) {
     const Active& a = active_[stage == ShaderStage::Vertex ? 0 : 1];
     if (!a.loaded) continue;
-    const uint32_t inputs = shader_cache_->referenced_interpolators(stage, a.hash, a.dwords);
-    const shader::ShaderKey key{stage, a.hash, a.dwords, shader::key_modifiers(stage, regs, info, inputs)};
+    const shader::ShaderKey key{stage, a.hash, a.dwords, shader::key_modifiers(stage, regs, info, a.inputs)};
     Result<const shader::TranslatedShader*> r = shader_cache_->translate(key);
     const ShaderCache::Origin origin = shader_cache_->last_origin();
     const shader::TranslatedShader* t = r ? r.value() : nullptr;

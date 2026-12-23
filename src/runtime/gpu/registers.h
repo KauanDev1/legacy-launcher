@@ -103,6 +103,8 @@ class RegisterFile {
   void write(uint32_t index, uint32_t value) {
     if (index < kRegisterCount) regs_[index] = value;
   }
+  // The registers from `first` on, as they are (a block of shader constants, copied whole).
+  const uint32_t* data(uint32_t first) const { return regs_.data() + first; }
   // The stored dword reinterpreted as an IEEE float (shader constants, viewport scale/offset).
   float read_float(uint32_t index) const;
   // Name of a registered index (exact match only), nullptr if unnamed. No allocation.

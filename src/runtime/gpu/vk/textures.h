@@ -16,10 +16,11 @@
 // No page protection: it would have to coexist with recompiled code writing guest memory and with the fault
 // handler. A CPU write between two draws of the same frame is seen only in the next frame.
 //
-// Thread-safety: GPU thread only. Uploads and read-backs are submitted and waited for on the spot, after the
-// before-GPU-work hook flushed the frame's command stream (Task 20): an upload is rare once a texture is resident,
-// and it keeps re-uploads into an existing image, evictions and descriptor rewrites ordered after the draws that
-// used the old contents.
+// With the frame's command stream (set_stream, the VkBackend's), uploads are recorded into it and the GPU is not
+// waited for: a barrier orders a re-upload into an existing image after the draws recorded before it, and evictions
+// wait for the submissions that may sample them (ADR 0005 M22).
+//
+// Thread-safety: GPU thread only. Read-backs, and uploads without a stream, are submitted and waited for on the spot.
 #pragma once
 
 #include <atomic>
@@ -36,6 +37,8 @@
 #include "runtime/gpu/vk/device.h"
 
 namespace lr::gpu::vk {
+
+class CommandStream;
 
 // The VkFormat a Xenos format is uploaded as (its linear variant); nullopt for formats the loader does not support.
 std::optional<VkFormat> host_format(XenosFormat format);
@@ -84,10 +87,11 @@ class TextureCache {
   // Tests only: `hook` runs during every (re)load, after the guest bytes were hashed and before they are read (to
   // write guest memory at the worst moment deterministically).
   void set_after_hash_hook(std::function<void()> hook);
-  // Task 20: called before the cache submits work of its own, destroys an image or view, or rewrites a heap
-  // descriptor (VkBackend flushes the frame's command stream there, so earlier draws are submitted and complete
-  // first and no descriptor is rewritten while a command buffer using it is pending). An error is returned as is.
-  void set_before_gpu_work(std::function<Result<void>()> hook);
+  // The frame's command stream (VkBackend): uploads are recorded into it, after the draws recorded before them, and
+  // not waited for; an evicted texture goes (its descriptors to the null texture, its heap indices free again) once
+  // the submissions that may sample it completed. Without one (tests), every upload is submitted and waited for and
+  // evictions are immediate. The stream must outlive the cache.
+  void set_stream(CommandStream* stream);
 
   VkDescriptorSetLayout set_layout(uint32_t set) const;  // contract set 0, 1 or 2
   VkDescriptorSet set(uint32_t set) const;

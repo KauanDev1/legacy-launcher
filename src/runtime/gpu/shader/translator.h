@@ -39,6 +39,17 @@ struct TranslateOptions {
   uint16_t centroid_mask = 0;           // bit r: interpolator r is sampled at the centroid (sampling_pattern)
 };
 
+// What one vertex fetch instruction takes out of a vertex record (dwords).
+struct VertexAttribute {
+  uint32_t slot = 0;  // vertex fetch constant
+  int32_t offset = 0;
+  uint32_t stride = 0;
+  uint32_t words = 0;
+};
+
+// ShaderInfo::interpolator_sources: the value depends on more than constants and vertex attributes.
+inline constexpr uint64_t kInterpolatorVaries = uint64_t{1} << 63;
+
 // What the runtime needs to know about a translated shader.
 struct ShaderInfo {
   std::bitset<96> vfetch_slots;          // vertex fetch constants the shader reads
@@ -49,6 +60,11 @@ struct ShaderInfo {
   bool writes_depth = false;             // PS
   bool uses_kill = false;                // PS
   bool drops_point_size = false;         // VS: export 63 (point size / edge flag / kill vertex) was ignored
+  // VS: what interpolator i's value comes from besides constants: bit k = the data of attributes[k] in the vertex's
+  // record, kInterpolatorVaries = anything else (the vertex index, a texture, a shader with loops). Vertices whose
+  // records hold the same attribute bytes get the same value (the draw path's clears, draw.h).
+  std::vector<VertexAttribute> attributes;
+  std::array<uint64_t, 16> interpolator_sources{};
 };
 
 struct TranslatedShader {

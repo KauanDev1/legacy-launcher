@@ -79,6 +79,11 @@ constexpr double kIndexSpan = double(1u << 30) + double(1u << 23);
 
 }  // namespace
 
+uint32_t vertex_format_words(uint32_t format) {
+  const std::optional<VertexFormat> f = vertex_format(format);
+  return f ? f->words : 0;
+}
+
 Result<void> Translator::emit_fetch(uint32_t slot, const FetchInstr& f) {
   switch (f.op) {
     case FetchOp::VertexFetch: return emit_vertex_fetch(slot, f);

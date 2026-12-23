@@ -369,3 +369,68 @@ Formato: o quê, por quê, custo se estiver errada.
   1 700 desenhos do quadro, e só a interface aparecia, sobre a última tela do menu.
 - Custo se errado: até quatro passadas de tela cheia por quadro; uma superfície cuja altura real não se conhece pode
   tomar tiles a mais, o que só custa cópias.
+
+### M19. Limpezas do D3D desenhadas na superfície 1x (desempenho, 2026-12-23)
+- O quê: um desenho de retângulos por uma superfície 4x cujas amostras não podem diferir vai para a imagem 1x de
+  pitch dobrado nos mesmos tiles (arquitetura, "Limpezas por uma superfície 4x"), em vez de transferir a posse para a
+  4x e de volta.
+- Por quê: no mundo, as três limpezas do quadro custavam transferências em tela cheia (cerca de 9 ms de GPU por
+  quadro numa Iris Xe a 1280×720, numa medição; 5,8 ms contra 2,0 ms com a máquina carregada). Pular só a cópia de
+  ida, quando o desenho cobre tudo, deixaria a de volta, e pediria o mesmo conhecimento do vertex shader para saber o
+  retângulo. A cor da limpeza chega ao PS por um interpolador vindo do vértice, então não basta o PS não ler nada: a
+  análise do VS é que garante a igualdade.
+- Custo se errado: se a análise aceitasse um interpolador que varia, o desenho sairia com um valor por pixel em vez de
+  um por bloco de 2×2. As bordas de um retângulo que não caiam em meio pixel da 4x podem diferir em um pixel 1x (o
+  D3D limpa em pixels inteiros).
+
+### M20. Trabalho da CPU por desenho (desempenho, 2026-12-23)
+- O quê: o anel de envio passa de 8 para 32 MiB; constantes float iguais às do draw anterior não são copiadas de novo;
+  listas de quads sem índice usam um buffer de índices fixo; `Edram::own` e `TextureCache::bind` voltam cedo quando
+  nada mudou; a leitura de índices é um laço por modo de endian.
+- Por quê: no mundo são cerca de 1 900 desenhos por quadro, e cada um copiava 8 KiB de constantes registro a registro,
+  gerava e expandia índices, percorria os tiles da EDRAM e procurava as texturas de novo. O anel cheio ainda parava a
+  CPU várias vezes por quadro para esperar a GPU. Medido por quadro (i5-1235U, máquina com outras cargas): a thread da
+  GPU caiu de cerca de 52 ms de CPU para 16 ms, as esperas de 7 para 2, e os quadros por segundo de 12 para 24.
+- Custo se errado: um cache que não é invalidado desenha com dados velhos. Cada um tem a sua regra de invalidação
+  (anel reiniciado; quadro novo, `invalidate_range` ou despejo; mudança de dono de um tile) e um teste.
+
+### M21. Vários envios em voo dentro do quadro (desempenho, 2026-12-23; revisa M12)
+- O quê: o `CommandStream` passa a ter oito command buffers com fences próprias; o desenho envia sem esperar a cada
+  256 draws. Resolve, swap e `wait_idle` continuam esperando tudo. Os heaps de descritores ganham
+  `UPDATE_UNUSED_WHILE_PENDING`.
+- Por quê: com o M12 a GPU só começava quando a CPU terminava de gravar, e a CPU esperava a GPU no resolve (cerca de
+  15 ms por quadro medidos; 3 ms depois). Na mesma carga, 19 contra 22 quadros por segundo no mundo.
+- O que não foi feito: adiar o write-back do front buffer para quando o envio terminar. O jogo grava uma fence logo
+  depois do resolve, e o convidado só pode vê-la com os bytes já na memória, então a espera só mudaria de lugar; para
+  ganhar, as escritas de fence e as interrupções também teriam de ser adiadas, o que muda o processador de comandos.
+- Custo se errado: um objeto do host mudado ou destruído enquanto um envio o usa. Os testes rodam com a camada de
+  validação, que não cobre tudo (não aponta, por exemplo, a falta de `UPDATE_UNUSED_WHILE_PENDING`).
+
+### M22. Texturas enviadas dentro do fluxo do quadro (desempenho, 2026-12-23; revisa M12)
+- O quê: o `TextureCache` grava o envio no `CommandStream` em vez de submeter e esperar; despejo e staging passam por
+  `defer`. O gancho `set_before_gpu_work` saiu.
+- Por quê: o jogo reenvia cerca de duas texturas por quadro, e cada reenvio parava a CPU até a GPU alcançar tudo, o que
+  desfazia o M21. Medido no mundo: o tempo de textura por quadro caiu de cerca de 4,7 para 1,5 ms e as esperas de
+  fence de 3,3 para 1,7 ms.
+- Custo se errado: uma barreira curta demais deixaria um draw anterior ver os bytes novos de uma textura reenviada.
+
+### M23. Apresentação sem espera e leitura parcial no resolve (desempenho, 2026-12-23)
+- O quê: o `Presenter` espera o envio anterior no começo do `present()` seguinte, não o próprio; o resolve só copia da
+  memória do convidado os macrotiles que o shader não escreve por inteiro; a imagem guardada do resolve é destruída por
+  `defer`.
+- Por quê: o quadro do mundo passa de um vblank por poucos milissegundos, e o jogo trava em 30 quadros por segundo.
+  Medido: apresentação de 1,1 para 0,3 ms por quadro e leitura do resolve de 0,8 para 0,03 ms (um resolve de tela cheia
+  lê só a última linha de macrotiles, não os 3,7 MiB).
+- Custo se errado: um dispositivo perdido durante a apresentação só é notado no swap seguinte; o processo continua
+  saindo com 5.
+
+### M24. Tradução de endereço físico sem lock e pipeline repetido (desempenho, 2026-12-23)
+- O quê: o `PhysicalHeap` responde `guest_from_physical` e `physical_allocation_end` de uma tabela por página lida sem
+  lock; o desenho reaproveita o pipeline do draw anterior quando a chave é igual; os interpoladores referenciados pelo
+  PS são consultados uma vez por `IM_LOAD`.
+- Por quê: um perfil por amostragem da thread da GPU mostrou 12% em `guest_from_physical` (mutex e duas buscas em
+  `std::map`, três vezes por vertex fetch de cada um dos 1 900 draws) e cerca de 3% comparando chaves de pipeline.
+  Medido com a mesma carga, em duas rodadas alternadas: 32 para 42 a 45 quadros por segundo.
+- Custo se errado: 1 MiB a mais; uma leitura concorrente com uma liberação vê a página como estava ou já liberada, como
+  antes com o lock.
+

@@ -385,6 +385,7 @@ struct Edram::Impl {
   std::map<std::tuple<TransferPass, bool, VkFormat, VkSampleCountFlagBits>, VkPipeline> transfer_pipelines;
   // The target holding each tile's contents, for colour [0] and depth [1]; null: nobody (still zero).
   std::array<std::array<RenderTarget*, edram::kTileCount>, 2> owners{};
+  std::array<uint64_t, 2> owners_version{1, 1};  // bumped when a tile of the aspect changes owner
 
   uint64_t transfer_count = 0;
 
@@ -719,6 +720,12 @@ struct Edram::Impl {
     y1 = std::min(y1, target.height);
     if (y0 >= y1 || pitch == 0) return {};
     max_tiles = std::min(max_tiles, edram::kTileCount);
+    // Draws repeat their targets: nothing to walk when all of this was already this target's and nothing moved since.
+    uint64_t& version = owners_version[target.key.depth ? 1 : 0];
+    if (target.owned_version == version && y0 >= target.owned_y0 && y1 <= target.owned_y1 &&
+        max_tiles <= target.owned_tiles)
+      return {};
+    bool moved = false;
 
     // What to copy: per source, runs of tiles of one row, merged with the same run of the row above.
     std::map<RenderTarget*, std::vector<VkRect2D>> copies;
@@ -731,6 +738,7 @@ struct Edram::Impl {
         while (end < pitch && row * pitch + end < max_tiles) {
           RenderTarget*& o = owner[(target.key.base_tiles + row * pitch + end) % edram::kTileCount];
           if (o != source) break;
+          moved = moved || o != &target;
           o = &target;
           ++end;
         }
@@ -747,6 +755,11 @@ struct Edram::Impl {
           rects.push_back(rect);
       }
     }
+    if (moved) ++version;
+    target.owned_version = version;
+    target.owned_y0 = y0;
+    target.owned_y1 = y1;
+    target.owned_tiles = max_tiles;
     std::erase_if(copies, [&](const auto& c) { return !transferable(*c.first, target); });
     if (copies.empty()) return {};
     LR_TRY(begin());
@@ -967,6 +980,15 @@ struct Edram::Impl {
     return t;
   }
 
+  RenderTarget* find(const RenderTargetKey& key) {
+    for (auto& t : targets)
+      if (t->key == key) {
+        t->last_use = ++uses;
+        return t.get();
+      }
+    return nullptr;
+  }
+
   Result<RenderTarget*> bind(const RegisterFile& regs, uint32_t slot) {
     const std::optional<RenderTargetKey> key = render_target_key(regs, slot);
     if (!key)
@@ -974,17 +996,14 @@ struct Edram::Impl {
                    "EDRAM: render target slot " + std::to_string(slot) +
                        " has no valid surface (RB_SURFACE_INFO pitch 0, reserved MSAA mode or bad slot)",
                    ""};
-    for (auto& t : targets)
-      if (t->key == *key) {
-        t->last_use = ++uses;
-        return t.get();
-      }
+    if (RenderTarget* const t = find(*key)) return t;
     if (targets.size() >= edram::kMaxRenderTargets) {
       // Recorded commands may still use the evicted image: its destruction waits for the next completed flush.
       auto lru = std::min_element(targets.begin(), targets.end(),
                                   [](const auto& a, const auto& b) { return a->last_use < b->last_use; });
       if (on_evict) on_evict(**lru);
       for (auto& owner : owners) std::replace(owner.begin(), owner.end(), lru->get(), static_cast<RenderTarget*>(nullptr));
+      for (uint64_t& v : owners_version) ++v;
       std::shared_ptr<RenderTarget> victim(std::move(*lru));
       targets.erase(lru);
       stream->defer([this, victim] { destroy_target(*victim); });
@@ -1045,8 +1064,8 @@ struct Edram::Impl {
 
   // --- The last resolve's picture ---
 
-  // Records the copy of `r` of `rt` into picture.image, when it can stand for guest memory later. The device is idle
-  // apart from what this stream recorded, and nothing recorded uses the old image.
+  // Records the copy of `r` of `rt` into picture.image, when it can stand for guest memory later. A presentation of the
+  // old picture may be pending: the barrier below orders this write after its copy.
   Result<void> keep_picture(const RenderTarget& rt, const ResolveRect& r, uint32_t base, uint32_t dest_pitch, Pack pack,
                             uint32_t endian, bool swap_rb, int32_t exp_bias) {
     picture.valid = false;
@@ -1054,7 +1073,12 @@ struct Edram::Impl {
         r.y0 != 0 || exp_bias != 0 || dest_pitch < r.x1)
       return {};
     if (picture.image_width != r.x1 || picture.image_height != r.y1) {
-      if (picture.image) vmaDestroyImage(device.allocator(), picture.image, picture.alloc);
+      if (picture.image) {
+        // A presentation submitted earlier may still copy it: it goes once what is being recorded completed.
+        stream->defer([allocator = device.allocator(), image = picture.image, alloc = picture.alloc] {
+          vmaDestroyImage(allocator, image, alloc);
+        });
+      }
       picture.image = VK_NULL_HANDLE;
       picture.image_width = picture.image_height = 0;
       VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
@@ -1222,7 +1246,15 @@ struct Edram::Impl {
 
     LR_TRY(ensure_staging(len));
     uint8_t* guest_bytes = mem.base + *guest;
-    std::memcpy(staging_map, guest_bytes, len);  // bytes the copy does not write keep their guest value
+    // The bytes the copy does not write keep their guest value, so they are read first. A 32x32 macro tile inside the
+    // rectangle is written whole and is not (a full screen resolve reads its last, partial row of tiles only).
+    const uint64_t tile_bytes = uint64_t{1} << (10 + b);
+    for (uint64_t at = 0; at < len; at += tile_bytes) {
+      const uint64_t tile = (lo + at) / tile_bytes;
+      const uint64_t x = tile % macro_pitch * 32, y = tile / macro_pitch * 32;
+      if (x >= r.x0 && x + 32 <= r.x1 && y >= r.y0 && y + 32 <= r.y1) continue;
+      std::memcpy(static_cast<uint8_t*>(staging_map) + at, guest_bytes + at, std::min(tile_bytes, len - at));
+    }
     if (VkResult vr = vmaFlushAllocation(device.allocator(), staging_alloc, 0, len); vr != VK_SUCCESS)
       return vk_error("vmaFlushAllocation", vr);
 
@@ -1333,6 +1365,8 @@ Edram::Edram(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Edram::~Edram() = default;
 
 Result<RenderTarget*> Edram::bind(const RegisterFile& regs, uint32_t slot) { return impl_->bind(regs, slot); }
+
+RenderTarget* Edram::find(const RenderTargetKey& key) { return impl_->find(key); }
 
 Result<void> Edram::own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles) {
   return impl_->own(target, y0, y1, max_tiles);

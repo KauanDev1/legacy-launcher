@@ -18,6 +18,7 @@
 #include "common/log.h"
 #include "runtime/gpu/pm4.h"
 #include "runtime/gpu/registers.h"
+#include "runtime/gpu/vk/stream.h"
 #include "runtime/gpu/texture_format.h"
 #include "runtime/gpu/vk/samplers.h"
 #include "runtime/gpu/vk/textures.h"
@@ -708,6 +709,45 @@ TEST_CASE("modified guest memory invalidates the texture", "[unit][vulkan]") {
   CHECK(vk_errors.errors.empty());
 }
 
+TEST_CASE("binding a slot again sees what changed since", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    Guest g(1 << 20);
+    g.put_be32(0x5000, 0x11111111u);
+    g.put_be32(0x6000, 0x44444444u);
+    auto cache = vk::TextureCache::create(h.value().device(), g.access());
+    REQUIRE(cache.ok());
+    vk::TextureCache& tc = *cache.value();
+    const TextureFetch a = make_fetch({.w = 4, .h = 4, .endian = 2, .base = 0x5000});
+    const TextureFetch b = make_fetch({.w = 4, .h = 4, .endian = 2, .base = 0x6000});
+    REQUIRE(tc.bind(0, a).ok());
+    const uint32_t index_a = tc.heap_index(0).texture_2d;
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.uploads() == 1);
+    CHECK(tc.heap_index(0).texture_2d == index_a);
+    REQUIRE(tc.bind(0, b).ok());  // another texture in the slot
+    CHECK(tc.uploads() == 2);
+    CHECK(tc.heap_index(0).texture_2d != index_a);
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.heap_index(0).texture_2d == index_a);
+    g.put_be32(0x5000, 0x22222222u);
+    tc.invalidate_range(0x5000, 4);  // a resolve wrote there
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.uploads() == 3);
+    g.put_be32(0x5000, 0x33333333u);
+    tc.begin_frame();
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.uploads() == 4);
+    CHECK_FALSE(tc.bind(0, make_fetch({.format = XenosFormat::k_24_8, .w = 4, .h = 4, .base = 0x3000})).ok());
+    CHECK(tc.heap_index(0).texture_2d == 0);
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.heap_index(0).texture_2d == index_a);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
 // --- fix round 1 -------------------------------------------------------------------------------------------------------
 
 TEST_CASE("tiled 3D offset matches hand-worked values", "[unit][gpu]") {
@@ -801,9 +841,14 @@ TEST_CASE("a full texture heap evicts the least recently used textures", "[unit]
   ValidationErrors vk_errors;
   {
     Guest g(1 << 20);
+    const bool streamed = GENERATE(false, true);  // evicted through the frame's command stream, or at once
+    INFO("streamed " << streamed);
+    auto stream = vk::CommandStream::create(h.value().device());
+    REQUIRE(stream.ok());
     auto cache = vk::TextureCache::create(h.value().device(), g.access());
     REQUIRE(cache.ok());
     vk::TextureCache& tc = *cache.value();
+    if (streamed) tc.set_stream(stream.value().get());
     // One image has one view (one heap index) per swizzle, so a few textures fill the heap.
     auto use = [&](uint32_t base, uint32_t swizzle) {
       return tc.bind(0, make_fetch({.w = 4, .h = 4, .base = base, .swizzle = swizzle}));
@@ -822,6 +867,38 @@ TEST_CASE("a full texture heap evicts the least recently used textures", "[unit]
     CHECK(tc.heap_index(0).texture_2d != 0);
     CHECK(tc.image_count() == 2);
     CHECK(tc.view_count() == 6);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("with a command stream, uploads are recorded with the draws and not waited for", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    Guest g(1 << 20);
+    g.put_be32(0x5000, 0x11111111u);
+    auto stream = vk::CommandStream::create(h.value().device());
+    REQUIRE(stream.ok());
+    vk::CommandStream& s = *stream.value();
+    auto cache = vk::TextureCache::create(h.value().device(), g.access());
+    REQUIRE(cache.ok());
+    vk::TextureCache& tc = *cache.value();
+    tc.set_stream(&s);
+    const TextureFetch f = make_fetch({.w = 4, .h = 4, .endian = 2, .base = 0x5000});
+    REQUIRE(tc.bind(0, f).ok());
+    CHECK(tc.uploads() == 1);
+    CHECK(s.recording());
+    CHECK(s.submissions() == 0);
+    REQUIRE(s.submit().ok());  // in flight, as the frame's earlier draws are
+    g.put_be32(0x5000, 0x22222222u);
+    tc.invalidate_range(0x5000, 4);
+    REQUIRE(tc.bind(0, f).ok());  // the same image again, behind what is in flight
+    CHECK(tc.uploads() == 2);
+    CHECK(s.submissions() == 1);
+    const auto back = tc.download(f, 0);
+    REQUIRE(back.ok());
+    CHECK(le32(back.value().data()) == 0x22222222u);
   }
   CHECK(vk_errors.errors.empty());
 }

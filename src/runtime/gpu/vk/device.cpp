@@ -77,6 +77,7 @@ std::string check_floor(VkPhysicalDevice pd) {
   if (!f12.runtimeDescriptorArray) return "runtimeDescriptorArray";
   if (!f12.descriptorBindingPartiallyBound) return "descriptorBindingPartiallyBound";
   if (!f12.descriptorBindingSampledImageUpdateAfterBind) return "descriptorBindingSampledImageUpdateAfterBind";
+  if (!f12.descriptorBindingUpdateUnusedWhilePending) return "descriptorBindingUpdateUnusedWhilePending";
   if (!f12.bufferDeviceAddress) return "bufferDeviceAddress";
 
   // Checked even for headless devices so the feature floor is the same everywhere.
@@ -293,6 +294,7 @@ Result<Device> Device::create(const DeviceOptions& options) {
   en12.runtimeDescriptorArray = VK_TRUE;
   en12.descriptorBindingPartiallyBound = VK_TRUE;
   en12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+  en12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
   en12.bufferDeviceAddress = VK_TRUE;
   VkPhysicalDeviceFeatures2 en2{};
   en2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;

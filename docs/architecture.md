@@ -132,7 +132,9 @@ Os cinco últimos valores são constantes que o `GraphicsSystem::ReadRegister` d
 
 `PhysicalHeap::guest_from_physical(phys)` converte um endereço físico no endereço de vista da alocação dona da
 página (linear dentro da alocação; `nullopt` se não alocado). Cada página física pertence a uma única vista
-(decisão do M2), então a resposta não é ambígua; na vista `0xE0` vale o deslocamento de `0x1000`.
+(decisão do M2), então a resposta não é ambígua; na vista `0xE0` vale o deslocamento de `0x1000`. Essa conversão e a
+do fim da alocação (`physical_allocation_end`) são feitas várias vezes por draw, então leem sem lock uma tabela com uma
+entrada atômica por página de 4 KiB, escrita sob o mutex do heap (ADR 0005 M24).
 `Kernel::gpu_memory_access()` monta o `gpu::MemoryAccess` do processador de comandos sobre essa conversão.
 
 **Modo estrito** (`--strict-memory`): no `init_kernel` os dois heaps virtuais e o de pilhas ficam `PROT_NONE`
@@ -660,7 +662,8 @@ O tradutor (`src/runtime/gpu/shader/`, namespace `lr::gpu::shader`) é código p
 Vulkan: `decode()` (`ir.h`) transforma os dwords em um `Program`, e `translate(Program, TranslateOptions)`
 (`translator.h`) devolve `Result<TranslatedShader>` com o SPIR-V 1.5 (montado pelo `SpirvBuilder`) e um `ShaderInfo`
 (fetch constants de vértice e de textura usadas, dimensão de cada textura, interpoladores lidos, cores escritas,
-profundidade, `kill`, tamanho de ponto descartado). Microcódigo que o tradutor não trata é um erro
+profundidade, `kill`, tamanho de ponto descartado; no VS, de que atributos de vértice vem cada interpolador, ver
+"Limpezas por uma superfície 4x" abaixo). Microcódigo que o tradutor não trata é um erro
 `instruction <n> (<tipo>): <o quê> is not supported`, com `<n>` o índice do CF ou o endereço do slot da ALU/fetch;
 um erro do próprio tradutor também vira `Result`, nunca `abort`. Com um backend que liga shaders, o erro é
 `guest_fatal` (saída 5); com o `NullBackend` só é informado (ver acima). `kTranslatorVersion` sobe sempre que o SPIR-V gerado muda para a mesma entrada.
@@ -749,7 +752,9 @@ até 8192 linhas. A imagem nasce zerada e fica sempre em `VK_IMAGE_LAYOUT_GENERA
 anexo (load/store) e um framebuffer, que a Tarefa 20 usa para desenhar. Ficam no máximo 8: a usada há mais tempo é
 destruída. Duas chaves que cobrem os mesmos tiles compartilham o conteúdo por **posse** (ADR 0005 M18):
 cada tile guarda qual imagem o escreveu por último, e `Edram::own`, chamado antes de todo desenho, limpeza e resolve,
-copia para a imagem em uso os tiles que outra detém, amostra por amostra no endereço da EDRAM (`transfer_*.frag`). Cor e
+copia para a imagem em uso os tiles que outra detém, amostra por amostra no endereço da EDRAM (`transfer_*.frag`). Um
+`own` que repete o anterior da mesma imagem, sem que nenhum tile do aspecto tenha mudado de dono desde então, volta
+sem percorrer os tiles. Cor e
 profundidade têm donos separados: ler uma como a outra, ou 32 bits como 64, não é emulado (um aviso). O estêncil vai
 junto com `VK_EXT_shader_stencil_export`, ou em oito passadas a mais sem ela. Não há o caminho preciso por interlock.
 
@@ -771,6 +776,20 @@ Os outros formatos de cor (`k_16_16`, `k_16_16_16_16`, `k_2_10_10_10_FLOAT`) dã
 bits da máscara do mesmo jeito (a Tarefa 20 desenha com ela). Sem 2x no host (o lavapipe só tem 1, 4 e 8), o 2x usa
 uma imagem 4x: a amostra `s` do convidado cobre as amostras `2s` e `2s+1` do host (metade de cima ou de baixo do
 pixel), e a leitura usa `2s`.
+
+**Limpezas por uma superfície 4x** (ADR 0005 M19). A limpeza do D3D é uma lista de retângulos por uma superfície 4x
+com metade do pitch: um pixel dela cobre 2×2 pixels da 1x nos mesmos tiles. Pela posse, cada limpeza custava uma
+cópia 1x→4x e outra 4x→1x em tela cheia. Quando as amostras de um pixel não podem diferir, o desenho vai direto para
+a superfície 1x, com viewport e scissor dobrados (`DrawPath::draw_on_1x`), e nenhum tile muda de dono. A condição:
+lista de retângulos; superfície 4x; para cada alvo que o desenho usa, já existe a imagem 1x de pitch dobrado, mesma
+base e formato (`Edram::find`; senão, o caminho normal); o PS não lê a posição (`param_gen`) nem faz vertex fetch; e
+cada interpolador que ele lê é o mesmo nos três vértices de cada retângulo. Esse último ponto vem do
+`ShaderInfo::interpolator_sources` do VS (`shader/interpolator_trace.cpp`): uma análise conservadora do microcódigo
+que diz de que atributos de vértice cada interpolador é feito (constantes não contam). No desenho (só sem índices,
+até 64 retângulos) os bytes desses atributos são comparados entre os vértices. Índice de vértice, textura no VS,
+laços, saltos ou endereçamento relativo de temporários contam como "varia". O resto do estado (profundidade,
+estêncil, blend, alpha test) age igual por amostra nos dois caminhos e não entra na condição. Os contadores estão em
+`DrawStats::redirected` e `DrawStats::transfers`.
 
 **Retângulo.** O Direct3D 9 desenha o resolve como três vértices `k_32_32_FLOAT` no vertex fetch constant 0.
 `resolve_rect` usa a caixa deles, com o meio pixel desfeito quando `PA_SU_VTX_CNTL.pix_center` é 0, a regra
@@ -799,9 +818,10 @@ Endian 4 (8in64) num destino de 32 bits não tem unidade de 64 bits para inverte
 O endereço do pixel (x, y) é o tiling 2D do Xenos (a fórmula está em `resolve_common.glsl`), com a mesma origem do
 alvo e do destino, como no D3D9. A cópia é um compute shader (`resolve_{color,depth}[_ms].comp`). Ele escreve num
 buffer que espelha a faixa da memória do convidado tocada (os macrotiles 32×32 inteiros, do primeiro ao último).
-Esse buffer chega preenchido com os bytes atuais do convidado e volta inteiro depois. É uma leitura-modificação-escrita
-de macrotiles inteiros: bytes desses macrotiles fora do retângulo voltam com o valor lido logo antes, então uma
-escrita da CPU neles durante o resolve se perde. Tudo é gravado no fluxo de comandos do quadro (`CommandStream`, ver
+Os macrotiles que o retângulo não cobre por inteiro chegam preenchidos com os bytes atuais do convidado (os cobertos o
+shader escreve por inteiro e não precisam ser lidos), e a faixa volta inteira depois. É uma leitura-modificação-escrita
+dos macrotiles parciais: bytes deles fora do retângulo voltam com o valor lido logo antes, então uma escrita da CPU
+neles durante o resolve se perde. Tudo é gravado no fluxo de comandos do quadro (`CommandStream`, ver
 "Fluxo de comandos" abaixo): limpezas e a inicialização de render targets ficam no command buffer do quadro, depois
 dos draws gravados antes delas; o resolve grava a cópia ali e envia e espera o fluxo, porque os bytes do convidado
 precisam estar na CPU quando ele volta. Sem fluxo compartilhado (os testes), a `Edram` tem um próprio e o envia ao fim
@@ -909,16 +929,20 @@ conferido, e o resultado é testável sem dispositivo. A cópia para a imagem é
 buffer de staging.
 
 **Cache de texturas.** Chave: a descrição da textura sem o swizzle (endereços, formato, dimensões, tiling, endian,
-pitch, mips, gamma). `get(fetch)` devolve a view (`Result<VkImageView>`); `bind(slot, fetch)` guarda os índices do
+pitch, mips, gamma). O `bind` de um slot que repete a fetch constant do anterior, no mesmo quadro e sem textura
+marcada ou descartada desde então, reaproveita os índices sem procurar a textura (o mesmo vale para o índice do sampler,
+no desenho). `get(fetch)` devolve a view (`Result<VkImageView>`); `bind(slot, fetch)` guarda os índices do
 slot, e `heap_index(slot)` devolve `{texture_2d, texture_3d, texture_cube}`: o heap da dimensão aponta para a view, os
 outros dois para o índice 0, que em todo heap é uma textura nula 1×1 zerada que lê (0, 0, 0, 0). Fetch constant vazio
 ou sem endereço, ou um `bind` que falhou, deixa os três em 0. A Tarefa 20 escreve esses índices nas tabelas do bloco
 compartilhado. Cada heap tem 4096 descritores (`kTextureHeapSize`), partially bound e update-after-bind; um descritor
 liberado volta a apontar para a textura nula. Acima de 1 GiB de dados no host, ou quando os índices do heap acabam, as
 texturas não usadas no quadro atual saem primeiro (LRU). Só é erro um único quadro que precise de mais views que o heap
-inteiro. Envios e leituras de volta são gravados, enviados e esperados na hora, mas antes o gancho
-`set_before_gpu_work` envia e espera o fluxo de comandos do quadro: todo envio, destruição de imagem ou view e
-regravação de descritor do cache acontece com a GPU parada, depois dos draws gravados antes (ver "Fluxo de comandos").
+inteiro. Com o fluxo do quadro (`set_stream`, o do `VkBackend`), o envio de uma textura é gravado nele, depois dos
+draws já gravados, sem esperar a GPU: a barreira antes da cópia ordena o reenvio numa imagem existente depois de quem a
+amostra, e o staging e uma textura despejada só são destruídos (com os descritores de volta à textura nula e os índices
+livres) quando os envios que os usam terminam. Sem fluxo (os testes), cada envio é submetido e esperado na hora. As
+leituras de volta sempre esvaziam o fluxo antes.
 `TextureHeapIndices::filter_linear` diz se o formato da view aceita filtro linear
 (`VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT`); quando não aceita, o draw pede ao `SamplerCache` a variante só
 nearest (`heap_index(fetch, nearest_only)`), como o Vulkan exige.
@@ -947,9 +971,9 @@ sempre normalizadas. O `SamplerCache` cria um `VkSampler` por estado distinto e 
 `samplerMirrorClampToEdge` são opcionais: o `Device` os liga quando existem (não entram no piso).
 
 **Para a Tarefa 20** (o que o cache ainda supõe e o fluxo de desenho precisa resolver):
-- resolvido pelo fluxo de comandos: destruição por LRU, reenvio numa imagem existente e reuso de índices dos heaps
-  só acontecem depois que o gancho `set_before_gpu_work` enviou e esperou o command buffer do quadro, então nenhum
-  descritor é regravado enquanto um command buffer que o usa está pendente;
+- resolvido pelo fluxo de comandos: destruição por LRU e reuso de índices dos heaps passam por
+  `CommandStream::defer`, e um reenvio numa imagem existente é ordenado por barreira, então nenhum descritor que um
+  command buffer pendente usa é regravado;
 - resolvido: filtro linear num formato sem `VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT` vira nearest
   (`filter_linear`, `nearest_only`);
 - resolvido: o draw faz `bind` de toda fetch constant que os dois shaders usam, a cada draw, e escreve os índices nas
@@ -976,29 +1000,35 @@ frame is captured` pinta o front buffer em tiles com um padrão por pixel e conf
 
 ## Fluxo de comandos (M3, Tarefa 20)
 
-`runtime/gpu/vk/stream.h` (`CommandStream`). Um command buffer compartilhado pelos draws, pelas limpezas e resolves
-da EDRAM e pela inicialização dos render targets, enviado em pontos de sincronização em vez de uma vez por operação.
-O envio (`flush`) submete o que foi gravado e espera a fence; acontece no resolve (os bytes do convidado precisam
-estar na CPU), no swap, no `wait_idle`, antes de todo trabalho próprio do cache de texturas (gancho
-`TextureCache::set_before_gpu_work`) e quando o anel de envio do desenho enche. Depois de um envio, a GPU não usa
-mais nada gravado antes, o que deixa as regras de tempo de vida simples:
+`runtime/gpu/vk/stream.h` (`CommandStream`). Command buffers compartilhados pelos draws, pelas limpezas e resolves
+da EDRAM e pela inicialização dos render targets, enviados em pontos de sincronização em vez de uma vez por operação.
+São oito, cada um com a sua fence, usados em rodízio (ADR 0005 M21):
 
-- tudo que um comando gravado pode usar é destruído por `defer`: roda depois do próximo envio concluído (na hora,
-  quando nada está gravado). O despejo LRU de render targets da EDRAM passa por aí;
-- uma regravação de descritor ou um reenvio de textura que comandos já gravados não podem ver vem depois de um
-  envio (o gancho do cache de texturas), então nenhum descritor é atualizado enquanto um command buffer que o usa
-  está pendente: todo envio é esperado antes da próxima mudança no host. Os heaps continuam update-after-bind,
-  porque um índice novo pode ser gravado enquanto o command buffer do quadro ainda está sendo gravado (nunca
-  enviado);
+- `submit()` entrega o que foi gravado à GPU e segue gravando noutro command buffer, sem esperar (só quando os oito
+  estão pendentes espera o mais antigo). O desenho o chama a cada 256 draws, para a GPU trabalhar enquanto a CPU grava
+  o resto do quadro;
+- `flush()` faz `submit()` e espera tudo. Acontece no resolve (os bytes do convidado precisam estar na CPU), no swap,
+  no `wait_idle`, antes de uma leitura de volta de textura e quando o anel de envio do desenho enche. Os envios de
+  textura são gravados no próprio fluxo (`TextureCache::set_stream`, ADR 0005 M22).
+
+O convidado não vê diferença: tudo o que um draw lê da memória dele é copiado na gravação, e nada que ele pode observar
+(memória de um resolve, fences, interrupções) sai antes de um `flush()`. As regras de tempo de vida:
+
+- tudo que um comando gravado ou enviado pode usar é destruído por `defer`: roda quando os envios gravados antes
+  terminam (na hora, quando não há nenhum). O despejo LRU de render targets da EDRAM passa por aí;
+- memória do host e descritores que um envio pendente lê só mudam depois de um `flush()`. Um descritor que nenhum
+  pendente usa (um índice novo do heap de samplers) pode ser escrito a qualquer momento: os heaps são update-after-bind
+  e update-unused-while-pending (`descriptorBindingUpdateUnusedWhilePending`, exigido do dispositivo);
 - só um render pass fica aberto por vez: `begin()` o fecha (transferências, limpezas e compute ficam fora de render
   passes) e `begin_render_pass()` mantém o aberto quando pedem o mesmo par (render pass, framebuffer).
 
 `request_stop` faz a espera da fence desistir (`Cancelled`); o fluxo fica abandonado e não envia mais nada. Na
 destruição, `drain()` espera o dispositivo ficar ocioso e roda o trabalho adiado.
 
-**Decisão (M3).** O envio espera a fence na hora, em vez de manter quadros em voo: o resolve precisa do resultado na
-CPU de qualquer jeito, e o jogo costuma resolver uma ou mais vezes por quadro. Quadros em voo (vários command buffers,
-anel de envio por quadro e reciclagem de descritores pela fence de cada um) ficam para quando o desempenho pedir.
+O apresentador não espera o próprio envio: espera o anterior no começo do seguinte (`Presenter::wait`, também antes de
+destruir uma imagem que ele copia), então há no máximo um quadro em apresentação (ADR 0005 M23). O resolve ainda espera a
+GPU: adiar o write-back do front buffer só tiraria a espera se as fences e interrupções que o jogo pede em seguida fossem
+adiadas junto (ADR 0005 M21).
 
 ## Desenho (M3, Tarefa 20)
 
@@ -1022,8 +1052,9 @@ pass tem o anexo de cor i no slot i (`VK_ATTACHMENT_UNUSED` nos outros, então a
 em `GENERAL` com load/store, como os passes da EDRAM. O framebuffer é cacheado pelas views e esquecido (destruição
 adiada) quando a EDRAM despeja um alvo.
 
-**Anel de envio.** Um buffer visível pelo host com endereço de dispositivo, de 8 MiB que dobram até 512 MiB quando um
-draw pede mais; quando enche, o fluxo é enviado e o anel recomeça (zerado a cada envio concluído, com a GPU parada).
+**Anel de envio.** Um buffer visível pelo host com endereço de dispositivo, de 32 MiB que dobram até 512 MiB quando um
+draw pede mais; quando enche, o fluxo é enviado e esperado e o anel recomeça (zerado a cada `flush()`, com a GPU parada).
+As constantes float de um estágio iguais às do draw anterior reaproveitam a cópia que já está no anel (ADR 0005 M20).
 Por draw: as 256 constantes float do VS e as 256 do PS (registradores 0..255 e 256..511, como estão), o bloco
 compartilhado (índices dos heaps de textura e sampler de cada fetch constant usada, 0 nas outras; booleanos; laços;
 `ndc_scale`/`ndc_offset`; `RB_ALPHA_REF`; as flags do VTE, bits 8..10 de `PA_CL_VTE_CNTL`; `VGT_INDX_OFFSET`;
@@ -1049,7 +1080,8 @@ o bit ligado mas sem índice de reinício desenha normalmente. O deslocamento e 
 (`r0.x`), então o draw usa `vertexOffset = 0`; draws sem índice usam `vkCmdDraw`.
 
 **Primitivas.** Listas, faixas e leques de pontos, linhas e triângulos vão direto. Lista de quads: índices
-(a, b, c), (a, c, d) por quad (gerados num draw sem índice). Lista de retângulos: lista de triângulos com o geometry
+(a, b, c), (a, c, d) por quad; num draw sem índice eles vêm de um buffer fixo, criado uma vez com o padrão dos 65536
+vértices que um pacote pode pedir. Lista de retângulos: lista de triângulos com o geometry
 shader `rect_list.geom`, que emite cada retângulo como uma faixa de dois triângulos com o quarto canto (posição e os 16
 interpoladores) em v_a + v_b − v_r, sendo r o vértice oposto à aresta mais longa, mantendo o sentido do triângulo do
 convidado. Exige `geometryShader` (sem ele, um draw de retângulos é fatal). Qualquer outro tipo é fatal e nomeia o

@@ -19,7 +19,17 @@ uint64_t view_base_for(uint64_t page_size) {
 }
 }  // namespace
 
-PhysicalHeap::PhysicalHeap() : used_(kPhysPages, 0) {}
+PhysicalHeap::PhysicalHeap() : used_(kPhysPages, 0), pages_(kPhysPages) {}
+
+// Fills (guest_address != 0) or clears the page entries of the allocation of `bytes` bytes at `first_page`.
+void PhysicalHeap::set_pages(uint32_t first_page, uint32_t bytes, uint32_t guest_address) {
+  const uint64_t end = uint64_t{first_page} * kPage + bytes;
+  for (uint32_t i = 0; i < bytes / kPage; ++i) {
+    const uint64_t entry =
+        guest_address ? (uint64_t{guest_address + i * static_cast<uint32_t>(kPage)} << 32) | end : 0;
+    pages_[first_page + i].store(entry, std::memory_order_release);
+  }
+}
 
 Result<uint32_t> PhysicalHeap::allocate(uint32_t size, uint32_t protect, uint32_t min_phys, uint32_t max_phys,
                                         uint32_t alignment) {
@@ -64,7 +74,7 @@ Result<uint32_t> PhysicalHeap::allocate(uint32_t size, uint32_t protect, uint32_
       const uint64_t phys = first * kPage;
       const uint32_t guest = static_cast<uint32_t>(base + phys - (e0 ? kE0Offset : 0));
       allocs_[guest] = Alloc{static_cast<uint32_t>(bytes), static_cast<uint32_t>(first)};
-      by_phys_[static_cast<uint32_t>(phys)] = guest;
+      set_pages(static_cast<uint32_t>(first), static_cast<uint32_t>(bytes), guest);
       return guest;
     }
     // Next candidate must end at or before the conflicting page.
@@ -80,7 +90,7 @@ Result<void> PhysicalHeap::free(uint32_t guest_address) {
   auto it = allocs_.find(guest_address);
   if (it == allocs_.end()) return err(ErrorCode::NotFound, "address is not a physical allocation base");
   std::fill_n(used_.begin() + it->second.first_page, it->second.size / kPage, uint8_t{0});
-  by_phys_.erase(it->second.first_page * static_cast<uint32_t>(kPage));
+  set_pages(it->second.first_page, it->second.size, 0);
   allocs_.erase(it);
   return {};
 }
@@ -111,25 +121,16 @@ Result<uint32_t> PhysicalHeap::allocation_size(uint32_t guest_address) const {
 
 std::optional<uint32_t> PhysicalHeap::guest_from_physical(uint32_t phys) const {
   if (phys >= kPhysicalSize) return std::nullopt;
-  std::lock_guard<std::mutex> lock(mu_);
-  auto it = by_phys_.upper_bound(phys);
-  if (it == by_phys_.begin()) return std::nullopt;
-  --it;
-  const uint32_t guest = it->second;
-  const uint64_t offset = phys - it->first;
-  if (offset >= allocs_.at(guest).size) return std::nullopt;
-  return static_cast<uint32_t>(guest + offset);
+  const uint64_t entry = pages_[phys / kPage].load(std::memory_order_acquire);
+  if (entry == 0) return std::nullopt;
+  return static_cast<uint32_t>(entry >> 32) + static_cast<uint32_t>(phys % kPage);
 }
 
 std::optional<uint32_t> PhysicalHeap::physical_allocation_end(uint32_t phys) const {
   if (phys >= kPhysicalSize) return std::nullopt;
-  std::lock_guard<std::mutex> lock(mu_);
-  auto it = by_phys_.upper_bound(phys);
-  if (it == by_phys_.begin()) return std::nullopt;
-  --it;
-  const uint64_t end = uint64_t{it->first} + allocs_.at(it->second).size;
-  if (phys >= end) return std::nullopt;
-  return static_cast<uint32_t>(end);
+  const uint64_t entry = pages_[phys / kPage].load(std::memory_order_acquire);
+  if (entry == 0) return std::nullopt;
+  return static_cast<uint32_t>(entry);
 }
 
 }  // namespace lr::runtime
