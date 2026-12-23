@@ -33,8 +33,8 @@ using CodeRange = std::pair<uint32_t, uint32_t>;
 // too), if any `bctr` in it is fed by an indexed load (an unresolved switch), or if any call, or any
 // branch from outside, lands in its interior (the `fit_switch_functions` rule). Result is sorted by start.
 // `import_thunks`: every import thunk's range (address and size of its XenonUtils symbol; XenonRecomp maps them to
-// the kernel imports). They count as known functions: never emitted (a function at a thunk's address would run its placeholder bytes instead
-// of calling the import), and boundaries and tail-call targets like any known start.
+// the kernel imports). They count as known functions: never emitted (a function at a thunk's address would run its
+// placeholder bytes instead of calling the import), and boundaries and tail-call targets like any known start.
 // Never reads outside `image` (byte 0 = `base`, big-endian).
 std::vector<FunctionRange> discover_pointer_functions(std::span<const uint8_t> image, uint32_t base,
                                                       const std::vector<CodeRange>& code,

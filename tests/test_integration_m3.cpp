@@ -179,7 +179,7 @@ TEST_CASE("real ISO: the game reaches its title screen", "[integration]") {
   bool timed_out = false;
   ::setenv("LR_VULKAN_VALIDATION", "1", 1);
   {
-    // ~4x the slowest measured run (130-300 s); short enough that the watchdog, not the ctest timeout (3600 s,
+    // ~3x the slowest measured run (130-390 s on lavapipe); short enough that the watchdog, not the ctest timeout (3600 s,
     // which a fresh root's ~1300 s install also counts against), stops a hung game and the diagnostics print.
     lr::testing::Watchdog watchdog(std::chrono::seconds(1200));
     const std::vector<std::string> args = {"--headless", "--gpu", "vulkan", "--screenshot-after", "600", shot.string()};

@@ -116,7 +116,10 @@ tempo de execução. Por isso a etapa `analyse` roda também `src/pipeline/switc
   fim se algum desvio até ele vier de fora de `[bctr + 4, alvo)`: os bytes da própria tabela também são
   decodificados como instruções, e um deles pode parecer um `b`/`bc` para dentro da tabela, o que a encurtaria. Todo
   byte até o fim tem de ser entrada ou um dos menos de 4 bytes nulos de alinhamento; na dúvida, a tabela é recusada.
-  Caso típico: o `switch` sobre um `enum` em `0x8235B7AC`, de palavras absolutas.
+  Caso típico: o `switch` sobre um `enum` em `0x8235B7AC`, de palavras absolutas. Resíduo conhecido: só os desvios
+  perdidos *para frente* são filtrados. Bytes da tabela que se decodifiquem como `b`/`bc` *para trás*, caindo dentro
+  dela, ainda a encurtariam, e os índices finais cairiam em `__builtin_unreachable`. É raro: as entradas teriam de
+  parecer `0x4A`/`0x4B` seguido de `0xFF 0xFF`, ou um `bc` com `0xFF 0xF?` na segunda metade.
 - Limite num bloco anterior (`resolve_dominated_switches`, M3): um sítio sem guarda (ou com guarda juntada) dentro de uma função do
   `.pdata` cujo bloco linear só sabe calcular o alvo com um registrador (o índice) é resolvido se uma
   análise de fluxo de dados no grafo da função provar um limite superior sem sinal para esse registrador.
