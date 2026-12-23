@@ -22,24 +22,23 @@ std::string slurp(const fs::path& p) {
 }
 }  // namespace
 
-TEST_CASE("every block and face gives its own opaque picture", "[unit][gui]") {
+TEST_CASE("every block gives its own opaque picture", "[unit][gui]") {
   std::set<std::vector<uint8_t>> seen;
-  for (int b = 0; b < static_cast<int>(brand::blocks().size()); ++b)
-    for (int f = 0; f < static_cast<int>(brand::faces().size()); ++f) {
-      const brand::Image i = brand::block_image({b, f});
-      REQUIRE(i.width == 16);
-      REQUIRE(i.rgba.size() == 16u * 16 * 4);
-      for (size_t p = 3; p < i.rgba.size(); p += 4) REQUIRE(i.rgba[p] == 255);
-      seen.insert(i.rgba);
-      CHECK(brand::block_image({b, f}).rgba == i.rgba);  // the same every time
-    }
-  CHECK(seen.size() == brand::blocks().size() * brand::faces().size());
-  CHECK(brand::block_image({99, -1}).rgba == brand::block_image({}).rgba);
+  for (int b = 0; b < static_cast<int>(brand::blocks().size()); ++b) {
+    const brand::Image i = brand::block_image(b);
+    REQUIRE(i.width == 16);
+    REQUIRE(i.rgba.size() == 16u * 16 * 4);
+    for (size_t p = 3; p < i.rgba.size(); p += 4) REQUIRE(i.rgba[p] == 255);
+    seen.insert(i.rgba);
+    CHECK(brand::block_image(b).rgba == i.rgba);  // the same every time
+  }
+  CHECK(seen.size() == brand::blocks().size());
+  CHECK(brand::block_image(99).rgba == brand::block_image(brand::kDefaultBlock).rgba);
 }
 
 TEST_CASE("the default logo is grass with a mouth of fire", "[unit][gui]") {
-  CHECK(brand::choice_id({}) == "grass-fire");
-  const brand::Image i = brand::block_image({});
+  CHECK(std::string(brand::blocks()[brand::kDefaultBlock].id) == "grass");
+  const brand::Image i = brand::block_image(brand::kDefaultBlock);
   const auto pixel = [&](int x, int y) { return static_cast<const uint8_t*>(&i.rgba[static_cast<size_t>((y * 16 + x) * 4)]); };
   CHECK(pixel(5, 1)[1] > pixel(5, 1)[0]);  // green on top
   CHECK(pixel(7, 13)[0] == 0xFF);          // the fire's core
@@ -71,30 +70,30 @@ TEST_CASE("the chosen logo is kept, and anything unknown is the default", "[unit
   const fs::path file = brand::settings_file((dir.path / "config").c_str(), "/home/x");
   CHECK(file == dir.path / "config/legacyrecomp/launcher.toml");
   CHECK(brand::settings_file("", "/home/x") == "/home/x/.config/legacyrecomp/launcher.toml");
-  CHECK(brand::load_choice(file) == brand::Choice{});
-  REQUIRE(brand::save_choice(file, {15, 2}).ok());
-  CHECK(brand::load_choice(file) == brand::Choice{15, 2});
-  std::ofstream(file) << "[logo]\nblock = \"bedrock\"\nface = \"fire\"\n";
-  CHECK(brand::load_choice(file) == brand::Choice{});
+  CHECK(brand::load_block(file) == brand::kDefaultBlock);
+  REQUIRE(brand::save_block(file, 15).ok());
+  CHECK(brand::load_block(file) == 15);
+  std::ofstream(file) << "[logo]\nblock = \"bedrock\"\n";
+  CHECK(brand::load_block(file) == brand::kDefaultBlock);
   std::ofstream(file) << "not toml [";
-  CHECK(brand::load_choice(file) == brand::Choice{});
+  CHECK(brand::load_block(file) == brand::kDefaultBlock);
 }
 
 TEST_CASE("the menu entry runs the launcher with the chosen icon", "[unit][gui]") {
   lr::testing::TempDir dir("lr_brand");
   const fs::path data = dir.path / "data", icons = data / "icons/hicolor/256x256/apps";
   CHECK_FALSE(brand::shortcut_installed(data));
-  REQUIRE(brand::install_shortcut(data, "/opt/my \"games\"/50%/legacyrecomp-gui", {}).ok());
+  REQUIRE(brand::install_shortcut(data, "/opt/my \"games\"/50%/legacyrecomp-gui", 1).ok());
   CHECK(brand::shortcut_installed(data));
   const std::string entry = slurp(data / "applications/legacyrecomp.desktop");
   CHECK(entry.find("\nExec=\"/opt/my \\\\\"games\\\\\"/50%%/legacyrecomp-gui\"\n") != std::string::npos);
-  CHECK(entry.find("\nIcon=legacyrecomp-grass-fire\n") != std::string::npos);
-  CHECK(slurp(icons / "legacyrecomp-grass-fire.png").starts_with("\x89PNG"));
+  CHECK(entry.find("\nIcon=legacyrecomp-grass\n") != std::string::npos);
+  CHECK(slurp(icons / "legacyrecomp-grass.png").starts_with("\x89PNG"));
   std::ofstream(icons / "other.png") << "x";
-  REQUIRE(brand::install_shortcut(data, "/opt/legacyrecomp-gui", {3, 1}).ok());
-  CHECK(slurp(data / "applications/legacyrecomp.desktop").find("Icon=legacyrecomp-snow-smile\n") != std::string::npos);
-  CHECK(fs::exists(icons / "legacyrecomp-snow-smile.png"));
-  CHECK_FALSE(fs::exists(icons / "legacyrecomp-grass-fire.png"));  // the old one goes
+  REQUIRE(brand::install_shortcut(data, "/opt/legacyrecomp-gui", 3).ok());
+  CHECK(slurp(data / "applications/legacyrecomp.desktop").find("Icon=legacyrecomp-snow\n") != std::string::npos);
+  CHECK(fs::exists(icons / "legacyrecomp-snow.png"));
+  CHECK_FALSE(fs::exists(icons / "legacyrecomp-grass.png"));  // the old one goes
   CHECK(fs::exists(icons / "other.png"));                          // others' stay
 }
 
@@ -117,5 +116,5 @@ TEST_CASE("the launcher's colours follow the block and stay readable", "[unit][g
     if (name.rgba[i + 3] != 0)
       REQUIRE(brand::contrast(uint32_t{name.rgba[i]} << 16 | uint32_t{name.rgba[i + 1]} << 8 | name.rgba[i + 2],
                               brand::palette(15).background) >= 2.4);
-  CHECK(brand::palette(-1) == brand::palette(brand::Choice{}.block));
+  CHECK(brand::palette(-1) == brand::palette(brand::kDefaultBlock));
 }

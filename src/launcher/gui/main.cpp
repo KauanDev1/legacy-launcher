@@ -84,9 +84,9 @@ std::filesystem::path own_program() {
 // The files of the project that show the default logo: packaging/appimage/legacyrecomp.png and docs/assets/banner.svg.
 int export_brand(const std::filesystem::path& dir) {
   namespace brand = lr::gui::brand;
-  const brand::Image block = brand::block_image({}), name = brand::wordmark_image(brand::Choice{}.block);
+  const brand::Image block = brand::block_image(brand::kDefaultBlock), name = brand::wordmark_image(brand::kDefaultBlock);
   char background[8];
-  std::snprintf(background, sizeof background, "#%06x", brand::blocks()[static_cast<size_t>(brand::Choice{}.block)].background);
+  std::snprintf(background, sizeof background, "#%06x", brand::blocks()[static_cast<size_t>(brand::kDefaultBlock)].background);
   const std::string svg =
       "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"300\" viewBox=\"0 0 1280 300\" role=\"img\" "
       "aria-label=\"LegacyRecomp\" shape-rendering=\"crispEdges\">\n<!-- SPDX-License-Identifier: MIT -->\n"

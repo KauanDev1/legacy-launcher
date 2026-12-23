@@ -26,12 +26,6 @@ struct Block {
 };
 std::span<const Block> blocks();
 
-struct Face {
-  const char* id;
-  const char* name;
-};
-std::span<const Face> faces();
-
 // The launcher's colours for a block, 0xRRGGBB: dark surfaces with a touch of its material and an accent from it.
 struct Palette {
   uint32_t background, surface, raised, raised_hover, raised_pressed, border, border_hover;
@@ -42,15 +36,11 @@ Palette palette(int block);
 // WCAG contrast ratio of two colours, 1 to 21.
 double contrast(uint32_t a, uint32_t b);
 
-// Indices into blocks() and faces(). The default is the project's logo.
-struct Choice {
-  int block = 1;  // grass
-  int face = 0;   // fire
-  bool operator==(const Choice&) const = default;
-};
+// Every `block` below is an index into blocks(); one outside it means the project's own logo.
+inline constexpr int kDefaultBlock = 1;  // grass
 
 inline constexpr int kBlockSize = 16, kWordmarkWidth = 165, kWordmarkHeight = 15;
-Image block_image(Choice choice);
+Image block_image(int block);
 // "LEGACYRECOMP", kWordmarkWidth x kWordmarkHeight on a transparent background. `on_dark`: its darkest pixels are lifted
 // towards the accent, to read over the palette's background.
 Image wordmark_image(int block, bool on_dark = false);
@@ -60,21 +50,18 @@ Result<void> write_png(const std::filesystem::path& path, const Image& image);
 // The image as SVG paths, one per colour, each pixel a unit square at (x, y) times `scale`.
 std::string svg_paths(const Image& image, double x, double y, double scale);
 
-// "<id>-<face>", as in "grass-fire".
-std::string choice_id(Choice choice);
-
 // $XDG_CONFIG_HOME/legacyrecomp/launcher.toml, else ~/.config/... Pure: callers pass getenv() results.
 std::filesystem::path settings_file(const char* xdg_config_home, const char* home);
 // A missing, unreadable or unknown setting gives the default.
-Choice load_choice(const std::filesystem::path& file);
-Result<void> save_choice(const std::filesystem::path& file, Choice choice);
+int load_block(const std::filesystem::path& file);
+Result<void> save_block(const std::filesystem::path& file, int block);
 
 // The desktop's application menu: <data_home>/applications/legacyrecomp.desktop and its icon in <data_home>/icons.
 // `data_home`: $XDG_DATA_HOME, else ~/.local/share.
 std::filesystem::path data_home(const char* xdg_data_home, const char* home);
 bool shortcut_installed(const std::filesystem::path& data_home);
 // Writes (or rewrites, with the current icon) the entry that runs `executable`.
-Result<void> install_shortcut(const std::filesystem::path& data_home, const std::filesystem::path& executable, Choice choice);
+Result<void> install_shortcut(const std::filesystem::path& data_home, const std::filesystem::path& executable, int block);
 
 // The application id windows carry; it is also the .desktop file's name, which is how Wayland finds their icon.
 inline constexpr const char* kAppId = "legacyrecomp";

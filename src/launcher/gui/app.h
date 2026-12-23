@@ -83,12 +83,12 @@ class App {
   void draw_customize();  // the "Personalizar" dialog
 
   // The logo.
-  void choose(brand::Choice choice);
-  void draw_block(ImDrawList* dl, brand::Choice choice, ImVec2 top_left, float size, ImU32 tint = IM_COL32_WHITE);
+  void choose(int block);
+  void draw_block(ImDrawList* dl, int block, ImVec2 top_left, float size, ImU32 tint = IM_COL32_WHITE);
   void draw_wordmark(ImDrawList* dl, int block, bool on_dark, ImVec2 top_left, float height);
 
   Settings settings_;
-  brand::Choice brand_;
+  int block_ = brand::kDefaultBlock;
   std::map<int, ImTextureID> block_textures_, wordmark_textures_;  // made when first drawn
   bool open_customize_ = false;
   std::string brand_status_;

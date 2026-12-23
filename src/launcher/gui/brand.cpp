@@ -226,7 +226,6 @@ constexpr Block kBlocks[] = {
 // The interface's accent for each block, same order.
 constexpr Colour kAccents[] = {0xFF8A2A, 0x7CC653, 0xC98F5A, 0x8FD3F0, 0xECD79A, 0x6AAE52, 0xCDA268, 0xB8A05A, 0x86C763, 0xA3C46E, 0xE39A74, 0x63D8EE, 0x5FD9D3, 0xF5C93B, 0xFF8A4C, 0xBC8CFF, 0xF0983A, 0xFFA3B1};
 static_assert(std::size(kAccents) == std::size(kBlocks));
-constexpr Face kFaces[] = {{"fire", "Boca de fogo"}, {"smile", "Sorriso"}, {"teeth", "Dentes"}, {"calm", "Calmo"}};
 
 const std::vector<Look>& looks() {
   static const std::vector<Look> all = {
@@ -262,43 +261,22 @@ const std::vector<Look>& looks() {
   return all;
 }
 
-constexpr Colour kDark = 0x17110F, kTooth = 0xFFF8E8;
-
-void draw_face(Canvas& c, int face, Three fire) {
-  if (face == 3) {  // calm: eyes closed
-    c.rect(3, 5, 3, 1, kDark);
-    c.rect(10, 5, 3, 1, kDark);
-    c.rect(5, 10, 6, 1, kDark);
-    c.put(4, 9, kDark);
-    c.put(11, 9, kDark);
-    return;
-  }
+// Two glowing eyes and a mouth full of fire.
+void draw_face(Canvas& c, Three fire) {
+  constexpr Colour kDark = 0x17110F;
   for (const int x : {3, 10}) {
     c.rect(x, 3, 3, 3, kDark);
     c.put(x + 1, 4, fire[2]);
   }
-  if (face == 0) {
-    c.rect(3, 7, 10, 1, kDark);
-    c.rect(2, 8, 12, 6, kDark);
-    constexpr int kFlames[] = {2, 3, 2, 4, 3, 4, 5, 3, 2, 2}, kCores[] = {1, 1, 2, 2, 3, 3, 1, 1};
-    int x = 3;
-    for (const int h : kFlames) c.rect(x++, 14 - h, 1, h, fire[0]);
-    x = 4;
-    for (const int h : kCores) c.rect(x++, 14 - h, 1, h, fire[2]);
-    c.put(3, 13, fire[1]);
-    c.put(12, 13, fire[1]);
-  } else if (face == 1) {
-    c.rect(2, 8, 12, 2, kDark);
-    c.rect(3, 10, 10, 2, kDark);
-    c.rect(5, 12, 6, 1, kDark);
-    c.rect(5, 11, 6, 1, fire[0]);
-    c.rect(6, 12, 4, 1, fire[0]);
-    c.rect(6, 11, 2, 1, fire[2]);
-  } else {
-    c.rect(2, 8, 12, 5, kDark);
-    for (const int x : {3, 6, 8, 11}) c.rect(x, 8, 2, 2, kTooth);
-    for (const int x : {5, 9}) c.rect(x, 11, 2, 2, kTooth);
-  }
+  c.rect(3, 7, 10, 1, kDark);
+  c.rect(2, 8, 12, 6, kDark);
+  constexpr int kFlames[] = {2, 3, 2, 4, 3, 4, 5, 3, 2, 2}, kCores[] = {1, 1, 2, 2, 3, 3, 1, 1};
+  int x = 3;
+  for (const int h : kFlames) c.rect(x++, 14 - h, 1, h, fire[0]);
+  x = 4;
+  for (const int h : kCores) c.rect(x++, 14 - h, 1, h, fire[2]);
+  c.put(3, 13, fire[1]);
+  c.put(12, 13, fire[1]);
 }
 
 // 5x7, one string of 0/1 a row.
@@ -318,16 +296,8 @@ const std::map<char, std::array<const char*, 7>>& letters() {
   return all;
 }
 
-Choice valid(Choice c) {
-  const auto inside = [](int i, size_t n) { return i >= 0 && static_cast<size_t>(i) < n; };
-  return inside(c.block, std::size(kBlocks)) && inside(c.face, std::size(kFaces)) ? c : Choice{};
-}
-
-template <class Table>
-int index_of(const Table& table, std::string_view id) {
-  for (size_t i = 0; i < std::size(table); ++i)
-    if (id == table[i].id) return static_cast<int>(i);
-  return -1;
+size_t valid(int block) {
+  return static_cast<size_t>(block >= 0 && static_cast<size_t>(block) < std::size(kBlocks) ? block : kDefaultBlock);
 }
 
 fs::path base_dir(const char* xdg, const char* home, const char* fallback) {
@@ -346,10 +316,9 @@ fs::path desktop_file(const fs::path& data_home) { return data_home / "applicati
 }  // namespace
 
 std::span<const Block> blocks() { return kBlocks; }
-std::span<const Face> faces() { return kFaces; }
 
 Palette palette(int block) {
-  const auto i = static_cast<size_t>(valid({block, 0}).block);
+  const size_t i = valid(block);
   const Colour material = looks()[i].word.middle[0], accent = kAccents[i];
   // Neutral greys, each pulled a little towards the material: enough to belong, not to compete with the text.
   const auto tinted = [&](Colour grey) { return mix(grey, material, .07); };
@@ -370,9 +339,8 @@ double contrast(uint32_t a, uint32_t b) {
   return std::max(x, y) / std::min(x, y);
 }
 
-Image block_image(Choice choice) {
-  choice = valid(choice);
-  const Look& look = looks()[static_cast<size_t>(choice.block)];
+Image block_image(int block) {
+  const Look& look = looks()[valid(block)];
   Canvas c(kBlockSize, kBlockSize);
   look.texture(c);
   // Light from the top left.
@@ -383,12 +351,12 @@ Image block_image(Choice choice) {
     c.put(i, kLast, mix(c.get(i, kLast), 0, .24));
     c.put(kLast, i, mix(c.get(kLast, i), 0, .18));
   }
-  draw_face(c, choice.face, look.fire);
+  draw_face(c, look.fire);
   return std::move(c.image);
 }
 
 Image wordmark_image(int block, bool on_dark) {
-  const Word& w = looks()[static_cast<size_t>(valid({block, 0}).block)].word;
+  const Word& w = looks()[valid(block)].word;
   Canvas c(kWordmarkWidth, kWordmarkHeight);
   constexpr std::string_view kName = "LEGACYRECOMP";
   constexpr int kAdvance = 14;
@@ -459,33 +427,25 @@ std::string svg_paths(const Image& image, double x0, double y0, double scale) {
   return out;
 }
 
-std::string choice_id(Choice choice) {
-  choice = valid(choice);
-  return std::string(kBlocks[choice.block].id) + "-" + kFaces[choice.face].id;
-}
-
 fs::path settings_file(const char* xdg_config_home, const char* home) {
   return base_dir(xdg_config_home, home, ".config") / "legacyrecomp/launcher.toml";
 }
 
-Choice load_choice(const fs::path& file) {
+int load_block(const fs::path& file) {
   std::error_code ec;
-  if (!fs::is_regular_file(file, ec)) return {};
-  Choice c;
+  if (!fs::is_regular_file(file, ec)) return kDefaultBlock;
   try {
     const toml::table t = toml::parse_file(file.string());
-    c.block = index_of(kBlocks, t["logo"]["block"].value_or(std::string_view("")));
-    c.face = index_of(kFaces, t["logo"]["face"].value_or(std::string_view("")));
+    const auto id = t["logo"]["block"].value_or(std::string_view(""));
+    for (size_t i = 0; i < std::size(kBlocks); ++i)
+      if (id == kBlocks[i].id) return static_cast<int>(i);
   } catch (const toml::parse_error&) {
-    return {};
   }
-  return valid(c);
+  return kDefaultBlock;
 }
 
-Result<void> save_choice(const fs::path& file, Choice choice) {
-  choice = valid(choice);
-  return write_text(file, std::string("# LegacyRecomp launcher\n[logo]\nblock = \"") + kBlocks[choice.block].id +
-                              "\"\nface = \"" + kFaces[choice.face].id + "\"\n");
+Result<void> save_block(const fs::path& file, int block) {
+  return write_text(file, std::string("# LegacyRecomp launcher\n[logo]\nblock = \"") + kBlocks[valid(block)].id + "\"\n");
 }
 
 fs::path data_home(const char* xdg_data_home, const char* home) { return base_dir(xdg_data_home, home, ".local/share"); }
@@ -495,10 +455,10 @@ bool shortcut_installed(const fs::path& data_home) {
   return fs::is_regular_file(desktop_file(data_home), ec);
 }
 
-Result<void> install_shortcut(const fs::path& data_home, const fs::path& executable, Choice choice) {
+Result<void> install_shortcut(const fs::path& data_home, const fs::path& executable, int block) {
   // A new name for every look: desktops cache icons by name.
-  const std::string icon = std::string(kIconPrefix) + choice_id(choice);
-  if (auto r = write_png(icons_dir(data_home) / (icon + ".png"), enlarged(block_image(choice), 256 / kBlockSize)); !r)
+  const std::string icon = std::string(kIconPrefix) + kBlocks[valid(block)].id;
+  if (auto r = write_png(icons_dir(data_home) / (icon + ".png"), enlarged(block_image(block), 256 / kBlockSize)); !r)
     return r.error();
   // Exec: quoted, with the characters the Desktop Entry Specification reserves inside quotes escaped.
   std::string exec = "\"";

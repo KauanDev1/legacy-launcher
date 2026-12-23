@@ -58,9 +58,9 @@ App::App(Settings settings) : settings_(std::move(settings)) {
     line += msg;
     log_queue_.on_log(line);
   });
-  brand_ = brand::load_choice(settings_.brand_file);
-  theme::set_palette(brand::palette(brand_.block));
-  if (settings_.set_icon) settings_.set_icon(brand::block_image(brand_));
+  block_ = brand::load_block(settings_.brand_file);
+  theme::set_palette(brand::palette(block_));
+  if (settings_.set_icon) settings_.set_icon(brand::block_image(block_));
   open_customize_ = settings_.customize;
   refresh_from_disk();
 }
@@ -260,16 +260,16 @@ void App::play() {
   });
 }
 
-void App::choose(brand::Choice choice) {
-  if (choice == brand_) return;
-  brand_ = choice;
-  theme::set_palette(brand::palette(brand_.block));
+void App::choose(int block) {
+  if (block == block_) return;
+  block_ = block;
+  theme::set_palette(brand::palette(block_));
   brand_status_.clear();
   brand_failed_ = false;
-  if (settings_.set_icon) settings_.set_icon(brand::block_image(brand_));
-  auto r = brand::save_choice(settings_.brand_file, brand_);
+  if (settings_.set_icon) settings_.set_icon(brand::block_image(block_));
+  auto r = brand::save_block(settings_.brand_file, block_);
   if (r && brand::shortcut_installed(settings_.data_home))
-    r = brand::install_shortcut(settings_.data_home, settings_.executable, brand_);
+    r = brand::install_shortcut(settings_.data_home, settings_.executable, block_);
   if (!r) {
     brand_failed_ = true;
     brand_status_ = "Não foi possível salvar: " + r.error().message;
@@ -277,12 +277,11 @@ void App::choose(brand::Choice choice) {
   }
 }
 
-void App::draw_block(ImDrawList* dl, brand::Choice choice, ImVec2 p, float size, ImU32 tint) {
+void App::draw_block(ImDrawList* dl, int block, ImVec2 p, float size, ImU32 tint) {
   if (!settings_.make_texture) return;
-  const int key = choice.block * 16 + choice.face;
-  auto it = block_textures_.find(key);
+  auto it = block_textures_.find(block);
   if (it == block_textures_.end())
-    it = block_textures_.emplace(key, settings_.make_texture(brand::block_image(choice))).first;
+    it = block_textures_.emplace(block, settings_.make_texture(brand::block_image(block))).first;
   p = ImVec2(std::round(p.x), std::round(p.y));
   dl->AddImage(it->second, p, ImVec2(p.x + size, p.y + size), ImVec2(0, 0), ImVec2(1, 1), tint);
 }
@@ -316,31 +315,20 @@ void App::draw_customize() {
                                                 ImGuiWindowFlags_AlwaysAutoResize)) {
     const auto& f = theme::fonts();
     const auto blocks = brand::blocks();
-    const auto faces = brand::faces();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float inner = ImGui::GetContentRegionAvail().x;
 
     // How it looks, over a colour that suits the block.
     {
-      const brand::Block& b = blocks[static_cast<size_t>(brand_.block)];
+      const brand::Block& b = blocks[static_cast<size_t>(block_)];
       const ImVec2 p = ImGui::GetCursorScreenPos();
       const float h = px(128), block = px(80), name_h = px(brand::kWordmarkHeight * 3);
       const float name_w = name_h * brand::kWordmarkWidth / brand::kWordmarkHeight, gap = px(24);
       dl->AddRectFilled(p, ImVec2(p.x + inner, p.y + h), rgb(b.background), px(10));
       const float x = p.x + (inner - block - gap - name_w) * 0.5f;
-      draw_block(dl, brand_, ImVec2(x, p.y + (h - block) * 0.5f), block);
-      draw_wordmark(dl, brand_.block, false, ImVec2(x + block + gap, p.y + (h - name_h) * 0.5f), name_h);
+      draw_block(dl, block_, ImVec2(x, p.y + (h - block) * 0.5f), block);
+      draw_wordmark(dl, block_, false, ImVec2(x + block + gap, p.y + (h - name_h) * 0.5f), name_h);
       ImGui::Dummy(ImVec2(inner, h));
-    }
-
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));
-    widgets::text(f.strong, rgb(theme::kText), "Rosto");
-    for (size_t i = 0; i < faces.size(); ++i) {
-      if (i != 0) ImGui::SameLine();
-      const bool selected = static_cast<int>(i) == brand_.face;
-      const std::string label = std::string(faces[i].name) + "##face";
-      if (widgets::button(label.c_str(), ImVec2(0, 0), selected ? widgets::ButtonKind::Primary : widgets::ButtonKind::Secondary))
-        choose({brand_.block, static_cast<int>(i)});
     }
 
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));
@@ -352,14 +340,14 @@ void App::draw_customize() {
       if (i % kColumns != 0) ImGui::SameLine(0.0f, space);
       const ImVec2 p = ImGui::GetCursorScreenPos();
       ImGui::PushID(static_cast<int>(i));
-      if (ImGui::InvisibleButton("##block", ImVec2(cell, cell_h))) choose({static_cast<int>(i), brand_.face});
+      if (ImGui::InvisibleButton("##block", ImVec2(cell, cell_h))) choose(static_cast<int>(i));
       ImGui::PopID();
-      const bool selected = static_cast<int>(i) == brand_.block, hovered = ImGui::IsItemHovered();
+      const bool selected = static_cast<int>(i) == block_, hovered = ImGui::IsItemHovered();
       if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       const ImVec2 end(p.x + cell, p.y + cell_h);
       if (selected || hovered) dl->AddRectFilled(p, end, rgb(selected ? theme::colors().raised_pressed : theme::colors().raised), px(8));
       if (selected) dl->AddRect(p, end, rgb(theme::colors().accent), px(8), ImDrawFlags_None, px(2));
-      draw_block(dl, {static_cast<int>(i), brand_.face}, ImVec2(p.x + (cell - art) * 0.5f, p.y + px(8)), art);
+      draw_block(dl, static_cast<int>(i), ImVec2(p.x + (cell - art) * 0.5f, p.y + px(8)), art);
       const std::string name = widgets::fit_text(f.small, blocks[i].name, cell - px(8), false);
       const float fs = f.small->FontSize * ImGui::GetIO().FontGlobalScale;
       const float w = f.small->CalcTextSizeA(fs, FLT_MAX, 0.0f, name.c_str()).x;
@@ -372,7 +360,7 @@ void App::draw_customize() {
     const bool installed = brand::shortcut_installed(settings_.data_home);
     if (widgets::button(installed ? "Atualizar atalho no menu##shortcut" : "Criar atalho no menu##shortcut", ImVec2(0, 0),
                         widgets::ButtonKind::Secondary)) {
-      const auto r = brand::install_shortcut(settings_.data_home, settings_.executable, brand_);
+      const auto r = brand::install_shortcut(settings_.data_home, settings_.executable, block_);
       brand_failed_ = !r;
       brand_status_ = r ? "O LegacyRecomp está no menu de aplicativos." : "Não foi possível criar o atalho: " + r.error().message;
     }
@@ -398,8 +386,8 @@ void App::draw_header() {
   const float width = ImGui::GetContentRegionAvail().x;
   const float mark = px(64), name_h = px(brand::kWordmarkHeight * 2);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  draw_block(dl, brand_, top, mark);
-  draw_wordmark(dl, brand_.block, true, ImVec2(top.x + mark + px(16), top.y + px(5)), name_h);
+  draw_block(dl, block_, top, mark);
+  draw_wordmark(dl, block_, true, ImVec2(top.x + mark + px(16), top.y + px(5)), name_h);
 
   ImGui::SetCursorScreenPos(ImVec2(top.x + mark + px(16), top.y + px(5) + name_h + px(7)));
   ImGui::BeginGroup();
@@ -416,7 +404,7 @@ void App::draw_header() {
   ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - px(12), top.y + (header_h - bs.y) * 0.5f));
   if (widgets::button("Personalizar", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
     open_customize_ = true;
-  widgets::tooltip_for_last_item("Escolher o bloco e o rosto do logo e do ícone");
+  widgets::tooltip_for_last_item("Escolher o bloco do logo, do ícone e das cores");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -606,7 +594,7 @@ void App::draw_play_card(float height) {
       const ImVec2 we(wp.x + ImGui::GetWindowWidth() - 1.0f, wp.y + ImGui::GetWindowHeight());
       ImDrawList* dl = ImGui::GetWindowDrawList();
       dl->PushClipRect(wp, we, false);
-      draw_block(dl, brand_, ImVec2(we.x - size * 0.62f, wp.y + (ImGui::GetWindowHeight() - size) * 0.5f), size,
+      draw_block(dl, block_, ImVec2(we.x - size * 0.62f, wp.y + (ImGui::GetWindowHeight() - size) * 0.5f), size,
                  IM_COL32(255, 255, 255, build_ready_ ? 34 : 18));
       dl->PopClipRect();
     }

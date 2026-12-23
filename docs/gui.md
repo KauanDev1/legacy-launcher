@@ -14,8 +14,8 @@ ISO do jogo, clique em **Instalar** e, quando todas as etapas estiverem concluí
 
 ## Personalizar o logo
 
-O logo é um bloco com rosto e o nome cortado nos mesmos materiais; o padrão é a grama com boca de fogo. **Personalizar**, no
-topo, troca o bloco (18) e o rosto (4). A escolha vale na hora para o launcher, com as cores
+O logo é um bloco com boca de fogo e o nome cortado nos mesmos materiais; o padrão é a grama. **Personalizar**, no topo,
+troca o bloco (18). A escolha vale na hora para o launcher, com as cores
 dele (fundo e destaque saem do bloco, `brand::palette`), o ícone da janela, o ícone do jogo (da
 próxima vez que ele abrir pelo launcher) e o atalho, e fica em `~/.config/legacyrecomp/launcher.toml`.
 

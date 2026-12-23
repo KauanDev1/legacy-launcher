@@ -14,7 +14,7 @@ namespace {
 
 Fonts g_fonts;
 float g_scale = 1.0f;
-brand::Palette g_palette = brand::palette(brand::Choice{}.block);
+brand::Palette g_palette = brand::palette(brand::kDefaultBlock);
 
 // Latin-1 + Latin Extended-A (Portuguese accents), general punctuation (… · — “ ”), arrows and ▶.
 constexpr ImWchar kGlyphRanges[] = {0x0020, 0x00FF, 0x0100, 0x017F, 0x2010, 0x2027,
