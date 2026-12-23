@@ -258,8 +258,8 @@ int main(int argc, char** argv) {
       ImGui::NewFrame();
       app.frame();
       ImGui::Render();
-      SDL_SetRenderDrawColor(renderer, (lr::gui::theme::kBackground >> 16) & 0xFF,
-                             (lr::gui::theme::kBackground >> 8) & 0xFF, lr::gui::theme::kBackground & 0xFF, 255);
+      SDL_SetRenderDrawColor(renderer, (lr::gui::theme::colors().background >> 16) & 0xFF,
+                             (lr::gui::theme::colors().background >> 8) & 0xFF, lr::gui::theme::colors().background & 0xFF, 255);
       SDL_RenderClear(renderer);
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
       if (screenshot && !app.installing() && ++settled_frames > 10) {

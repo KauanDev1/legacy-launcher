@@ -223,6 +223,9 @@ constexpr Block kBlocks[] = {
     {"nether", "Nether", 0x2A1014, 0xF9D7BD},      {"obsidian", "Obsidiana", 0xC9B3EC, 0x1F1236},
     {"pumpkin", "Abóbora", 0x33422A, 0xFFE3B8},    {"mushroom", "Cogumelo", 0xEAD9EC, 0x4A1420},
 };
+// The interface's accent for each block, same order.
+constexpr Colour kAccents[] = {0xFF8A2A, 0x7CC653, 0xC98F5A, 0x8FD3F0, 0xECD79A, 0x6AAE52, 0xCDA268, 0xB8A05A, 0x86C763, 0xA3C46E, 0xE39A74, 0x63D8EE, 0x5FD9D3, 0xF5C93B, 0xFF8A4C, 0xBC8CFF, 0xF0983A, 0xFFA3B1};
+static_assert(std::size(kAccents) == std::size(kBlocks));
 constexpr Face kFaces[] = {{"fire", "Boca de fogo"}, {"smile", "Sorriso"}, {"teeth", "Dentes"}, {"calm", "Calmo"}};
 
 const std::vector<Look>& looks() {
@@ -345,6 +348,28 @@ fs::path desktop_file(const fs::path& data_home) { return data_home / "applicati
 std::span<const Block> blocks() { return kBlocks; }
 std::span<const Face> faces() { return kFaces; }
 
+Palette palette(int block) {
+  const auto i = static_cast<size_t>(valid({block, 0}).block);
+  const Colour material = looks()[i].word.middle[0], accent = kAccents[i];
+  // Neutral greys, each pulled a little towards the material: enough to belong, not to compete with the text.
+  const auto tinted = [&](Colour grey) { return mix(grey, material, .07); };
+  return {tinted(0x0E0F11), tinted(0x16181B), tinted(0x1F2226), tinted(0x282B30), tinted(0x30343A), tinted(0x2B2E33),
+          tinted(0x3E4249), accent, mix(accent, 0, .14), mix(accent, 0, .28), mix(accent, 0, .87)};
+}
+
+double contrast(uint32_t a, uint32_t b) {
+  const auto luminance = [](Colour c) {
+    double sum = 0;
+    for (const auto& [shift, weight] : {std::pair{16, .2126}, {8, .7152}, {0, .0722}}) {
+      const double v = ((c >> shift) & 0xFF) / 255.0;
+      sum += weight * (v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4));
+    }
+    return sum;
+  };
+  const double x = luminance(a) + .05, y = luminance(b) + .05;
+  return std::max(x, y) / std::min(x, y);
+}
+
 Image block_image(Choice choice) {
   choice = valid(choice);
   const Look& look = looks()[static_cast<size_t>(choice.block)];
@@ -362,7 +387,7 @@ Image block_image(Choice choice) {
   return std::move(c.image);
 }
 
-Image wordmark_image(int block) {
+Image wordmark_image(int block, bool on_dark) {
   const Word& w = looks()[static_cast<size_t>(valid({block, 0}).block)].word;
   Canvas c(kWordmarkWidth, kWordmarkHeight);
   constexpr std::string_view kName = "LEGACYRECOMP";
@@ -381,6 +406,17 @@ Image wordmark_image(int block) {
       for (int x = 0; x < 5; ++x)
         if (glyph[static_cast<size_t>(y)][x] == '1')
           for (int d = 0; d < 9; ++d) pixel(static_cast<int>(i) * kAdvance + x * 2 + d % 3, y * 2 + d / 3);  // 3x3, overlapping
+  }
+  if (on_dark) {
+    const Palette p = palette(block);
+    constexpr double kEnough = 2.4;
+    for (int y = 0; y < kWordmarkHeight; ++y)
+      for (int x = 0; x < kWordmarkWidth; ++x) {
+        if (c.image.rgba[c.at(x, y) + 3] == 0) continue;
+        Colour colour = c.get(x, y);
+        while (contrast(colour, p.background) < kEnough) colour = mix(colour, p.accent, .12);
+        c.put(x, y, colour);
+      }
   }
   return std::move(c.image);
 }

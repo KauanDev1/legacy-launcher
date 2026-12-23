@@ -59,6 +59,7 @@ App::App(Settings settings) : settings_(std::move(settings)) {
     log_queue_.on_log(line);
   });
   brand_ = brand::load_choice(settings_.brand_file);
+  theme::set_palette(brand::palette(brand_.block));
   if (settings_.set_icon) settings_.set_icon(brand::block_image(brand_));
   open_customize_ = settings_.customize;
   refresh_from_disk();
@@ -262,6 +263,7 @@ void App::play() {
 void App::choose(brand::Choice choice) {
   if (choice == brand_) return;
   brand_ = choice;
+  theme::set_palette(brand::palette(brand_.block));
   brand_status_.clear();
   brand_failed_ = false;
   if (settings_.set_icon) settings_.set_icon(brand::block_image(brand_));
@@ -285,11 +287,12 @@ void App::draw_block(ImDrawList* dl, brand::Choice choice, ImVec2 p, float size,
   dl->AddImage(it->second, p, ImVec2(p.x + size, p.y + size), ImVec2(0, 0), ImVec2(1, 1), tint);
 }
 
-void App::draw_wordmark(ImDrawList* dl, int block, ImVec2 p, float height) {
+void App::draw_wordmark(ImDrawList* dl, int block, bool on_dark, ImVec2 p, float height) {
   if (!settings_.make_texture) return;
-  auto it = wordmark_textures_.find(block);
+  const int key = block * 2 + (on_dark ? 1 : 0);
+  auto it = wordmark_textures_.find(key);
   if (it == wordmark_textures_.end())
-    it = wordmark_textures_.emplace(block, settings_.make_texture(brand::wordmark_image(block))).first;
+    it = wordmark_textures_.emplace(key, settings_.make_texture(brand::wordmark_image(block, on_dark))).first;
   p = ImVec2(std::round(p.x), std::round(p.y));
   dl->AddImage(it->second, p, ImVec2(p.x + height * brand::kWordmarkWidth / brand::kWordmarkHeight, p.y + height));
 }
@@ -307,7 +310,7 @@ void App::draw_customize() {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(20), px(18)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, px(12));
   ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, px(12));
-  ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::vec(theme::kSurface));
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::vec(theme::colors().surface));
   bool open = true;
   if (ImGui::BeginPopupModal(kTitle, &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                                 ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -326,7 +329,7 @@ void App::draw_customize() {
       dl->AddRectFilled(p, ImVec2(p.x + inner, p.y + h), rgb(b.background), px(10));
       const float x = p.x + (inner - block - gap - name_w) * 0.5f;
       draw_block(dl, brand_, ImVec2(x, p.y + (h - block) * 0.5f), block);
-      draw_wordmark(dl, brand_.block, ImVec2(x + block + gap, p.y + (h - name_h) * 0.5f), name_h);
+      draw_wordmark(dl, brand_.block, false, ImVec2(x + block + gap, p.y + (h - name_h) * 0.5f), name_h);
       ImGui::Dummy(ImVec2(inner, h));
     }
 
@@ -354,8 +357,8 @@ void App::draw_customize() {
       const bool selected = static_cast<int>(i) == brand_.block, hovered = ImGui::IsItemHovered();
       if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       const ImVec2 end(p.x + cell, p.y + cell_h);
-      if (selected || hovered) dl->AddRectFilled(p, end, rgb(selected ? theme::kRaisedPressed : theme::kRaised), px(8));
-      if (selected) dl->AddRect(p, end, rgb(theme::kAccent), px(8), ImDrawFlags_None, px(2));
+      if (selected || hovered) dl->AddRectFilled(p, end, rgb(selected ? theme::colors().raised_pressed : theme::colors().raised), px(8));
+      if (selected) dl->AddRect(p, end, rgb(theme::colors().accent), px(8), ImDrawFlags_None, px(2));
       draw_block(dl, {static_cast<int>(i), brand_.face}, ImVec2(p.x + (cell - art) * 0.5f, p.y + px(8)), art);
       const std::string name = widgets::fit_text(f.small, blocks[i].name, cell - px(8), false);
       const float fs = f.small->FontSize * ImGui::GetIO().FontGlobalScale;
@@ -378,7 +381,7 @@ void App::draw_customize() {
       ImGui::SameLine(0.0f, px(12));
       const float room = inner - (ImGui::GetCursorScreenPos().x - ImGui::GetWindowPos().x - px(20)) - close_w - px(12);
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(9));
-      widgets::text(f.small, rgb(brand_failed_ ? theme::kError : theme::kAccent), widgets::fit_text(f.small, brand_status_, room, false));
+      widgets::text(f.small, rgb(brand_failed_ ? theme::kError : theme::colors().accent), widgets::fit_text(f.small, brand_status_, room, false));
     }
     ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + px(20) + inner - close_w, row_y));
     if (widgets::button("Concluir", ImVec2(0, 0), widgets::ButtonKind::Primary) || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -396,7 +399,7 @@ void App::draw_header() {
   const float mark = px(64), name_h = px(brand::kWordmarkHeight * 2);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   draw_block(dl, brand_, top, mark);
-  draw_wordmark(dl, brand_.block, ImVec2(top.x + mark + px(16), top.y + px(5)), name_h);
+  draw_wordmark(dl, brand_.block, true, ImVec2(top.x + mark + px(16), top.y + px(5)), name_h);
 
   ImGui::SetCursorScreenPos(ImVec2(top.x + mark + px(16), top.y + px(5) + name_h + px(7)));
   ImGui::BeginGroup();
@@ -432,9 +435,9 @@ void App::draw_image_card(bool compact) {
     // Typed path: an input field centred in the zone.
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(pos, ImVec2(pos.x + zone.x, pos.y + zone.y), rgb(theme::kBackground, 110), px(10));
+    dl->AddRectFilled(pos, ImVec2(pos.x + zone.x, pos.y + zone.y), rgb(theme::colors().background, 110), px(10));
     widgets::dashed_rect(dl, ImVec2(pos.x + 0.5f, pos.y + 0.5f), ImVec2(pos.x + zone.x - 0.5f, pos.y + zone.y - 0.5f),
-                         rgb(theme::kAccent, 170), px(10), px(1.25f), px(6), px(4));
+                         rgb(theme::colors().accent, 170), px(10), px(1.25f), px(6), px(4));
     const float input_h = ImGui::GetFrameHeight();
     ImGui::SetCursorScreenPos(ImVec2(pos.x + px(20), pos.y + (zone.y - input_h) * 0.5f - px(10)));
     widgets::text(f.small, rgb(theme::kMuted), "Caminho completo do arquivo .iso");
@@ -529,7 +532,7 @@ void App::draw_install_card(float height) {
   if (!install_status_.empty()) {
     ImGui::SetCursorPosY(footer_y + (button_h - f.small->FontSize * ImGui::GetIO().FontGlobalScale) * 0.5f);
     const bool ok = install_status_ == "Instalação concluída.";
-    widgets::text(f.small, ok ? rgb(theme::kAccent) : rgb(theme::kMuted),
+    widgets::text(f.small, ok ? rgb(theme::colors().accent) : rgb(theme::kMuted),
                   widgets::fit_text(f.small, install_status_, ImGui::GetContentRegionAvail().x - action_w - px(12),
                                     false));
     ImGui::SameLine();
@@ -560,7 +563,7 @@ void App::draw_play_card(float height) {
     const ImVec2 a = ImGui::GetWindowPos();
     const ImVec2 b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
     const bool failed = (install_error_ && install_error_->code != ErrorCode::Cancelled) || game_error_;
-    const uint32_t tint = failed ? theme::kError : build_ready_ ? theme::kAccent : theme::kInfo;
+    const uint32_t tint = failed ? theme::kError : build_ready_ ? theme::colors().accent : theme::kInfo;
     widgets::gradient_rect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), px(11), tint,
                            build_ready_ && !failed ? 0.12f : 0.07f);
   }
@@ -635,7 +638,7 @@ void App::draw_log_panel(float height) {
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float cy = row.y + copy_size.y * 0.5f;
-  const ImU32 head_col = rgb(hovered ? theme::kText : 0xC4C9D4);
+  const ImU32 head_col = rgb(hovered ? theme::kText : theme::kSoftText);
   widgets::chevron(dl, ImVec2(row.x + px(8), cy), px(8), log_open_, head_col);
   const float fs = f.strong->FontSize * ImGui::GetIO().FontGlobalScale;
   dl->AddText(f.strong, fs, ImVec2(row.x + px(22), std::round(cy - fs * 0.5f)), head_col, "Registro");
@@ -657,7 +660,7 @@ void App::draw_log_panel(float height) {
   if (log_open_) {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - px(2));
     const ImVec2 sep = ImGui::GetCursorScreenPos();
-    dl->AddLine(ImVec2(sep.x - px(16), sep.y), ImVec2(sep.x + width + px(16), sep.y), rgb(theme::kBorder));
+    dl->AddLine(ImVec2(sep.x - px(16), sep.y), ImVec2(sep.x + width + px(16), sep.y), rgb(theme::colors().border));
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(6));
     ImGui::PushFont(f.mono);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(px(8), px(3)));
@@ -670,7 +673,7 @@ void App::draw_log_panel(float height) {
         const LogLine& l = log_[static_cast<size_t>(i)];
         const ImU32 col = l.tone == LogTone::Error     ? rgb(theme::kError)
                           : l.tone == LogTone::Warning ? rgb(theme::kWarning)
-                                                       : rgb(0xB4BAC8);
+                                                       : rgb(theme::kSoftText);
         ImGui::PushStyleColor(ImGuiCol_Text, col);
         ImGui::TextUnformatted(l.text.c_str());
         ImGui::PopStyleColor();

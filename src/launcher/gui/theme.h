@@ -5,6 +5,7 @@
 #include <filesystem>
 
 #include "imgui.h"
+#include "launcher/gui/brand.h"
 
 // Visual theme of the GUI launcher: palette, fonts and ImGui style.
 namespace lr::gui::theme {
@@ -13,23 +14,16 @@ constexpr ImU32 rgb(uint32_t hex, uint8_t alpha = 255) {
   return IM_COL32((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF, alpha);
 }
 
-// Palette (dark, neutral with a grass-green accent).
-inline constexpr uint32_t kBackground = 0x0F1115;
-inline constexpr uint32_t kSurface = 0x171A21;
-inline constexpr uint32_t kRaised = 0x1F232C;
-inline constexpr uint32_t kBorder = 0x2A2F3A;
-inline constexpr uint32_t kText = 0xE6E8EE;
-inline constexpr uint32_t kMuted = 0x8B93A7;
-inline constexpr uint32_t kAccent = 0x4ADE80;
-inline constexpr uint32_t kAccentHover = 0x22C55E;
-inline constexpr uint32_t kAccentPressed = 0x16A34A;
-inline constexpr uint32_t kOnAccent = 0x0B1F12;
+// The colours that follow the logo (brand.h): surfaces and accent. set_palette() may be called at any time.
+const brand::Palette& colors();
+void set_palette(const brand::Palette& palette);
+// The rest means the same whatever the logo.
+inline constexpr uint32_t kText = 0xE9E9EA;
+inline constexpr uint32_t kSoftText = 0xBFC2C7;
+inline constexpr uint32_t kMuted = 0x93979E;
 inline constexpr uint32_t kInfo = 0x60A5FA;
 inline constexpr uint32_t kWarning = 0xFBBF24;
 inline constexpr uint32_t kError = 0xF87171;
-// Derived: hover/pressed shades of the raised surface for secondary controls.
-inline constexpr uint32_t kRaisedHover = 0x272C37;
-inline constexpr uint32_t kRaisedPressed = 0x2E3441;
 
 inline ImVec4 vec(uint32_t hex, float alpha = 1.0f) {
   return ImVec4(static_cast<float>((hex >> 16) & 0xFF) / 255.0f, static_cast<float>((hex >> 8) & 0xFF) / 255.0f,

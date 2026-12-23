@@ -32,6 +32,16 @@ struct Face {
 };
 std::span<const Face> faces();
 
+// The launcher's colours for a block, 0xRRGGBB: dark surfaces with a touch of its material and an accent from it.
+struct Palette {
+  uint32_t background, surface, raised, raised_hover, raised_pressed, border, border_hover;
+  uint32_t accent, accent_hover, accent_pressed, on_accent;  // on_accent: text over the accent
+  bool operator==(const Palette&) const = default;
+};
+Palette palette(int block);
+// WCAG contrast ratio of two colours, 1 to 21.
+double contrast(uint32_t a, uint32_t b);
+
 // Indices into blocks() and faces(). The default is the project's logo.
 struct Choice {
   int block = 1;  // grass
@@ -41,7 +51,9 @@ struct Choice {
 
 inline constexpr int kBlockSize = 16, kWordmarkWidth = 165, kWordmarkHeight = 15;
 Image block_image(Choice choice);
-Image wordmark_image(int block);  // "LEGACYRECOMP", kWordmarkWidth x kWordmarkHeight on a transparent background
+// "LEGACYRECOMP", kWordmarkWidth x kWordmarkHeight on a transparent background. `on_dark`: its darkest pixels are lifted
+// towards the accent, to read over the palette's background.
+Image wordmark_image(int block, bool on_dark = false);
 Image enlarged(const Image& image, int factor);
 
 Result<void> write_png(const std::filesystem::path& path, const Image& image);

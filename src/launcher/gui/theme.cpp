@@ -14,6 +14,7 @@ namespace {
 
 Fonts g_fonts;
 float g_scale = 1.0f;
+brand::Palette g_palette = brand::palette(brand::Choice{}.block);
 
 // Latin-1 + Latin Extended-A (Portuguese accents), general punctuation (… · — “ ”), arrows and ▶.
 constexpr ImWchar kGlyphRanges[] = {0x0020, 0x00FF, 0x0100, 0x017F, 0x2010, 0x2027,
@@ -36,6 +37,68 @@ ImFont* load(const std::filesystem::path& file, float size_px, float fb_scale) {
   cfg.PixelSnapH = false;
   return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, static_cast<int>(bytes.size()), size_px * fb_scale, &cfg,
                                                     kGlyphRanges);
+}
+
+void apply_colors() {
+  const brand::Palette& p = g_palette;
+  ImVec4* c = ImGui::GetStyle().Colors;
+  for (int i = 0; i < ImGuiCol_COUNT; ++i) c[i] = vec(kText);  // nothing keeps a default (blue) colour
+  c[ImGuiCol_Text] = vec(kText);
+  c[ImGuiCol_TextDisabled] = vec(kMuted);
+  c[ImGuiCol_WindowBg] = vec(p.background);
+  c[ImGuiCol_ChildBg] = vec(p.surface);
+  c[ImGuiCol_PopupBg] = vec(p.raised);
+  c[ImGuiCol_Border] = vec(p.border);
+  c[ImGuiCol_BorderShadow] = vec(0, 0.0f);
+  c[ImGuiCol_FrameBg] = vec(p.raised);
+  c[ImGuiCol_FrameBgHovered] = vec(p.raised_hover);
+  c[ImGuiCol_FrameBgActive] = vec(p.raised_pressed);
+  c[ImGuiCol_TitleBg] = vec(p.surface);
+  c[ImGuiCol_TitleBgActive] = vec(p.surface);
+  c[ImGuiCol_TitleBgCollapsed] = vec(p.surface);
+  c[ImGuiCol_MenuBarBg] = vec(p.surface);
+  c[ImGuiCol_ScrollbarBg] = vec(0, 0.0f);
+  c[ImGuiCol_ScrollbarGrab] = vec(p.border);
+  c[ImGuiCol_ScrollbarGrabHovered] = vec(p.border_hover);
+  c[ImGuiCol_ScrollbarGrabActive] = vec(kMuted);
+  c[ImGuiCol_CheckMark] = vec(p.accent);
+  c[ImGuiCol_SliderGrab] = vec(p.accent);
+  c[ImGuiCol_SliderGrabActive] = vec(p.accent_pressed);
+  c[ImGuiCol_Button] = vec(p.raised);
+  c[ImGuiCol_ButtonHovered] = vec(p.raised_hover);
+  c[ImGuiCol_ButtonActive] = vec(p.raised_pressed);
+  c[ImGuiCol_Header] = vec(p.raised);
+  c[ImGuiCol_HeaderHovered] = vec(p.raised_hover);
+  c[ImGuiCol_HeaderActive] = vec(p.raised_pressed);
+  c[ImGuiCol_Separator] = vec(p.border);
+  c[ImGuiCol_SeparatorHovered] = vec(p.accent, 0.6f);
+  c[ImGuiCol_SeparatorActive] = vec(p.accent);
+  c[ImGuiCol_ResizeGrip] = vec(0, 0.0f);
+  c[ImGuiCol_ResizeGripHovered] = vec(p.accent, 0.4f);
+  c[ImGuiCol_ResizeGripActive] = vec(p.accent, 0.8f);
+  c[ImGuiCol_Tab] = vec(p.raised);
+  c[ImGuiCol_TabHovered] = vec(p.raised_hover);
+  c[ImGuiCol_TabSelected] = vec(p.raised_pressed);
+  c[ImGuiCol_TabSelectedOverline] = vec(p.accent);
+  c[ImGuiCol_TabDimmed] = vec(p.surface);
+  c[ImGuiCol_TabDimmedSelected] = vec(p.raised);
+  c[ImGuiCol_TabDimmedSelectedOverline] = vec(p.border);
+  c[ImGuiCol_PlotLines] = vec(p.accent);
+  c[ImGuiCol_PlotLinesHovered] = vec(p.accent_hover);
+  c[ImGuiCol_PlotHistogram] = vec(p.accent);
+  c[ImGuiCol_PlotHistogramHovered] = vec(p.accent_hover);
+  c[ImGuiCol_TableHeaderBg] = vec(p.raised);
+  c[ImGuiCol_TableBorderStrong] = vec(p.border);
+  c[ImGuiCol_TableBorderLight] = vec(p.border);
+  c[ImGuiCol_TableRowBg] = vec(0, 0.0f);
+  c[ImGuiCol_TableRowBgAlt] = vec(0xFFFFFF, 0.02f);
+  c[ImGuiCol_TextLink] = vec(p.accent);
+  c[ImGuiCol_TextSelectedBg] = vec(p.accent, 0.25f);
+  c[ImGuiCol_DragDropTarget] = vec(p.accent);
+  c[ImGuiCol_NavCursor] = vec(p.accent);
+  c[ImGuiCol_NavWindowingHighlight] = vec(p.accent, 0.7f);
+  c[ImGuiCol_NavWindowingDimBg] = vec(0, 0.5f);
+  c[ImGuiCol_ModalWindowDimBg] = vec(0, 0.6f);
 }
 
 void apply_style(float s) {
@@ -61,71 +124,19 @@ void apply_style(float s) {
   st.FrameBorderSize = 1;
   st.DisabledAlpha = 0.45f;
   st.ScaleAllSizes(s);
-
-  ImVec4* c = st.Colors;
-  for (int i = 0; i < ImGuiCol_COUNT; ++i) c[i] = vec(kText);  // nothing keeps a default (blue) colour
-  c[ImGuiCol_Text] = vec(kText);
-  c[ImGuiCol_TextDisabled] = vec(kMuted);
-  c[ImGuiCol_WindowBg] = vec(kBackground);
-  c[ImGuiCol_ChildBg] = vec(kSurface);
-  c[ImGuiCol_PopupBg] = vec(kRaised);
-  c[ImGuiCol_Border] = vec(kBorder);
-  c[ImGuiCol_BorderShadow] = vec(0, 0.0f);
-  c[ImGuiCol_FrameBg] = vec(kRaised);
-  c[ImGuiCol_FrameBgHovered] = vec(kRaisedHover);
-  c[ImGuiCol_FrameBgActive] = vec(kRaisedPressed);
-  c[ImGuiCol_TitleBg] = vec(kSurface);
-  c[ImGuiCol_TitleBgActive] = vec(kSurface);
-  c[ImGuiCol_TitleBgCollapsed] = vec(kSurface);
-  c[ImGuiCol_MenuBarBg] = vec(kSurface);
-  c[ImGuiCol_ScrollbarBg] = vec(0, 0.0f);
-  c[ImGuiCol_ScrollbarGrab] = vec(kBorder);
-  c[ImGuiCol_ScrollbarGrabHovered] = vec(0x3A404D);
-  c[ImGuiCol_ScrollbarGrabActive] = vec(0x4A5161);
-  c[ImGuiCol_CheckMark] = vec(kAccent);
-  c[ImGuiCol_SliderGrab] = vec(kAccent);
-  c[ImGuiCol_SliderGrabActive] = vec(kAccentPressed);
-  c[ImGuiCol_Button] = vec(kRaised);
-  c[ImGuiCol_ButtonHovered] = vec(kRaisedHover);
-  c[ImGuiCol_ButtonActive] = vec(kRaisedPressed);
-  c[ImGuiCol_Header] = vec(kRaised);
-  c[ImGuiCol_HeaderHovered] = vec(kRaisedHover);
-  c[ImGuiCol_HeaderActive] = vec(kRaisedPressed);
-  c[ImGuiCol_Separator] = vec(kBorder);
-  c[ImGuiCol_SeparatorHovered] = vec(kAccent, 0.6f);
-  c[ImGuiCol_SeparatorActive] = vec(kAccent);
-  c[ImGuiCol_ResizeGrip] = vec(0, 0.0f);
-  c[ImGuiCol_ResizeGripHovered] = vec(kAccent, 0.4f);
-  c[ImGuiCol_ResizeGripActive] = vec(kAccent, 0.8f);
-  c[ImGuiCol_Tab] = vec(kRaised);
-  c[ImGuiCol_TabHovered] = vec(kRaisedHover);
-  c[ImGuiCol_TabSelected] = vec(kRaisedPressed);
-  c[ImGuiCol_TabSelectedOverline] = vec(kAccent);
-  c[ImGuiCol_TabDimmed] = vec(kSurface);
-  c[ImGuiCol_TabDimmedSelected] = vec(kRaised);
-  c[ImGuiCol_TabDimmedSelectedOverline] = vec(kBorder);
-  c[ImGuiCol_PlotLines] = vec(kAccent);
-  c[ImGuiCol_PlotLinesHovered] = vec(kAccentHover);
-  c[ImGuiCol_PlotHistogram] = vec(kAccent);
-  c[ImGuiCol_PlotHistogramHovered] = vec(kAccentHover);
-  c[ImGuiCol_TableHeaderBg] = vec(kRaised);
-  c[ImGuiCol_TableBorderStrong] = vec(kBorder);
-  c[ImGuiCol_TableBorderLight] = vec(kBorder);
-  c[ImGuiCol_TableRowBg] = vec(0, 0.0f);
-  c[ImGuiCol_TableRowBgAlt] = vec(0xFFFFFF, 0.02f);
-  c[ImGuiCol_TextLink] = vec(kAccent);
-  c[ImGuiCol_TextSelectedBg] = vec(kAccent, 0.25f);
-  c[ImGuiCol_DragDropTarget] = vec(kAccent);
-  c[ImGuiCol_NavCursor] = vec(kAccent);
-  c[ImGuiCol_NavWindowingHighlight] = vec(kAccent, 0.7f);
-  c[ImGuiCol_NavWindowingDimBg] = vec(0, 0.5f);
-  c[ImGuiCol_ModalWindowDimBg] = vec(0, 0.6f);
+  apply_colors();
 }
 
 }  // namespace
 
 const Fonts& fonts() { return g_fonts; }
 float scale() { return g_scale; }
+
+const brand::Palette& colors() { return g_palette; }
+void set_palette(const brand::Palette& palette) {
+  g_palette = palette;
+  apply_colors();
+}
 
 void setup(const std::filesystem::path& fonts_dir, float ui_scale, float framebuffer_scale) {
   g_scale = ui_scale;

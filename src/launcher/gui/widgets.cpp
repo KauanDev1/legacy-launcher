@@ -71,23 +71,23 @@ void stage_glyph(ImDrawList* dl, ImVec2 c, float r, StageState state) {
   const float t = static_cast<float>(ImGui::GetTime());
   switch (state) {
     case StageState::Pending:
-      dl->AddCircle(c, r - px(0.75f), rgb(0x3A404D), 32, px(1.5f));
+      dl->AddCircle(c, r - px(0.75f), rgb(theme::colors().border_hover), 32, px(1.5f));
       break;
     case StageState::Running: {
-      dl->AddCircle(c, r - px(1.0f), rgb(theme::kAccent, 50), 32, px(2.0f));
+      dl->AddCircle(c, r - px(1.0f), rgb(theme::colors().accent, 50), 32, px(2.0f));
       const float a0 = t * 2.0f * kPi * 0.9f;
       dl->PathArcTo(c, r - px(1.0f), a0, a0 + kPi * 0.6f, 16);
-      dl->PathStroke(rgb(theme::kAccent), ImDrawFlags_None, px(2.5f));
-      dl->AddCircleFilled(c, px(3.0f), rgb(theme::kAccent));
+      dl->PathStroke(rgb(theme::colors().accent), ImDrawFlags_None, px(2.5f));
+      dl->AddCircleFilled(c, px(3.0f), rgb(theme::colors().accent));
       break;
     }
     case StageState::Done:
-      dl->AddCircleFilled(c, r, rgb(theme::kAccent), 32);
-      draw_check(dl, c, r, rgb(theme::kOnAccent), px(2.0f));
+      dl->AddCircleFilled(c, r, rgb(theme::colors().accent), 32);
+      draw_check(dl, c, r, rgb(theme::colors().on_accent), px(2.0f));
       break;
     case StageState::Cached:
-      dl->AddCircleFilled(c, r, rgb(theme::kAccent, 46), 32);
-      draw_check(dl, c, r, rgb(theme::kAccent, 210), px(2.0f));
+      dl->AddCircleFilled(c, r, rgb(theme::colors().accent, 46), 32);
+      draw_check(dl, c, r, rgb(theme::colors().accent, 210), px(2.0f));
       break;
     case StageState::Error:
       dl->AddCircleFilled(c, r, rgb(theme::kError), 32);
@@ -99,10 +99,10 @@ void stage_glyph(ImDrawList* dl, ImVec2 c, float r, StageState state) {
 // Thin rounded progress bar (track + accent fill).
 void draw_progress_bar(ImDrawList* dl, ImVec2 pos, ImVec2 size, float fraction) {
   const float r = size.y * 0.5f;
-  dl->AddRectFilled(pos, pos + size, rgb(theme::kRaised), r);
+  dl->AddRectFilled(pos, pos + size, rgb(theme::colors().raised), r);
   const float f = std::clamp(fraction, 0.0f, 1.0f);
   if (f > 0.0f)
-    dl->AddRectFilled(pos, ImVec2(pos.x + std::max(size.y, size.x * f), pos.y + size.y), rgb(theme::kAccent), r);
+    dl->AddRectFilled(pos, ImVec2(pos.x + std::max(size.y, size.x * f), pos.y + size.y), rgb(theme::colors().accent), r);
 }
 
 // Erases the last UTF-8 code point of `s` (before position `end`), returning the new end.
@@ -188,17 +188,17 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
 
   ImU32 bg = 0, border = 0, fg = rgb(theme::kText);
   if (!enabled) {
-    bg = kind == ButtonKind::Ghost ? 0 : rgb(theme::kRaised, 140);
-    border = kind == ButtonKind::Ghost ? 0 : rgb(theme::kBorder);
+    bg = kind == ButtonKind::Ghost ? 0 : rgb(theme::colors().raised, 140);
+    border = kind == ButtonKind::Ghost ? 0 : rgb(theme::colors().border);
     fg = rgb(theme::kMuted, kind == ButtonKind::Ghost ? 110 : 170);
   } else if (kind == ButtonKind::Primary) {
-    bg = rgb(held ? theme::kAccentPressed : hovered ? theme::kAccentHover : theme::kAccent);
-    fg = rgb(theme::kOnAccent);
+    bg = rgb(held ? theme::colors().accent_pressed : hovered ? theme::colors().accent_hover : theme::colors().accent);
+    fg = rgb(theme::colors().on_accent);
   } else if (kind == ButtonKind::Secondary) {
-    bg = rgb(held ? theme::kRaisedPressed : hovered ? theme::kRaisedHover : theme::kRaised);
-    border = rgb(hovered ? 0x3A404D : theme::kBorder);
+    bg = rgb(held ? theme::colors().raised_pressed : hovered ? theme::colors().raised_hover : theme::colors().raised);
+    border = rgb(hovered ? theme::colors().border_hover : theme::colors().border);
   } else {
-    bg = held ? rgb(theme::kRaisedPressed) : hovered ? rgb(theme::kRaised) : 0;
+    bg = held ? rgb(theme::colors().raised_pressed) : hovered ? rgb(theme::colors().raised) : 0;
     fg = rgb(hovered ? theme::kText : theme::kMuted);
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -224,7 +224,7 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
 void tooltip_for_last_item(const char* text_) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort)) return;
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(12), px(8)));
-  ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::kBorder));
+  ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::colors().border));
   if (ImGui::BeginTooltip()) {
     ImGui::PushTextWrapPos(px(320));
     text(theme::fonts().small, rgb(theme::kText), text_);
@@ -239,8 +239,8 @@ void begin_card(const char* id, ImVec2 size, bool auto_height, ImVec2 padding) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(padding.x), px(padding.y)));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(12));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(theme::kSurface));
-  ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::kBorder));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(theme::colors().surface));
+  ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::colors().border));
   ImGuiChildFlags flags = ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding;
   if (auto_height) flags |= ImGuiChildFlags_AutoResizeY;
   ImGui::BeginChild(id, size, flags);
@@ -270,7 +270,7 @@ ImVec2 status_pill_size(StatusPill pill) {
 void status_pill(StatusPill pill, ImVec2 top_left) {
   uint32_t col = theme::kMuted;
   switch (pill) {
-    case StatusPill::Ready: col = theme::kAccent; break;
+    case StatusPill::Ready: col = theme::colors().accent; break;
     case StatusPill::Installing: col = theme::kInfo; break;
     case StatusPill::Error: col = theme::kError; break;
     case StatusPill::NotInstalled: col = theme::kMuted; break;
@@ -303,9 +303,9 @@ bool drop_zone(const char* id, ImVec2 size, std::string_view primary, std::strin
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 end = pos + size;
   const float rounding = px(10);
-  dl->AddRectFilled(pos, end, hovered ? rgb(theme::kAccent, 12) : rgb(theme::kBackground, 110), rounding);
+  dl->AddRectFilled(pos, end, hovered ? rgb(theme::colors().accent, 12) : rgb(theme::colors().background, 110), rounding);
   dashed_rect(dl, ImVec2(pos.x + 0.5f, pos.y + 0.5f), ImVec2(end.x - 0.5f, end.y - 0.5f),
-              hovered ? rgb(theme::kAccent, 170) : has_file ? rgb(theme::kAccent, 90) : rgb(0x3A404D), rounding,
+              hovered ? rgb(theme::colors().accent, 170) : has_file ? rgb(theme::colors().accent, 90) : rgb(theme::colors().border_hover), rounding,
               px(1.25f), px(6), px(4));
 
   ImFont* pf = has_file ? f.heading : f.strong;
@@ -316,7 +316,7 @@ bool drop_zone(const char* id, ImVec2 size, std::string_view primary, std::strin
   const float gap = p2.empty() ? 0.0f : px(6);
   const float block_h = s1.y + (p2.empty() ? 0.0f : gap + s2.y);
   const float y = pos.y + (size.y - block_h) * 0.5f;
-  draw_text(dl, pf, ImVec2(pos.x + (size.x - s1.x) * 0.5f, y), rgb(has_file ? theme::kText : 0xC4C9D4), p1);
+  draw_text(dl, pf, ImVec2(pos.x + (size.x - s1.x) * 0.5f, y), rgb(has_file ? theme::kText : theme::kSoftText), p1);
   if (!p2.empty()) draw_text(dl, f.small, ImVec2(pos.x + (size.x - s2.x) * 0.5f, y + s1.y + gap), secondary_color, p2);
   return clicked && clickable;
 }
@@ -324,10 +324,10 @@ bool drop_zone(const char* id, ImVec2 size, std::string_view primary, std::strin
 void gradient_rect(ImVec2 a, ImVec2 b, float rounding, uint32_t tint, float strength) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const int vtx0 = dl->VtxBuffer.Size;
-  dl->AddRectFilled(a, b, rgb(theme::kSurface), rounding);
+  dl->AddRectFilled(a, b, rgb(theme::colors().surface), rounding);
   ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, vtx0, dl->VtxBuffer.Size, a,
                                                 ImVec2(a.x + (b.x - a.x) * 0.8f, a.y + (b.y - a.y) * 0.8f),
-                                                mix(theme::kSurface, tint, strength), rgb(theme::kSurface));
+                                                mix(theme::colors().surface, tint, strength), rgb(theme::colors().surface));
 }
 
 void chevron(ImDrawList* dl, ImVec2 c, float size, bool open, ImU32 col) {
@@ -386,7 +386,7 @@ void Stepper::row(const StepView& s) {
   if (has_prev_) {
     const bool done = prev_state_ == StageState::Done || prev_state_ == StageState::Cached;
     dl->AddLine(ImVec2(prev_center_.x, prev_center_.y + r + px(5)), ImVec2(center.x, center.y - r - px(5)),
-                done ? rgb(theme::kAccent, 110) : rgb(theme::kBorder), px(2));
+                done ? rgb(theme::colors().accent, 110) : rgb(theme::colors().border), px(2));
   }
   stage_glyph(dl, center, r, s.state);
 
@@ -402,17 +402,17 @@ void Stepper::row(const StepView& s) {
     case StageState::Running:
       pct = std::to_string(static_cast<int>(std::floor(s.fraction * 100.0f))) + "%";
       state_label = pct;
-      state_col = rgb(theme::kAccent);
+      state_col = rgb(theme::colors().accent);
       break;
-    case StageState::Done: state_label = "Concluída"; state_col = rgb(theme::kAccent); break;
-    case StageState::Cached: state_label = "Em cache"; state_col = rgb(theme::kAccent, 170); break;
+    case StageState::Done: state_label = "Concluída"; state_col = rgb(theme::colors().accent); break;
+    case StageState::Cached: state_label = "Em cache"; state_col = rgb(theme::colors().accent, 170); break;
     case StageState::Error: state_label = "Falhou"; state_col = rgb(theme::kError); break;
   }
   const ImVec2 ls = measure(f.label, state_label);
   draw_text(dl, f.label, ImVec2(start.x + width - ls.x, title_y + (title_h - ls.y) * 0.5f + px(1)), state_col,
             state_label);
   const float title_room = text_w - ls.x - px(12);
-  draw_text(dl, f.strong, ImVec2(text_x, title_y), rgb(pending ? 0xB4BAC8 : theme::kText),
+  draw_text(dl, f.strong, ImVec2(text_x, title_y), rgb(pending ? theme::kSoftText : theme::kText),
             fit_text(f.strong, s.title, title_room, false));
 
   float y = title_y + title_h + px(3);
@@ -425,7 +425,7 @@ void Stepper::row(const StepView& s) {
     draw_progress_bar(dl, ImVec2(text_x, y), ImVec2(text_w, bar_h), s.fraction);
     y += bar_h + px(8);
     if (!s.message.empty()) {
-      draw_text(dl, f.small, ImVec2(text_x, y), rgb(0xB4BAC8), fit_text(f.small, s.message, text_w, false));
+      draw_text(dl, f.small, ImVec2(text_x, y), rgb(theme::kSoftText), fit_text(f.small, s.message, text_w, false));
       y += font_size(f.small);
     }
   }
@@ -443,7 +443,7 @@ void error_alert(const char* id, const char* title, const std::string& message, 
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(10));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(px(8), px(6)));
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, mix(theme::kSurface, theme::kError, 0.08f));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, mix(theme::colors().surface, theme::kError, 0.08f));
   ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::kError, 150));
   ImGui::BeginChild(id, ImVec2(-FLT_MIN, 0.0f),
                     ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);

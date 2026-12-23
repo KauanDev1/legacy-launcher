@@ -85,7 +85,7 @@ class App {
   // The logo.
   void choose(brand::Choice choice);
   void draw_block(ImDrawList* dl, brand::Choice choice, ImVec2 top_left, float size, ImU32 tint = IM_COL32_WHITE);
-  void draw_wordmark(ImDrawList* dl, int block, ImVec2 top_left, float height);
+  void draw_wordmark(ImDrawList* dl, int block, bool on_dark, ImVec2 top_left, float height);
 
   Settings settings_;
   brand::Choice brand_;

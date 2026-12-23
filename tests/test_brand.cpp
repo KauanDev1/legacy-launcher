@@ -97,3 +97,25 @@ TEST_CASE("the menu entry runs the launcher with the chosen icon", "[unit][gui]"
   CHECK_FALSE(fs::exists(icons / "legacyrecomp-grass-fire.png"));  // the old one goes
   CHECK(fs::exists(icons / "other.png"));                          // others' stay
 }
+
+TEST_CASE("the launcher's colours follow the block and stay readable", "[unit][gui]") {
+  constexpr uint32_t kText = 0xE9E9EA, kMuted = 0x93979E;  // theme.h
+  CHECK(brand::contrast(0x000000, 0xFFFFFF) > 20.9);
+  for (int b = 0; b < static_cast<int>(brand::blocks().size()); ++b) {
+    const brand::Palette p = brand::palette(b);
+    INFO(brand::blocks()[static_cast<size_t>(b)].id);
+    CHECK(brand::contrast(p.on_accent, p.accent) >= 4.5);
+    CHECK(brand::contrast(p.on_accent, p.accent_hover) >= 4.5);
+    CHECK(brand::contrast(p.accent, p.surface) >= 4.5);
+    CHECK(brand::contrast(kText, p.raised_pressed) >= 7);
+    CHECK(brand::contrast(kMuted, p.surface) >= 4.5);
+    for (int other = 0; other < b; ++other) CHECK_FALSE(p == brand::palette(other));
+  }
+  // Over the window the name is lifted off the dark.
+  const brand::Image name = brand::wordmark_image(15, true);
+  for (size_t i = 0; i < name.rgba.size(); i += 4)
+    if (name.rgba[i + 3] != 0)
+      REQUIRE(brand::contrast(uint32_t{name.rgba[i]} << 16 | uint32_t{name.rgba[i + 1]} << 8 | name.rgba[i + 2],
+                              brand::palette(15).background) >= 2.4);
+  CHECK(brand::palette(-1) == brand::palette(brand::Choice{}.block));
+}
