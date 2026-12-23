@@ -59,6 +59,8 @@ const char* signal_name(int signo) {
     case SIGSEGV: return "SIGSEGV";
     case SIGBUS: return "SIGBUS";
     case SIGILL: return "SIGILL";
+    case SIGTRAP: return "SIGTRAP";
+    case SIGFPE: return "SIGFPE";
     default: return nullptr;
   }
 }
@@ -135,6 +137,8 @@ size_t format_fault(char* buf, size_t n, int signo, const uint8_t* base, uint64_
     // (the game template compiles with -march=sandybridge).
     if (signo == SIGILL)
       o.str("\nhint: illegal host instruction; the game is built with -march=sandybridge and needs a CPU with AVX");
+    if (signo == SIGTRAP)
+      o.str("\nhint: the recompiled code reached an instruction XenonRecomp does not translate (a debug trap)");
   }
   buf[o.len] = '\0';
   return o.len;
@@ -208,7 +212,7 @@ Result<void> install_fault_handlers(const GuestMemory& mem) {
   sa.sa_sigaction = handler;
   sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
   if (::sigemptyset(&sa.sa_mask) != 0) return io_error("sigemptyset failed");
-  for (int s : {SIGSEGV, SIGBUS, SIGILL}) {
+  for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) {
     if (::sigaction(s, &sa, nullptr) != 0) return io_error("sigaction failed");
   }
   return {};

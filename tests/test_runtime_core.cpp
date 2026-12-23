@@ -321,3 +321,10 @@ TEST_CASE("fault in a second thread with its own altstack is reported (forked ch
   REQUIRE(n > 0);
   CHECK(std::string(buf).find("SIGSEGV at host 0x") == 0);
 }
+
+TEST_CASE("traps and arithmetic faults are named", "[unit]") {
+  const std::string trap = lr::runtime::describe_fault(SIGTRAP, nullptr, 0, nullptr);
+  CHECK(trap.find("SIGTRAP at host") == 0);
+  CHECK(trap.find("XenonRecomp does not translate") != std::string::npos);
+  CHECK(lr::runtime::describe_fault(SIGFPE, nullptr, 0, nullptr).find("SIGFPE at host") == 0);
+}
