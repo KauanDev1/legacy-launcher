@@ -44,7 +44,10 @@ título". Falta, em ordem de valor:
 
 **Gráficos** (2026-12-23): o launcher tem a tela **Gráficos** (`src/common/graphics.*`, `app_graphics.cpp`, `docs/gui.md`): pré-definições,
 60 ou 120 fps, resolução interna (ADR 0005 M25), efeitos e mostrador (`src/runtime/overlay.*`, `host_stats.*`). Numa Iris Xe, o
-2x fica entre 34 e 43 quadros/s no mundo e o 3x em 30, contra 57 a 60 no 1x.
+2x fica entre 34 e 43 quadros/s no mundo e o 3x em 30, contra 57 a 60 no 1x. Com o limite em 120, a mesma placa faz 120 no
+menu, 70 a 85 olhando para o céu e perto de 60 no meio da grama. O jogo não acelera: o contador do jogador anda 20 vezes por
+segundo com 60 e com 120, e a mesma caminhada de 3 s dá a mesma distância. Ligar o mostrador não mudou o FPS além da
+variação normal. O launcher parado gastava 23% de um núcleo (redesenhava à toa) e agora gasta 1%.
 
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca

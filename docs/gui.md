@@ -59,6 +59,7 @@ a resolução interna (`--resolution-scale` 2 e 3) e pesam em placas integradas.
 
 **120 fps** é um teto: o jogo desenha a cada vblank, e o vblank passa a vir 120 vezes por segundo. Com VSync, a janela usa o
 modo que mostra sempre o quadro inteiro mais novo (MAILBOX), para um monitor de 60 Hz não segurar o jogo.
+A velocidade do jogo não muda: a lógica dele continua em 20 passos por segundo.
 
 **Mostrador**, no canto superior esquerdo: FPS, tempo de quadro, processador, RAM, placa de vídeo, VRAM, resolução e os nomes
 do processador e da placa, cada um ligado ou desligado. Fica pequeno: o que combina divide a linha (`CPU 23% RAM 361MB`) e
