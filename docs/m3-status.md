@@ -186,6 +186,14 @@ Correções, cada uma com teste:
   pasta (`claim_data_root`, `docs/pipeline.md`);
 - um dispositivo Vulkan perdido durante uma espera por fence encerra com saída 5; antes era tratado como parada
   pedida, e o jogo seguia com a imagem congelada;
+- o cache de texturas descarta a textura usada há mais tempo quando os 4095 índices de um heap acabam; antes só
+  descartava acima de 1 GiB, e muitas texturas pequenas encerravam o jogo com "texture heap full";
+- fora do código do jogo: o `git apply` da configuração passou a rodar com `LC_ALL=C` (num sistema em português o CMake
+  recusava os patches já aplicados), e `init-submodules.sh` e `container.sh` ganharam permissão de execução.
+
+A suíte de unidade passa inteira no Linux nativo (772 testes, 0 SKIP, numa Intel Iris Xe). Os achados menores ficaram
+abertos: a GUI espera o jogo terminar ao fechar, não há trava contra duas instalações na mesma raiz, `run` não confere
+se o jogo foi compilado por esta versão, o `.gitignore` não cobre `*.bin`, `*.spv` nem screenshots, e não há CI.
 
 ## Observações de processo
 

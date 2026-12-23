@@ -433,21 +433,27 @@ struct TextureCache::Impl {
     return {};
   }
 
+  // Destroys the least recently used texture not used in this frame; with `heap`, only one holding indices of that
+  // heap. False: there is none. Flushes the frame's stream first (a no-op when nothing is recorded).
+  Result<bool> evict_one(std::optional<uint32_t> heap = std::nullopt) {
+    auto victim = entries.end();
+    for (auto it = entries.begin(); it != entries.end(); ++it) {
+      const Entry& e = it->second;
+      if (e.last_use >= frame || (heap && (heap_of(e.desc) != *heap || e.views.empty()))) continue;
+      if (victim == entries.end() || e.last_use < victim->second.last_use) victim = it;
+    }
+    if (victim == entries.end()) return false;
+    LR_TRY(flush_others());
+    resident_bytes -= victim->second.footprint.host_bytes;
+    destroy(victim->second);
+    entries.erase(victim);
+    return true;
+  }
+
   Result<void> evict_for(uint64_t bytes) {
-    bool flushed = false;
     while (resident_bytes + bytes > kTextureCacheBudget) {
-      auto victim = entries.end();
-      for (auto it = entries.begin(); it != entries.end(); ++it)
-        if (it->second.last_use < frame && (victim == entries.end() || it->second.last_use < victim->second.last_use))
-          victim = it;
-      if (victim == entries.end()) return {};  // everything is in use this frame: go over the budget
-      if (!flushed) {
-        LR_TRY(flush_others());
-        flushed = true;
-      }
-      resident_bytes -= victim->second.footprint.host_bytes;
-      destroy(victim->second);
-      entries.erase(victim);
+      LR_TRY_ASSIGN(evicted, evict_one());
+      if (!evicted) return {};  // everything is in use this frame: go over the budget
     }
     return {};
   }
@@ -522,17 +528,18 @@ struct TextureCache::Impl {
   Result<View*> view_of(Entry& e, uint32_t swizzle) {
     for (View& v : e.views)
       if (v.swizzle == swizzle) return &v;
+    std::vector<uint32_t>& free = free_indices[heap_of(e.desc)];
+    if (free.empty()) {
+      LR_TRY_ASSIGN(evicted, evict_one(heap_of(e.desc)));  // never `e`: it is used in this frame
+      if (!evicted)
+        return Error{ErrorCode::Internal,
+                     "texture heap full (" + std::to_string(kTextureHeapSize - 1) + " views of one dimension)", ""};
+    }
     LR_TRY_ASSIGN(view, create_view(e.image, e.view_type, e.format, view_component_mapping(e.desc.format, swizzle),
                                     e.levels, e.array_layers));
     View v;
     v.swizzle = swizzle;
     v.view = view;
-    std::vector<uint32_t>& free = free_indices[heap_of(e.desc)];
-    if (free.empty()) {
-      vkDestroyImageView(device.device(), view, nullptr);
-      return Error{ErrorCode::Internal,
-                   "texture heap full (" + std::to_string(kTextureHeapSize - 1) + " views of one dimension)", ""};
-    }
     if (auto r = flush_others(); !r) {
       vkDestroyImageView(device.device(), view, nullptr);
       return r.error();

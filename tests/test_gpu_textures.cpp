@@ -794,3 +794,48 @@ TEST_CASE("a guest write during a load is never left stale", "[unit][vulkan]") {
   }
   CHECK(vk_errors.errors.empty());
 }
+
+TEST_CASE("a full texture heap evicts the least recently used textures", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    Guest g(1 << 20);
+    auto cache = vk::TextureCache::create(h.value().device(), g.access());
+    REQUIRE(cache.ok());
+    vk::TextureCache& tc = *cache.value();
+    // One image has one view (one heap index) per swizzle, so a few textures fill the heap.
+    auto use = [&](uint32_t base, uint32_t swizzle) {
+      return tc.bind(0, make_fetch({.w = 4, .h = 4, .base = base, .swizzle = swizzle}));
+    };
+    constexpr uint32_t kUsable = vk::kTextureHeapSize - 1;  // index 0 is the null texture
+    constexpr uint32_t kOld = kUsable - 5;
+    for (uint32_t s = 0; s < kOld; ++s) REQUIRE(use(0x1000, s).ok());
+    tc.begin_frame();
+    for (uint32_t s = 0; s < 5; ++s) REQUIRE(use(0x2000, s).ok());
+    REQUIRE(tc.view_count() == kUsable);
+
+    // Full, everything used in this frame but the first texture: it goes, the second one stays.
+    auto r = use(0x3000, kXYZW);
+    INFO((r.ok() ? std::string() : r.error().message));
+    REQUIRE(r.ok());
+    CHECK(tc.heap_index(0).texture_2d != 0);
+    CHECK(tc.image_count() == 2);
+    CHECK(tc.view_count() == 6);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("a texture heap filled within one frame is an error", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  Guest g(1 << 20);
+  auto cache = vk::TextureCache::create(h.value().device(), g.access());
+  REQUIRE(cache.ok());
+  vk::TextureCache& tc = *cache.value();
+  for (uint32_t s = 0; s < vk::kTextureHeapSize - 1; ++s)
+    REQUIRE(tc.bind(0, make_fetch({.w = 4, .h = 4, .base = 0x1000, .swizzle = s})).ok());
+  auto r = tc.bind(1, make_fetch({.w = 4, .h = 4, .base = 0x2000}));
+  REQUIRE_FALSE(r.ok());  // every view may be in a recorded draw of this frame: none can go
+  CHECK(r.error().message.find("texture heap full") != std::string::npos);
+}

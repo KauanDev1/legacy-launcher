@@ -30,8 +30,8 @@ namespace lr::gpu::vk {
 
 class CommandStream {
  public:
-  // `stop` (may be null): raised, a flush's fence wait gives up (Cancelled) and the stream is abandoned, as it is when
-  // the wait fails (Internal: device lost): nothing more is submitted (the submission may still be running, so deferred work stays queued until destruction).
+  // `stop` (may be null): raised, a flush's fence wait gives up (Cancelled) and the stream is abandoned, as when the wait
+  // fails (Internal: device lost): nothing more is submitted (the submission may still be running, so deferred work stays queued until destruction).
   static Result<std::unique_ptr<CommandStream>> create(const Device& device, const std::atomic<bool>* stop = nullptr);
   ~CommandStream();  // waits for the device, then runs the deferred work
   CommandStream(const CommandStream&) = delete;

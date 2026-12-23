@@ -28,7 +28,8 @@ Result<void> claim_data_root(const DataPaths& paths) {
                    "installing would delete it: choose another data folder with --root, or move it away"};
     }
   }
-  static constexpr std::string_view kText = "LegacyRecomp data folder: the installer deletes and rewrites game/ and work/.\n";
+  static constexpr std::string_view kText =
+      "LegacyRecomp data folder: the installer deletes and rewrites game/ and work/.\n";
   return atomic_write(marker, std::as_bytes(std::span<const char>(kText.data(), kText.size())));
 }
 

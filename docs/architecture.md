@@ -901,8 +901,9 @@ slot, e `heap_index(slot)` devolve `{texture_2d, texture_3d, texture_cube}`: o h
 outros dois para o índice 0, que em todo heap é uma textura nula 1×1 zerada que lê (0, 0, 0, 0). Fetch constant vazio
 ou sem endereço, ou um `bind` que falhou, deixa os três em 0. A Tarefa 20 escreve esses índices nas tabelas do bloco
 compartilhado. Cada heap tem 4096 descritores (`kTextureHeapSize`), partially bound e update-after-bind; um descritor
-liberado volta a apontar para a textura nula. Acima de 1 GiB de dados no host, as texturas não usadas no quadro atual
-saem primeiro (LRU). Envios e leituras de volta são gravados, enviados e esperados na hora, mas antes o gancho
+liberado volta a apontar para a textura nula. Acima de 1 GiB de dados no host, ou quando os índices do heap acabam, as
+texturas não usadas no quadro atual saem primeiro (LRU). Só é erro um único quadro que precise de mais views que o heap
+inteiro. Envios e leituras de volta são gravados, enviados e esperados na hora, mas antes o gancho
 `set_before_gpu_work` envia e espera o fluxo de comandos do quadro: todo envio, destruição de imagem ou view e
 regravação de descritor do cache acontece com a GPU parada, depois dos draws gravados antes (ver "Fluxo de comandos").
 `TextureHeapIndices::filter_linear` diz se o formato da view aceita filtro linear

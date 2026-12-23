@@ -25,6 +25,11 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 ## Estado atual
 
+**Atualização de 2026-12-22:** o PR #2 já juntou `feat/m3` em `main` (`2adf969`), então nada do que está abaixo sobre
+commits não publicados vale mais. A máquina Linux nativa compila e passa a suíte de unidade. Uma revisão geral gerou as
+correções da branch `fix/review-findings` (ver "Revisão geral" em `docs/m3-status.md`), ainda não publicada. O próximo
+passo continua sendo a conferência visual (Tarefa 23 redefinida).
+
 Branch `feat/m3`. Antes do commit desta passagem, o HEAD era `6245bd6`, com a árvore limpa.
 
 ### Git e remoto
