@@ -8,6 +8,7 @@
 //        [--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>]
 //        [--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] [--dump-shaders]
 //        [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...
+//        [--answer <n>]
 // --trace-imports logs every import call (runtime/kernel/trace.h) to --trace-file, or stderr without one; the
 // launcher always passes --trace-file, which alone does nothing. --trace-gpu logs the GPU's PM4 packets, draws,
 // swaps and per-second counters (runtime/gpu/gpu_system.h) to --gpu-trace-file, or stderr without one (capped at
@@ -32,7 +33,8 @@
 // still happen, and the exit report adds a summary per range.
 // In a window the keyboard is a controller for user 0 (runtime/kernel/input.h has the keys; a line on stderr lists
 // them); losing the focus releases every key. --press <swap>:<button> (repeatable; a diagnostic) connects the same
-// controller, headless too, and holds a button for 10 swaps from that swap on.
+// controller, headless too, and holds a button for 10 swaps from that swap on. --answer <n> (n >= 1; a diagnostic)
+// presses the n-th button of every message box instead of showing it.
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
@@ -113,6 +115,7 @@ struct Options {
   std::string screenshot_path;
   std::vector<WatchRange> watches;  // --watch-guest
   std::vector<lr::kernel::ScriptedPress> presses;  // --press
+  uint64_t answer = 0;  // --answer: 1-based button of every message box; 0: ask the player (headless: the focus)
 };
 
 int usage(const char* msg) {
@@ -121,7 +124,7 @@ int usage(const char* msg) {
                "usage: game --image <xex> [--data <dir>] [--user <dir>] [--headless] [--gpu vulkan|null] [--coverage] "
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
-               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...\n");
+               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>]\n");
   return kExitUsage;
 }
 
@@ -494,6 +497,11 @@ int main(int argc, char** argv) {
       auto p = lr::kernel::parse_press(argv[++i]);
       if (!p) return usage(p.error().message.c_str());
       opt.presses.push_back(p.value());
+    } else if (a == "--answer") {
+      if (i + 1 >= argc) return usage("missing value for --answer");
+      const std::optional<uint64_t> n = parse_count(argv[++i]);
+      if (!n) return usage("--answer needs a positive integer (decimal digits only)");
+      opt.answer = *n;
     } else if (a == "--gpu") {
       if (i + 1 >= argc) return usage("missing value for --gpu");
       const std::string v = argv[++i];
@@ -673,7 +681,11 @@ int main(int argc, char** argv) {
 
   const uint32_t entry = img.value().entry, stack_size = img.value().stack_size;
   MessageBoxes boxes;
-  if (!opt.headless)
+  if (opt.answer != 0)
+    lr::kernel::kernel().set_message_box_handler([n = opt.answer](const lr::kernel::MessageBox& b) {
+      return std::optional<uint32_t>(n <= b.buttons.size() ? static_cast<uint32_t>(n - 1) : b.focus);
+    });
+  else if (!opt.headless)
     lr::kernel::kernel().set_message_box_handler([&boxes](const lr::kernel::MessageBox& b) { return boxes.ask(b); });
   const int rc = opt.headless ? lr::kernel::run_main_thread(entry, stack_size)
                               : run_with_window(window, boxes, entry, stack_size);
