@@ -33,7 +33,8 @@ int main(int argc, char** argv) {
     s.addr = c.address;
     for (uint32_t w : c.words)
       for (int shift = 24; shift >= 0; shift -= 8) s.bytes.push_back(uint8_t(w >> shift));
-    functions += "  { address = " + std::to_string(c.address) + ", size = " + std::to_string(s.bytes.size()) + " },\n";
+    if (c.listed)
+      functions += "  { address = " + std::to_string(c.address) + ", size = " + std::to_string(s.bytes.size()) + " },\n";
     sections.push_back(std::move(s));
   }
   // XenonRecomp dereferences Image::Find(".pdata") unconditionally; an empty, non-executable one is enough.

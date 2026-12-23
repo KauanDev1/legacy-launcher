@@ -34,7 +34,7 @@ título". Falta, em ordem de valor:
   CPU na thread da GPU, cerca de 15 ms para 1 900 desenhos (cópia de 17 MiB de vértices por quadro, gravação no driver,
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
-- defeitos visuais: lixo no fim de "Jogar Tutorial" na lista de mundos, o controle deslizante de dificuldade mais largo
+- defeitos visuais: o controle deslizante de dificuldade mais largo
   que o painel, a miniatura preta dos saves;
 - experimentar um controle físico de verdade (o código existe, com vibração, mas nunca viu um aparelho).
 

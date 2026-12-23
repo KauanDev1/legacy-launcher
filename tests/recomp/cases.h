@@ -13,7 +13,8 @@ inline constexpr uint32_t kBlr = 0x4E800020;
 struct RecompCase {
   const char* name;
   uint32_t address;             // guest address of the function (one 0x100 slot per case from 0x82000000)
-  std::vector<uint32_t> words;  // big-endian instruction words; every case ends with blr
+  std::vector<uint32_t> words;  // big-endian instruction words; every case ends with blr, unless its name says otherwise
+  bool listed = true;           // false: not in the configuration, XenonRecomp finds where it ends
 };
 
 // vpkd3d128 vD,vB,type,pack,shift = VX128_4(6, 1552): 0x18000610 | VD128 | VB128 | type<<18 | pack<<16 | shift<<6
@@ -163,6 +164,10 @@ inline const std::vector<RecompCase>& recomp_cases() {
       {"vcmpbfp.", 0x82005900, {0x10642FC6, kBlr}},    // vcmpbfp. v3,v4,v5
       {"vcmpbfp128", 0x82005A00, {0x18642980, kBlr}},  // vcmpbfp128 v3,v4,v5
       {"blrl", 0x82005B00, {0x4E800021, kBlr}},
+      // bdzlr = bclr 18,0 (0x4E400020): the shape of a C library's memset tail. li r3,N = 0x38600000 | N.
+      {"counted returns", 0x82005C00, {0x38600001, 0x4E400020, 0x38600002, 0x4E400020, 0x38600003, kBlr}, false},
+      {"falls into the next", 0x82005D00, {0x38800005}},      // li r4,5, then on into the function below
+      {"the next", 0x82005D04, {0x38640001, kBlr}},           // addi r3,r4,1
   };
   return cases;
 }

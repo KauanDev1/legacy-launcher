@@ -1,0 +1,54 @@
+From 6207306aba04ba9210b9c69a9092029c5b2cec20 Mon Sep 17 00:00:00 2001
+From: Kauan Turcato Storto <159664484+KauanDev1@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 10:46:14 -0400
+Subject: [PATCH] fix: counted returns do not end a function, and code may run
+ into the next one
+
+Analyze took bdzlr for an unconditional return and cut the function there: a
+memset lost the last bytes of its tail. A function whose last instruction is
+not a branch now continues in the function that follows it, as on the CPU.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ XenonAnalyse/function.cpp  | 5 +++--
+ XenonRecomp/recompiler.cpp | 8 ++++++++
+ 2 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/XenonAnalyse/function.cpp b/XenonAnalyse/function.cpp
+index 34add40..5dac80f 100644
+--- a/XenonAnalyse/function.cpp
++++ b/XenonAnalyse/function.cpp
+@@ -180,8 +180,9 @@ Function Function::Analyze(const void* code, size_t size, size_t base)
+                 }
+                 else if (op == PPC_OP_CTR)
+                 {
+-                    // 5th bit of BO tells cpu to ignore the counter, which is a blr/bctr otherwise it's conditional
+-                    const bool conditional = !(PPC_BO(instruction) & 0x10);
++                    // BO ignores the condition (0x10) and the counter (0x4) in a blr/bctr, otherwise it's conditional:
++                    // bdzlr only ignores the condition, and the function goes on after it
++                    const bool conditional = (PPC_BO(instruction) & 0x14) != 0x14;
+                     if (conditional)
+                     {
+                         // right block's just going to return
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+index 037d3c0..a3f8ac7 100644
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -2851,6 +2851,14 @@ bool Recompiler::Recompile(const Function& fn)
+         fmt::println("Function at {:X} ends prematurely with instruction {} at {:X}", fn.base, insn.opcode != nullptr ? insn.opcode->name : "INVALID", base - 4);
+ #endif
+ 
++    // Code that runs past the end of its function goes on in the next one.
++    if (insn.opcode != nullptr && insn.opcode->id != PPC_INST_B && insn.opcode->id != PPC_INST_BCTR && insn.opcode->id != PPC_INST_BLR)
++    {
++        const auto next = image.symbols.find(end);
++        if (next != image.symbols.end() && next->address == end && next->type == Symbol_Function)
++            println("\t{}(ctx, base);", next->name);
++    }
++
+     println("}}\n");
+ 
+ #ifndef XENON_RECOMP_USE_ALIAS
+-- 
+2.56.0
+

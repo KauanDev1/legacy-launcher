@@ -994,3 +994,16 @@ TEST_CASE("a dcbz128 line copy leaves the copied bytes and its neighbours intact
     REQUIRE(guest_ptr(0x30100)[i] == 0xCD);  // line after
   }
 }
+
+TEST_CASE("a counted return does not end its function", "[unit][recomp]") {
+  auto& mem = guest_memory();
+  for (uint32_t n = 1; n <= 3; ++n) {
+    PPCContext in{};
+    in.ctr.u64 = n;
+    CHECK(run_case(case_address("counted returns"), in, mem).r3.u32 == n);
+  }
+}
+
+TEST_CASE("code that runs past its function goes on in the next one", "[unit][recomp]") {
+  CHECK(run_case(case_address("falls into the next"), PPCContext{}, guest_memory()).r3.u32 == 6);
+}

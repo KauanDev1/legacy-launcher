@@ -225,7 +225,11 @@ Com um controle o jogo sai do "press start". O que apareceu, em ordem:
 - saves: `XamContent*` sobre pastas (`src/runtime/kernel/content.h`), com troca atômica. Dois detalhes travavam a lista
   de mundos: a "disposição" vai no tamanho do overlapped, e uma leitura num arquivo assíncrono responde
   `STATUS_PENDING`. Conferido no jogo: cavar, salvar, encerrar, carregar e achar o mesmo buraco e o mesmo inventário;
-- as opções do jogo ficam em `user/profile.bin`. As telas do próprio console (conquistas, amigos, loja) falham ao abrir.
+- as opções do jogo ficam em `user/profile.bin`. As telas do próprio console (conquistas, amigos, loja) falham ao abrir;
+- letras estranhas depois dos nomes na lista de mundos: o `memset` do jogo não limpava os 2 ou 3 últimos bytes. O
+  XenonRecomp tomava um retorno condicional (`bdzlr`) pelo fim da função e a cortava ali (patch 0012). O mesmo patch faz o
+  código que passa do fim de uma função seguir na próxima, em vez de retornar (2 funções do jogo);
+- conquistas: o app XGI das mensagens `XMsg*` não existia, e cada conquista abria uma caixa de erro.
 
 ### Som (2026-12-23, branch `work/audio`)
 
