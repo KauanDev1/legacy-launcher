@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "runtime/be.h"
 #include "runtime/kernel/kernel.h"
@@ -144,7 +146,7 @@ TEST_CASE("XMAReleaseContext frees each context once and nothing else", "[unit][
   }
 }
 
-TEST_CASE("XamShowMessageBoxUI reports to the terminal and presses the first button", "[unit][kernel][xam]") {
+TEST_CASE("XamShowMessageBoxUI reports to the terminal and presses the focused button", "[unit][kernel][xam]") {
   KernelFixture f;
   const uint32_t title = wstr(f, u"Title"), text = wstr(f, u"Caf\u00E9 failed");
   const uint32_t buttons = f.alloc(8), result = f.alloc(4), ov = f.alloc(sizeof(XAM_OVERLAPPED));
@@ -155,7 +157,7 @@ TEST_CASE("XamShowMessageBoxUI reports to the terminal and presses the first but
   SECTION("with an overlapped") {
     auto r = in_child([&] {
       const uint64_t rc = f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 1u, 0u, result, ov);
-      ::_exit(rc == ERROR_IO_PENDING && rd(f, result) == 0 && rd(f, ov) == ERROR_SUCCESS ? 0 : 1);
+      ::_exit(rc == ERROR_IO_PENDING && rd(f, result) == 1 && rd(f, ov) == ERROR_SUCCESS ? 0 : 1);
     });
     CHECK(r.code == 0);
     CHECK(r.err == "[game] message box: Title \xE2\x80\x94 Caf\xC3\xA9 failed [OK, Cancel]\n");
@@ -163,11 +165,52 @@ TEST_CASE("XamShowMessageBoxUI reports to the terminal and presses the first but
   SECTION("without an overlapped") {
     auto r = in_child([&] {
       const uint64_t rc = f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 1u, 0u, result, 0u);
-      ::_exit(rc == ERROR_SUCCESS && rd(f, result) == 0 ? 0 : 1);
+      ::_exit(rc == ERROR_SUCCESS && rd(f, result) == 1 ? 0 : 1);
     });
     CHECK(r.code == 0);
     CHECK(r.err.find("[OK, Cancel]") != std::string::npos);
   }
+}
+
+TEST_CASE("a message box handler answers for the player", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t title = wstr(f, u"Title"), text = wstr(f, u"Text");
+  const uint32_t buttons = f.alloc(8), result = f.alloc(4), ov = f.alloc(sizeof(XAM_OVERLAPPED));
+  *f.mem.translate<be<uint32_t>>(buttons) = wstr(f, u"Yes");
+  *f.mem.translate<be<uint32_t>>(buttons + 4) = wstr(f, u"No");
+  MessageBox seen;
+  std::optional<uint32_t> answer = 1u;
+  kernel().set_message_box_handler([&](const MessageBox& box) {
+    seen = box;
+    return answer;
+  });
+  CHECK(f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 0u, 0u, result, ov) == ERROR_IO_PENDING);
+  CHECK(seen.title == "Title");
+  CHECK(seen.text == "Text");
+  CHECK(seen.buttons == std::vector<std::string>{"Yes", "No"});
+  CHECK(seen.focus == 0);
+  CHECK(rd(f, result) == 1);
+  CHECK(rd(f, ov) == ERROR_SUCCESS);
+
+  answer.reset();  // closed without an answer
+  CHECK(f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 0u, 0u, result, ov) == ERROR_IO_PENDING);
+  CHECK(rd(f, ov) == ERROR_CANCELLED);
+  CHECK(f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 0u, 0u, result, 0u) == ERROR_CANCELLED);
+}
+
+TEST_CASE("XamShowSigninUI finds the local profile already signed in", "[unit][kernel][xam]") {
+  KernelFixture f;
+  CHECK(f.call("XamShowSigninUI", 1u, 0u) == ERROR_SUCCESS);
+}
+
+TEST_CASE("NetDll_XNetRandom fills the buffer", "[unit][kernel][xam][net]") {
+  KernelFixture f;
+  const uint32_t buf = f.alloc(64);
+  CHECK(f.call("NetDll_XNetRandom", 1u, buf, 32u) == 0);
+  uint32_t set = 0;
+  for (uint32_t i = 0; i < 32; ++i) set += *f.mem.translate<uint8_t>(buf + i) != 0 ? 1 : 0;
+  CHECK(set > 16);
+  for (uint32_t i = 32; i < 64; ++i) CHECK(*f.mem.translate<uint8_t>(buf + i) == 0);
 }
 
 TEST_CASE("XamLoaderLaunchTitle is guest fatal", "[unit][kernel][xam]") {

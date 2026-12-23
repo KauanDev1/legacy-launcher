@@ -151,7 +151,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | NetDll_XNetQosLookup | function | missing |
 | NetDll_XNetQosRelease | function | missing |
 | NetDll_XNetQosServiceLookup | function | missing |
-| NetDll_XNetRandom | function | missing |
+| NetDll_XNetRandom | function | implemented |
 | NetDll_XNetRegisterKey | function | missing |
 | NetDll_XNetReplaceKey | function | missing |
 | NetDll_XNetServerToInAddr | function | missing |
@@ -421,7 +421,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamShowPlayerReviewUI | function | missing |
 | XamShowPlayersUI | function | missing |
 | XamShowQuickChatUI | function | missing |
-| XamShowSigninUI | function | missing |
+| XamShowSigninUI | function | stub |
 | XamShowSigninUIp | function | missing |
 | XamShowVoiceMailUI | function | missing |
 | XamShowWordRegisterUI | function | missing |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 180, stub 54, missing 225 / 459
+Functions: implemented 181, stub 55, missing 223 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

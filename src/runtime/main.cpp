@@ -48,6 +48,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <csignal>
 #include <cstdio>
@@ -58,6 +59,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -383,8 +385,52 @@ SDL_Window* create_window(bool vulkan) {
   return win;
 }
 
+// Message boxes: a guest thread asks and waits; the main thread, the only one that may show SDL dialogs, answers.
+class MessageBoxes {
+ public:
+  // On a guest thread.
+  std::optional<uint32_t> ask(const lr::kernel::MessageBox& box) {
+    std::lock_guard<std::mutex> one_at_a_time(asking_);
+    std::unique_lock<std::mutex> lock(mutex_);
+    box_ = &box;
+    answered_.wait(lock, [&] { return box_ == nullptr; });
+    return answer_;
+  }
+  // On the main thread, once per event loop turn.
+  void show_pending(SDL_Window* window) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (box_ == nullptr) return;
+    answer_ = show(window, *box_);
+    box_ = nullptr;
+    answered_.notify_all();
+  }
+
+ private:
+  static std::optional<uint32_t> show(SDL_Window* window, const lr::kernel::MessageBox& box) {
+    std::vector<SDL_MessageBoxButtonData> buttons;
+    for (size_t i = 0; i < box.buttons.size(); ++i)
+      buttons.push_back({i == box.focus ? Uint32{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT} : Uint32{0},
+                         static_cast<int>(i), box.buttons[i].c_str()});
+    if (buttons.empty()) buttons.push_back({SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "OK"});
+    const SDL_MessageBoxData data{SDL_MESSAGEBOX_INFORMATION, window, box.title.c_str(), box.text.c_str(),
+                                  static_cast<int>(buttons.size()), buttons.data(), nullptr};
+    int pressed = -1;
+    if (SDL_ShowMessageBox(&data, &pressed) != 0) {
+      std::fprintf(stderr, "warning: cannot show the message box (%s): button %u pressed\n", SDL_GetError(), box.focus);
+      return box.focus;
+    }
+    if (pressed < 0) return std::nullopt;
+    return static_cast<uint32_t>(pressed);
+  }
+
+  std::mutex asking_, mutex_;
+  std::condition_variable answered_;
+  const lr::kernel::MessageBox* box_ = nullptr;
+  std::optional<uint32_t> answer_;
+};
+
 // Runs the main guest thread (waited for on a helper thread) and keeps the SDL window alive on the main thread.
-int run_with_window(uint32_t entry, uint32_t stack_size) {
+int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uint32_t stack_size) {
   std::atomic<bool> done{false};
   std::atomic<int> rc{0};
   std::thread runner([&] {
@@ -402,6 +448,7 @@ int run_with_window(uint32_t entry, uint32_t stack_size) {
       else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
         input.release_all();
     }
+    boxes.show_pending(window);
     SDL_Delay(5);
   }
   if (closed && !done) {
@@ -625,7 +672,11 @@ int main(int argc, char** argv) {
   lr::kernel::set_guest_glue({glue_call, glue_has_function});
 
   const uint32_t entry = img.value().entry, stack_size = img.value().stack_size;
-  const int rc = opt.headless ? lr::kernel::run_main_thread(entry, stack_size) : run_with_window(entry, stack_size);
+  MessageBoxes boxes;
+  if (!opt.headless)
+    lr::kernel::kernel().set_message_box_handler([&boxes](const lr::kernel::MessageBox& b) { return boxes.ask(b); });
+  const int rc = opt.headless ? lr::kernel::run_main_thread(entry, stack_size)
+                              : run_with_window(window, boxes, entry, stack_size);
   // The main guest thread has returned: end the process now (GPU stopped, Vulkan torn down), taking any other guest
   // threads down with it, without running static destructors under their feet.
   shutdown_and_exit(rc);

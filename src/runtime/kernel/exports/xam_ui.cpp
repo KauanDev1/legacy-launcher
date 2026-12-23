@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// XAM UI that the game really reaches (M3): the message box is reported on the terminal and answered with the first
-// button; a relaunch request ends the process. Argument orders follow Xenia's xam_ui.cc (semantic reference only,
+// XAM UI that the game really reaches (M3): the message box goes to the player (or its focused button is pressed) and
+// is reported on the terminal; a relaunch request ends the process. Argument orders follow Xenia's xam_ui.cc (semantic reference only,
 // no code copied).
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -54,25 +55,27 @@ std::string wide_at(const GuestCall& c, uint32_t addr) {
 
 namespace exports {
 
-// XamShowMessageBoxUI(user, title*, text*, button_count, buttons*, focus, flags, result*, overlapped*): there is no
-// dialog; the box is printed and the first button (0) is "pressed". With an overlapped the call completes it and
-// returns ERROR_IO_PENDING, as on the console; without one it returns ERROR_SUCCESS.
+// XamShowMessageBoxUI(user, title*, text*, button_count, buttons*, focus, flags, result*, overlapped*): the box is
+// printed and answered by Kernel::message_box_handler, or without one by the focused button. A box closed without an
+// answer is ERROR_CANCELLED. With an overlapped the call completes it and returns ERROR_IO_PENDING, as on the console.
 uint32_t XamShowMessageBoxUI(GuestCall& c, uint32_t /*user*/, uint32_t title, uint32_t text, uint32_t button_count,
-                             U32Ptr buttons, uint32_t /*focus*/, uint32_t /*flags*/, U32Ptr result_out,
+                             U32Ptr buttons, uint32_t focus, uint32_t /*flags*/, U32Ptr result_out,
                              uint32_t overlapped) {
-  std::string list;
+  MessageBox box{wide_at(c, title), wide_at(c, text), {}, 0};
   const uint32_t n = button_count < kMaxButtons ? button_count : kMaxButtons;
-  if (buttons && buttons.valid_range(n * 4)) {
-    for (uint32_t i = 0; i < n; ++i) {
-      if (i != 0) list += ", ";
-      list += wide_at(c, buttons.get(c.base)[i]);
-    }
-  }
-  std::fprintf(stderr, "[game] message box: %s \xE2\x80\x94 %s [%s]\n", wide_at(c, title).c_str(),
-               wide_at(c, text).c_str(), list.c_str());
-  if (result_out.valid_range(4)) *result_out.get(c.base) = 0;
-  if (overlapped == 0) return ERROR_SUCCESS;
-  complete_overlapped(overlapped, ERROR_SUCCESS, 0);
+  if (buttons && buttons.valid_range(n * 4))
+    for (uint32_t i = 0; i < n; ++i) box.buttons.push_back(wide_at(c, buttons.get(c.base)[i]));
+  if (focus < box.buttons.size()) box.focus = focus;
+  std::string list;
+  for (const std::string& b : box.buttons) list += (list.empty() ? "" : ", ") + b;
+  std::fprintf(stderr, "[game] message box: %s \xE2\x80\x94 %s [%s]\n", box.title.c_str(), box.text.c_str(), list.c_str());
+
+  const MessageBoxHandler& handler = kernel().message_box_handler();
+  const std::optional<uint32_t> answer = handler ? handler(box) : box.focus;
+  if (result_out.valid_range(4)) *result_out.get(c.base) = answer.value_or(0);
+  const uint32_t result = answer ? ERROR_SUCCESS : ERROR_CANCELLED;
+  if (overlapped == 0) return result;
+  complete_overlapped(overlapped, result, 0);
   return ERROR_IO_PENDING;
 }
 
@@ -84,6 +87,7 @@ void XamLoaderLaunchTitle(uint32_t /*image*/, uint32_t /*flags*/) {
 }  // namespace exports
 
 LR_KERNEL(XamShowMessageBoxUI);
+LR_KERNEL_STUB(XamShowSigninUI, ERROR_SUCCESS);  // the one local profile is always signed in; LIVE does not exist
 LR_KERNEL(XamLoaderLaunchTitle);
 
 }  // namespace lr::kernel

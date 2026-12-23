@@ -3,6 +3,9 @@
 // no link. Every NetDll_* import takes the calling module (caller) in r3 before its Winsock/XNet arguments (Xenia's
 // xam_net.cc; semantic reference only, no code copied). The rest of NetDll_* stays missing until the trace shows it.
 // The background download mode (a LIVE marketplace service) is accepted and reads 0, as kernel-imports.md plans.
+#include <sys/random.h>
+
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 
@@ -42,7 +45,20 @@ uint32_t NetDll_XNetGetDebugXnAddr(GuestCall& c, uint32_t caller, GuestPtr<uint8
   return NetDll_XNetGetTitleXnAddr(c, caller, addr);
 }
 
+// NetDll_XNetRandom(caller, buffer*, length): real randomness; it needs no network. 0 = success.
+uint32_t NetDll_XNetRandom(GuestCall& c, uint32_t /*caller*/, GuestPtr<uint8_t> buffer, uint32_t length) {
+  if (length == 0 || !buffer.valid_range(length)) return 0;
+  uint8_t* p = buffer.get(c.base);
+  for (uint32_t done = 0; done < length;) {
+    const ssize_t n = getrandom(p + done, std::min<uint32_t>(length - done, 256), 0);  // up to 256 bytes never fails
+    if (n > 0) done += static_cast<uint32_t>(n);
+  }
+  return 0;
+}
+
 }  // namespace exports
+
+LR_KERNEL(NetDll_XNetRandom);
 
 LR_KERNEL_STUB_FN(NetDll_WSAStartup);                 // Winsock "started": offline, nothing to initialize
 LR_KERNEL_STUB(NetDll_XNetStartup, 0);                // XNet "started": offline, nothing to initialize

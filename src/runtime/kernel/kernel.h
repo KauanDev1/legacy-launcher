@@ -2,6 +2,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <map>
 #include <mutex>
@@ -10,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "common/result.h"
 #include "runtime/guest_memory.h"
@@ -54,6 +56,16 @@ struct KernelConfig {
   // "[gpu] exit after N swaps" line on stderr and the trace flushes). 0 = never.
   uint64_t exit_after_swaps = 0;
 };
+
+// A box XamShowMessageBoxUI asks for (UTF-8). `focus`: the button the console highlights first.
+struct MessageBox {
+  std::string title, text;
+  std::vector<std::string> buttons;
+  uint32_t focus = 0;
+};
+// Shows the box and returns the index of the button pressed, or nullopt when it was closed without one. Runs on the
+// guest thread that asked, which waits for it.
+using MessageBoxHandler = std::function<std::optional<uint32_t>(const MessageBox&)>;
 
 class Kernel {
  public:
@@ -140,6 +152,10 @@ class Kernel {
   // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
   Input& input() { return input_; }
 
+  // Who answers message boxes; none (the default): the focused button is pressed. Set before the guest runs.
+  void set_message_box_handler(MessageBoxHandler handler) { message_box_handler_ = std::move(handler); }
+  const MessageBoxHandler& message_box_handler() const { return message_box_handler_; }
+
   // XMA decoder contexts handed out by XMACreateContext (runtime/kernel/exports/audio.cpp). take_xma_context
   // removes `context` and returns true only when it was handed out and not taken since. Thread-safe.
   void add_xma_context(uint32_t context) {
@@ -165,6 +181,7 @@ class Kernel {
   std::mutex modules_mutex_;
   std::map<std::string, uint32_t, std::less<>> system_modules_;
   Input input_;
+  MessageBoxHandler message_box_handler_;
   std::mutex xma_mutex_;
   std::set<uint32_t> xma_contexts_;
   runtime::PageHeap heap4k_;

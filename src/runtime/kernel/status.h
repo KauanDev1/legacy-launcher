@@ -50,6 +50,7 @@ constexpr uint32_t ERROR_IO_INCOMPLETE = 996;
 constexpr uint32_t ERROR_IO_PENDING = 997;
 constexpr uint32_t ERROR_DEVICE_NOT_CONNECTED = 1167;
 constexpr uint32_t ERROR_NOT_FOUND = 1168;
+constexpr uint32_t ERROR_CANCELLED = 1223;
 constexpr uint32_t ERROR_NO_SUCH_USER = 1317;
 constexpr uint32_t ERROR_FUNCTION_FAILED = 1627;
 constexpr uint32_t ERROR_EMPTY = 4306;
