@@ -151,7 +151,10 @@ struct VkBackend::Impl {
       staging_size = bytes;
     }
     if (frame && frame_w == w && frame_h == h) return {};
-    if (frame) vmaDestroyImage(device.allocator(), frame, frame_alloc);  // idle: every swap waits for its upload
+    if (frame) {
+      LR_TRY(presenter->wait());  // the last present may still copy it
+      vmaDestroyImage(device.allocator(), frame, frame_alloc);
+    }
     frame = VK_NULL_HANDLE;
     frame_written = false;
     VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
@@ -263,7 +266,7 @@ struct VkBackend::Impl {
       return;
     }
     if (auto r = ensure_resources(w, h); !r) {
-      std::fprintf(stderr, "error: [gpu] swap: %s\n", r.error().message.c_str());
+      report("swap", r.error());
       return;
     }
     std::memcpy(staging_map, rgba.value().data(), rgba.value().size());

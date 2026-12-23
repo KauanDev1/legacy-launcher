@@ -414,3 +414,13 @@ Formato: o quê, por quê, custo se estiver errada.
   fence de 3,3 para 1,7 ms.
 - Custo se errado: uma barreira curta demais deixaria um draw anterior ver os bytes novos de uma textura reenviada.
 
+### M23. Apresentação sem espera e leitura parcial no resolve (desempenho, 2026-12-23)
+- O quê: o `Presenter` espera o envio anterior no começo do `present()` seguinte, não o próprio; o resolve só copia da
+  memória do convidado os macrotiles que o shader não escreve por inteiro; a imagem guardada do resolve é destruída por
+  `defer`.
+- Por quê: o quadro do mundo passa de um vblank por poucos milissegundos, e o jogo trava em 30 quadros por segundo.
+  Medido: apresentação de 1,1 para 0,3 ms por quadro e leitura do resolve de 0,8 para 0,03 ms (um resolve de tela cheia
+  lê só a última linha de macrotiles, não os 3,7 MiB).
+- Custo se errado: um dispositivo perdido durante a apresentação só é notado no swap seguinte; o processo continua
+  saindo com 5.
+

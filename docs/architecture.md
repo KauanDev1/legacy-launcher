@@ -815,9 +815,10 @@ Endian 4 (8in64) num destino de 32 bits não tem unidade de 64 bits para inverte
 O endereço do pixel (x, y) é o tiling 2D do Xenos (a fórmula está em `resolve_common.glsl`), com a mesma origem do
 alvo e do destino, como no D3D9. A cópia é um compute shader (`resolve_{color,depth}[_ms].comp`). Ele escreve num
 buffer que espelha a faixa da memória do convidado tocada (os macrotiles 32×32 inteiros, do primeiro ao último).
-Esse buffer chega preenchido com os bytes atuais do convidado e volta inteiro depois. É uma leitura-modificação-escrita
-de macrotiles inteiros: bytes desses macrotiles fora do retângulo voltam com o valor lido logo antes, então uma
-escrita da CPU neles durante o resolve se perde. Tudo é gravado no fluxo de comandos do quadro (`CommandStream`, ver
+Os macrotiles que o retângulo não cobre por inteiro chegam preenchidos com os bytes atuais do convidado (os cobertos o
+shader escreve por inteiro e não precisam ser lidos), e a faixa volta inteira depois. É uma leitura-modificação-escrita
+dos macrotiles parciais: bytes deles fora do retângulo voltam com o valor lido logo antes, então uma escrita da CPU
+neles durante o resolve se perde. Tudo é gravado no fluxo de comandos do quadro (`CommandStream`, ver
 "Fluxo de comandos" abaixo): limpezas e a inicialização de render targets ficam no command buffer do quadro, depois
 dos draws gravados antes delas; o resolve grava a cópia ali e envia e espera o fluxo, porque os bytes do convidado
 precisam estar na CPU quando ele volta. Sem fluxo compartilhado (os testes), a `Edram` tem um próprio e o envia ao fim
@@ -1021,8 +1022,10 @@ O convidado não vê diferença: tudo o que um draw lê da memória dele é copi
 `request_stop` faz a espera da fence desistir (`Cancelled`); o fluxo fica abandonado e não envia mais nada. Na
 destruição, `drain()` espera o dispositivo ficar ocioso e roda o trabalho adiado.
 
-O apresentador ainda espera o próprio envio, e o resolve ainda espera a GPU: adiar o write-back do front buffer só
-tiraria a espera se as fences e interrupções que o jogo pede em seguida fossem adiadas junto (ADR 0005 M21).
+O apresentador não espera o próprio envio: espera o anterior no começo do seguinte (`Presenter::wait`, também antes de
+destruir uma imagem que ele copia), então há no máximo um quadro em apresentação (ADR 0005 M23). O resolve ainda espera a
+GPU: adiar o write-back do front buffer só tiraria a espera se as fences e interrupções que o jogo pede em seguida fossem
+adiadas junto (ADR 0005 M21).
 
 ## Desenho (M3, Tarefa 20)
 

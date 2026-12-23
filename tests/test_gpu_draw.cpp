@@ -1307,7 +1307,9 @@ TEST_CASE("a lost device during a swap is fatal", "[unit][vulkan][draw]") {
   Fixture f;
   if (!f.ok) SKIP("no Vulkan ICD installed");
   f.set(front_buffer_fetch(kTextureBase, kSize, kSize));
-  // Wait 0 is the front buffer upload, wait 1 the presenter's copy.
+  f.backend->swap(f.regs, kTextureBase, kSize, kSize);  // a first frame, its presentation not waited for yet
+  REQUIRE(f.fatals.empty());
+  // Wait 0 is then the front buffer upload, wait 1 the presenter's for its previous copy.
   const uint32_t failing = GENERATE(0u, 1u);
   INFO("failing wait " << failing);
   FakeFenceWait lost([failing](uint32_t n) { return n >= failing ? VK_ERROR_DEVICE_LOST : VK_SUCCESS; });

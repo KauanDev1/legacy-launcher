@@ -1064,8 +1064,8 @@ struct Edram::Impl {
 
   // --- The last resolve's picture ---
 
-  // Records the copy of `r` of `rt` into picture.image, when it can stand for guest memory later. The device is idle
-  // apart from what this stream recorded, and nothing recorded uses the old image.
+  // Records the copy of `r` of `rt` into picture.image, when it can stand for guest memory later. A presentation of the
+  // old picture may be pending: the barrier below orders this write after its copy.
   Result<void> keep_picture(const RenderTarget& rt, const ResolveRect& r, uint32_t base, uint32_t dest_pitch, Pack pack,
                             uint32_t endian, bool swap_rb, int32_t exp_bias) {
     picture.valid = false;
@@ -1073,7 +1073,12 @@ struct Edram::Impl {
         r.y0 != 0 || exp_bias != 0 || dest_pitch < r.x1)
       return {};
     if (picture.image_width != r.x1 || picture.image_height != r.y1) {
-      if (picture.image) vmaDestroyImage(device.allocator(), picture.image, picture.alloc);
+      if (picture.image) {
+        // A presentation submitted earlier may still copy it: it goes once what is being recorded completed.
+        stream->defer([allocator = device.allocator(), image = picture.image, alloc = picture.alloc] {
+          vmaDestroyImage(allocator, image, alloc);
+        });
+      }
       picture.image = VK_NULL_HANDLE;
       picture.image_width = picture.image_height = 0;
       VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
@@ -1241,7 +1246,15 @@ struct Edram::Impl {
 
     LR_TRY(ensure_staging(len));
     uint8_t* guest_bytes = mem.base + *guest;
-    std::memcpy(staging_map, guest_bytes, len);  // bytes the copy does not write keep their guest value
+    // The bytes the copy does not write keep their guest value, so they are read first. A 32x32 macro tile inside the
+    // rectangle is written whole and is not (a full screen resolve reads its last, partial row of tiles only).
+    const uint64_t tile_bytes = uint64_t{1} << (10 + b);
+    for (uint64_t at = 0; at < len; at += tile_bytes) {
+      const uint64_t tile = (lo + at) / tile_bytes;
+      const uint64_t x = tile % macro_pitch * 32, y = tile / macro_pitch * 32;
+      if (x >= r.x0 && x + 32 <= r.x1 && y >= r.y0 && y + 32 <= r.y1) continue;
+      std::memcpy(static_cast<uint8_t*>(staging_map) + at, guest_bytes + at, std::min(tile_bytes, len - at));
+    }
     if (VkResult vr = vmaFlushAllocation(device.allocator(), staging_alloc, 0, len); vr != VK_SUCCESS)
       return vk_error("vmaFlushAllocation", vr);
 

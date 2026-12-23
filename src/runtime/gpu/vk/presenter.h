@@ -7,8 +7,10 @@
 // colour attachment or compute writes; present() makes them visible with a barrier of its own). It stays in that
 // layout. present() copies it to the presenter's last-frame image and, with a window, blits that image to the
 // acquired swapchain image (scaled to fit, aspect kept, black bars) and queues it for presentation (FIFO). Each call
-// waits for its own submission to finish (in 100 ms slices, giving up once the stop flag is raised: wait_fence), so
-// nothing is in flight between calls. A swapchain that is out of date or suboptimal, or whose window's drawable size
+// waits first for the submission of the one before (in 100 ms slices, giving up once the stop flag is raised:
+// wait_fence) and does not wait for its own, so at most one present is in flight and the GPU thread goes on with the
+// next frame. `frame` must outlive that submission (wait()); later writes to it on the same queue need only a barrier
+// after its transfer reads. A swapchain that is out of date or suboptimal, or whose window's drawable size
 // changed, is recreated on the next present (oldSwapchain passed, semaphores kept while the image count is the same);
 // a minimised window (extent 0) skips the window part.
 //
@@ -41,6 +43,9 @@ class Presenter {
   // Errors: Cancelled when the stop flag ended the wait; Internal when the submission or its wait failed (device lost).
   // Window problems (a swapchain that cannot be created, acquired or presented) are logged and only skip the window.
   Result<void> present(VkImage frame, uint32_t w, uint32_t h);
+  // Waits for the submission of the last present(), which reads the frame given to it: before destroying that image.
+  // Errors as present().
+  Result<void> wait();
   // The last presented frame as an RGBA PNG (runtime/gpu/screenshot.h). Error before the first present().
   Result<void> capture_png(const std::filesystem::path& path);
 
@@ -63,6 +68,7 @@ class Presenter {
   VkCommandBuffer cmd_ = VK_NULL_HANDLE;
   VkFence fence_ = VK_NULL_HANDLE;
   VkSemaphore acquired_ = VK_NULL_HANDLE;  // one frame in flight at most: one acquire semaphore is enough
+  bool pending_ = false;                   // the last present()'s submission has not been waited for
 
   // The last presented frame (R8G8B8A8_UNORM, TRANSFER_SRC_OPTIMAL once written).
   VkImage last_ = VK_NULL_HANDLE;
