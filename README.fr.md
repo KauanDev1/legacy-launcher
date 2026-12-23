@@ -1,107 +1,74 @@
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md) · **Français** · [Italiano](README.it.md) · [Deutsch](README.de.md) · [简体中文](README.zh-CN.md)
 
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="LegacyRecomp" width="720">
+  <img src="docs/assets/banner.svg" alt="LegacyRecomp" width="820">
 </p>
 
-<p align="center">
-  Une recompilation statique et open source de Minecraft: Xbox 360 Edition, qui tourne nativement sous Linux.
-</p>
+<p align="center">Un launcher qui transforme <b>votre propre copie</b> de Minecraft: Xbox 360 Edition en programme natif pour Linux.</p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Licence : MIT"></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-20-00599C" alt="C++20">
-  <img src="https://img.shields.io/badge/platform-Linux%20x86--64-informational" alt="Plateforme : Linux x86-64">
-  <img src="https://img.shields.io/badge/status-early%20development-orange" alt="État : début du développement">
-</p>
-
-<p align="center">
-  <img src="docs/assets/gui-m1.png" alt="Le launcher de LegacyRecomp après une installation terminée" width="760">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6cb544" alt="Licence: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20x86--64-8a5f3e" alt="Linux x86-64">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-74767b" alt="C++20">
+  <img src="https://img.shields.io/badge/ISO-non%20fournie-d95d12" alt="ISO non fournie">
 </p>
 
 > [!IMPORTANT]
-> **Il vous faut votre propre exemplaire du jeu.** LegacyRecomp ne contient ni ne télécharge aucun code ou fichier de Minecraft, et ne fournit, n'indique ni n'aide à obtenir des images du jeu : créez l'image à partir d'un disque qui vous appartient. Nous ne soutenons pas le piratage, et les issues demandant des ISO seront fermées.
+> **Nous ne fournissons ni ISO ni aucun fichier du jeu. Il n'y a ici que le launcher.** Rien de Minecraft ne se trouve dans ce dépôt, et le launcher n'en télécharge rien. Il vous faut le disque et une image que vous en avez faite vous-même. Nous ne disons pas où en trouver, et les demandes d'ISO sont fermées.
 
-## Présentation
+<p align="center">
+  <img src="docs/assets/gui-m1.png" alt="Le launcher, le jeu prêt à être lancé" width="820">
+</p>
 
-Minecraft: Xbox 360 Edition a été écrit pour le processeur PowerPC de la Xbox 360. LegacyRecomp traduit ce code machine en C++ à l'avance, fonction par fonction, puis compile le résultat pour x86-64 avec Clang. On obtient un exécutable Linux tout ce qu'il y a de plus ordinaire. Aucun émulateur ne tourne en dessous : le travail qu'un émulateur fait instruction par instruction pendant la partie est fait une seule fois, à la compilation.
+## Ce que c'est
 
-Cette traduction a lieu sur votre machine. Le launcher lit l'image de votre propre disque, extrait le jeu, applique le Title Update, recompile le tout et produit l'exécutable. Ce dépôt fournit les outils et un runtime qui remplace les parties du logiciel système de la Xbox 360 avec lesquelles le jeu communique. Il ne distribue jamais le moindre code du jeu.
+Minecraft: Xbox 360 Edition ne fonctionne que sur une Xbox 360, dont le processeur n'est pas du même type que celui de votre PC. LegacyRecomp lit l'image de votre disque, traduit le code du jeu en C++ et le compile sur votre ordinateur. Le résultat est un programme Linux ordinaire.
 
-## Open source
+Ce n'est pas un émulateur : la traduction se fait une seule fois, à l'installation, et non en permanence pendant que vous jouez.
 
-LegacyRecomp est un logiciel libre sous licence MIT. Les contributions sont les bienvenues, qu'il s'agisse de rapports de bugs, de notes de rétro-ingénierie ou de code. [AGENTS.md](AGENTS.md) donne les commandes de compilation et les règles du projet, et [docs/](docs/) contient les notes de conception, les notes sur les formats de fichiers et les décisions d'architecture (rédigées en portugais).
+## Ce qu'il y a ici, et ce qu'il n'y a pas
 
-## État d'avancement
+| Ici | Pas ici, et jamais |
+|---|---|
+| Le launcher, qui installe et lance le jeu | Des ISO, ou des liens vers elles |
+| Le traducteur et la partie qui remplace le système de la console | Le code, les textures, la musique ou les sons de Minecraft |
+| Le logo et les dessins du launcher, faits pour ce projet | Une copie du jeu déjà compilée |
 
-Le jeu n'est pas encore jouable. Rien ne s'affiche à l'écran.
+Le programme créé sur votre ordinateur vient de votre disque : il contient donc le jeu. Gardez-le pour vous, ne le partagez pas.
 
-| Étape | Contenu | État |
-|---|---|---|
-| M1 | Pipeline du disque à l'exécutable natif, squelette du runtime | Terminé |
-| M2 | Émulation du noyau : mémoire, threads, fichiers, synchronisation | Terminé |
-| M3 | Graphismes : rendu Vulkan, shaders traduits à l'exécution | Prochaine étape |
-| M4 | Audio, manettes, sauvegardes | Prévu |
-| M5 | Jouable : menu principal et mondes | Prévu |
+## Ce qui fonctionne aujourd'hui
 
-Le launcher transforme votre disque en `legacyrecomp-game`, et `legacyrecomp run` lance le jeu recompilé. Avec M2 terminé, le runtime émule les parties du noyau de la Xbox dont le jeu a besoin pour démarrer : mémoire, threads, fichiers, synchronisation, minuteries et les services XAM qu'il demande au démarrage. Le jeu exécute désormais son démarrage jusqu'à son premier appel graphique, `VdInitializeEngines`, qui créerait le GPU, puis s'arrête avec le code 3 et un rapport qui nomme cet appel. Sur les 459 fonctions système que le jeu importe de xboxkrnl (le noyau) et de XAM, 163 sont implémentées et 29 sont des stubs ; les fonctions graphiques sont le travail de M3. Avant d'atteindre le GPU, le vrai jeu n'utilise toutefois que 27 de ces imports, sur un seul thread : l'essentiel du noyau de M2 (threads, attentes, fichiers, minuteries, décompression LZX, etc.) n'est donc pour l'instant exercé que par des tests unitaires et un faux jeu de test.
+On peut y jouer, et le développement continue. Attendez-vous à des défauts et gardez une copie des mondes auxquels vous tenez.
 
-Les instructions PowerPC que la version épinglée de XenonRecomp ne gérait pas (`bdzf`, `stfsu`, `lfsu`, `vsel128` et d'autres) sont désormais couvertes par des correctifs conservés dans ce dépôt (`thirdparty/patches/xenonrecomp/`), et la recompilation se termine avec 0 avertissement.
+| Élément | État |
+|---|---|
+| Menus, tutoriel, création de mondes et jeu | Fonctionne |
+| Sauvegarde et chargement | Fonctionne |
+| Musique et sons | Fonctionne ; nécessite FFmpeg |
+| Clavier et souris | Fonctionne ; dans l'inventaire du mode Créatif, la souris ne déplace pas encore le pointeur |
+| Manettes Xbox, PlayStation et génériques | Prises en charge ; testées pour l'instant avec des manettes virtuelles seulement |
+| Vitesse | Environ 40 à 60 images par seconde sur une Intel Iris Xe, en 1280x720 |
+| Xbox LIVE et jeu en ligne | Non, et ce n'est pas prévu : le jeu est toujours hors ligne |
 
-## Fonctionnement
+## Pour commencer
 
-L'installation enchaîne sept étapes mises en cache. Si l'une d'elles échoue ou que vous l'annulez, l'exécution suivante reprend à cette étape, et une exécution où tout est déjà fait prend quelques secondes.
+### 1. Ce qu'il vous faut
 
-```mermaid
-flowchart TD
-    iso["Image de votre disque (.iso)"] --> xdvdfs["XDVDFS : lecture du système de fichiers du disque"]
-    xdvdfs --> stfs["STFS : paquet XBLA + Title Update 1"]
-    stfs --> xex["XEX2 : déchiffrement, décompression, application du patch TU1"]
-    xex --> analyse["XenonAnalyse + recherche des tables de saut"]
-    analyse --> recomp["XenonRecomp"]
-    recomp --> cpp["219 fichiers C++ générés"]
-    cpp --> clang["clang"]
-    runtime["runtime de LegacyRecomp"] --> clang
-    clang --> game["legacyrecomp-game"]
-```
+- Votre image du disque de Minecraft: Xbox 360 Edition, faite par vous.
+- Linux sur un processeur x86-64 avec AVX, et un pilote graphique avec Vulkan 1.2.
+- Environ 8 Go d'espace libre.
 
-Le `Default.xex` du disque n'est qu'un petit chargeur. Le vrai jeu se trouve dans un paquet XBLA sur le disque, et le Title Update 1 est lui aussi sur le disque. XenonAnalyse ne trouve aucune table de saut (jump table) dans cet exécutable, donc le pipeline utilise son propre scanner, qui en trouve 221. Sur une machine à 12 threads, la compilation du code généré prend environ 4,5 minutes, et la première installation complète à peu près 5,5. La mémoire utilisée dépend du nombre de fichiers compilés en parallèle : le launcher lance au plus une tâche de compilation par thread du processeur et par tranche de 2 Gio de RAM, et `--jobs` permet de fixer ce nombre à la main.
+### 2. Compiler le launcher
 
-## Démarrage
-
-Il vous faut un processeur x86-64 avec AVX, environ 8 Go d'espace disque libre et une image de votre propre disque de Minecraft: Xbox 360 Edition (title ID `584111F7`). Les données du jeu vont dans `~/.local/share/legacyrecomp` (ou `$XDG_DATA_HOME/legacyrecomp` si `XDG_DATA_HOME` est définie) ; choisissez un autre dossier avec `--root <dossier>` ou la variable d'environnement `LEGACYRECOMP_ROOT` (`--root` est prioritaire). Ne mettez pas ce dossier sur un tmpfs en RAM : la compilation y écrit plusieurs gigaoctets.
-
-### AppImage
-
-L'AppImage embarque son propre compilateur (Zig), CMake, Ninja et SDL2 : il n'y a rien à installer, elle compile le jeu sur votre machine avec ce qu'elle contient. Elle devrait fonctionner avec une glibc 2.29 ou plus récente (Ubuntu 20.04, Debian 11 et suivantes) ; pour l'instant, elle n'a été testée que sur une distribution basée sur Arch avec la glibc 2.44. Il n'y a pas encore de téléchargement ; générez-la depuis un clone du dépôt (avec ses sous-modules) :
-
-```sh
-packaging/appimage/build.sh        # écrit packaging/appimage/out/LegacyRecomp-x86_64.AppImage
-```
-
-[docs/packaging.md](docs/packaging.md) indique ce dont la machine de build a besoin et ce que contient l'image. Ensuite :
-
-```sh
-cd packaging/appimage/out
-chmod +x LegacyRecomp-x86_64.AppImage
-./LegacyRecomp-x86_64.AppImage                                    # ouvre le launcher
-./LegacyRecomp-x86_64.AppImage install --iso ~/Jeux/minecraft.iso
-./LegacyRecomp-x86_64.AppImage run
-```
-
-Pour l'instant, l'interface du launcher n'existe qu'en portugais. Déposez l'ISO sur la fenêtre (ou utilisez **Procurar…**), cliquez sur **Instalar** puis, une fois toutes les étapes terminées, sur **Jogar**.
-
-### Compiler depuis les sources
-
-Il vous faut Clang 18 ou plus récent, CMake 3.25 ou plus récent, Ninja, SDL2 et pkg-config.
+Il n'y a pas encore de téléchargement : il se compile à partir du code. D'abord les outils (FFmpeg ne sert qu'au son) :
 
 ```sh
 # Arch, Manjaro
-sudo pacman -S --needed clang cmake ninja sdl2 pkgconf git
+sudo pacman -S --needed clang cmake ninja sdl2 pkgconf glslang git ffmpeg
 # Debian, Ubuntu
-sudo apt install clang cmake ninja-build libsdl2-dev pkg-config git
+sudo apt install clang cmake ninja-build libsdl2-dev pkg-config glslang-tools git libavcodec-dev
 # Fedora
-sudo dnf install clang cmake ninja-build SDL2-devel pkgconf git
+sudo dnf install clang cmake ninja-build SDL2-devel pkgconf glslang git libavcodec-free-devel
 ```
 
 ```sh
@@ -109,69 +76,91 @@ git clone --recursive https://github.com/KauanDev1/legacy-launcher.git legacyrec
 cd legacyrecomp
 cmake --preset release
 cmake --build --preset release
+build/release/bin/legacyrecomp-gui
 ```
 
-Les binaires se trouvent dans `build/release/bin` :
+### 3. Installer le jeu et jouer
+
+Dans le launcher, déposez votre ISO sur la fenêtre ou cliquez sur **Procurar…**, puis sur **Instalar**. Comptez environ 6 minutes sur un processeur à 12 threads. À la fin, cliquez sur **Jogar**. Le launcher est en portugais pour l'instant.
+
+Si vous préférez le terminal :
 
 ```sh
-build/release/bin/legacyrecomp doctor                              # vérifie le compilateur, le CPU et l'espace disque
-build/release/bin/legacyrecomp install --iso ~/Jeux/minecraft.iso
+build/release/bin/legacyrecomp doctor
+build/release/bin/legacyrecomp install --iso ~/minecraft.iso
 build/release/bin/legacyrecomp run
-build/release/bin/legacyrecomp-gui                                 # le launcher graphique
 ```
 
-`legacyrecomp inspect --iso <fichier>` affiche le contenu du disque et les en-têtes de l'exécutable sans rien installer. Les options du launcher sont décrites dans [docs/gui.md](docs/gui.md).
+Pour créer un fichier unique qui fonctionne sans installer d'outil (AppImage), voir [docs/packaging.md](docs/packaging.md).
 
-## Technologies
+## Commandes
 
-| Domaine | Ce que nous utilisons |
+| Action | Touche |
 |---|---|
-| Langage et compilation | C++20, CMake, Ninja, Clang |
-| Recompilateur | XenonRecomp, XenonAnalyse et XenonUtils, de hedge-dev |
-| Interface du launcher | SDL2, Dear ImGui, polices Inter et JetBrains Mono |
-| Configuration et tests | toml++, Catch2 |
-| Distribution | AppImage avec une toolchain Zig intégrée |
-| Écrit dans le projet | Lecteurs XDVDFS, STFS et XEX2, le pipeline d'installation, le runtime |
+| Marcher | `W` `A` `S` `D` (positions d'un clavier US) |
+| Regarder | Souris (cliquez d'abord dans la fenêtre) |
+| Sauter, s'accroupir | `Espace`, `Maj gauche` |
+| Miner, placer ou utiliser | Clic gauche, clic droit |
+| Inventaire, fabrication | `E`, `C` |
+| Changer d'objet | Molette, ou `1` et `2` |
+| Jeter l'objet | `Q` |
+| Pause, et libérer la souris | `Échap` |
 
-## Organisation du dépôt
+Tout se change dans **Controles**, pour le clavier, la souris et la manette. Les indications du jeu montrent la touche que vous avez choisie.
 
+<p align="center">
+  <img src="docs/assets/gui-controls.png" alt="L'écran des commandes" width="700">
+</p>
+
+## À votre goût
+
+**Personalizar** change le bloc du logo : il y en a 18, de l'herbe à l'obsidienne. Les couleurs du launcher et l'icône suivent. Le même écran ajoute LegacyRecomp au menu des applications.
+
+<p align="center">
+  <img src="docs/assets/gui-customize.png" alt="L'écran qui change le logo" width="700">
+</p>
+
+## Comment ça marche
+
+L'installation compte sept étapes, et chacune est conservée : en cas d'échec, l'essai suivant repart de là. Tout se passe sur votre ordinateur.
+
+```mermaid
+flowchart LR
+    iso["Votre ISO"] --> extract["Extraire et vérifier"] --> patch["Appliquer la mise à jour du disque"] --> recomp["Traduire en C++"] --> clang["Compiler"] --> game["legacyrecomp-game"]
+    runtime["Runtime de LegacyRecomp"] --> clang
 ```
-src/common/        type d'erreur, journalisation, SHA-256, chemins
-src/formats/       lecteurs XDVDFS, STFS et XEX2
-src/pipeline/      étapes d'installation, cache des étapes, lancement des outils externes
-src/launcher/cli/  la commande legacyrecomp
-src/launcher/gui/  legacyrecomp-gui (SDL2 + Dear ImGui)
-src/runtime/       mémoire invitée, chargeur XEX, imports du noyau, modèle de compilation du jeu
-config/            réglages du recompilateur et hashes attendus pour la version prise en charge
-tests/             tests unitaires et tests d'intégration sur un vrai disque
-tools/             scripts d'aide à la rétro-ingénierie
-assets/fonts/      polices du launcher
-thirdparty/        sous-modules git : XenonRecomp, Dear ImGui, Catch2
-docs/              notes sur les formats et la rétro-ingénierie, décisions d'architecture, specs et plans
-```
 
-## Utilisation de l'IA
+## Questions
 
-Ce projet est développé en s'appuyant largement sur des agents de programmation IA. L'essentiel du code, des tests et de la documentation a été écrit par Claude Code, avec les modèles Claude d'Anthropic, sous la direction du mainteneur.
+**Où trouver l'ISO ?**<br>
+Sur votre propre disque. Nous ne la fournissons pas et n'aidons pas à la trouver.
 
-Le travail suit une spécification de conception et un plan d'implémentation écrits, tous deux dans [docs/superpowers/](docs/superpowers/). Chaque tâche du plan est implémentée par un agent, puis relue par un autre agent. Chaque commit doit passer les tests unitaires, et les tests d'intégration exécutent tout le pipeline sur un vrai disque. Le mainteneur fixe le périmètre, prend les décisions de conception et relit le résultat.
+**Puis-je envoyer le jeu terminé à un ami ?**<br>
+Non. Il contient le jeu. Envoyez-lui cette page : il pourra créer le sien avec son propre disque.
 
-Les spécifications, les plans et l'historique des commits sont publics : on peut voir comment chaque partie a été produite. Les commits écrits par un agent le signalent par une ligne `Co-Authored-By`.
+**Mon ISO est-elle modifiée ?**<br>
+Non. Elle est seulement lue.
 
-## Mentions légales
+**Où sont mes mondes ?**<br>
+Dans `~/.local/share/legacyrecomp/user`. Le launcher ne supprime jamais ce dossier.
 
-LegacyRecomp n'est ni affilié à Mojang Studios, Microsoft ou 4J Studios, ni approuvé par eux. Minecraft est une marque déposée de Mojang Synergies AB.
+**Est-ce que ça marche sous Windows ?**<br>
+Non, seulement sous Linux.
 
-Vous devez posséder Minecraft: Xbox 360 Edition et réaliser vous-même l'image du disque. Ce dépôt ne contient ni code ni ressources du jeu, et le launcher n'en télécharge aucun : tout ce qu'il recompile vient de votre disque et reste sur votre machine.
+## Participer
 
-## Remerciements
+Les rapports de défauts et le code sont les bienvenus, à condition de ne contenir aucun fichier du jeu. [AGENTS.md](AGENTS.md) donne les commandes et les règles, [docs/development.md](docs/development.md) l'environnement, et [docs/](docs/) les notes techniques, en portugais.
 
-- [hedge-dev](https://github.com/hedge-dev), pour XenonRecomp, ainsi que pour UnleashedRecomp, qui nous sert de référence sur l'organisation d'un jeu recompilé.
-- L'équipe de [Xenia](https://github.com/xenia-project/xenia), dont l'émulateur est la meilleure documentation publique sur le fonctionnement interne de la Xbox 360.
-- Le wiki [free60](https://free60.org), pour ses notes sur les formats de fichiers de la console.
-- [Dear ImGui](https://github.com/ocornut/imgui), [SDL](https://www.libsdl.org), [Catch2](https://github.com/catchorg/Catch2) et [toml++](https://github.com/marzer/tomlplusplus).
-- [Inter](https://rsms.me/inter/), de Rasmus Andersson, et [JetBrains Mono](https://www.jetbrains.com/lp/mono/), de JetBrains.
+La plus grande partie du code, des tests et des documents a été écrite par Claude Code (Anthropic), sous la direction du responsable du projet. Ses commits l'indiquent.
 
 ## Licence
 
-Le code de LegacyRecomp est sous [licence MIT](LICENSE). Les polices de `assets/fonts/` sont sous SIL Open Font License 1.1, et les sous-modules gardent leurs propres licences ; [docs/adr/0002-license.md](docs/adr/0002-license.md) les détaille une par une.
+Le code de ce projet est libre, sous [licence MIT](LICENSE) : utilisez-le, modifiez-le et partagez-le en conservant la mention de droit d'auteur. Elle ne couvre que le contenu de ce dépôt, pas Minecraft. Les polices et bibliothèques ont leurs propres licences, listées dans [docs/adr/0002-license.md](docs/adr/0002-license.md).
+
+LegacyRecomp n'est ni affilié à Mojang Studios, Microsoft ou 4J Studios, ni approuvé par eux. Minecraft est une marque de Mojang Synergies AB, et Xbox, de Microsoft.
+
+## Remerciements
+
+- [hedge-dev](https://github.com/hedge-dev), pour XenonRecomp, qui fait la traduction, et UnleashedRecomp, notre référence.
+- [Xenia](https://github.com/xenia-project/xenia) et [free60](https://free60.org), pour avoir documenté le fonctionnement de la console.
+- [SDL](https://www.libsdl.org), [Dear ImGui](https://github.com/ocornut/imgui), [FFmpeg](https://ffmpeg.org), [Catch2](https://github.com/catchorg/Catch2), [toml++](https://github.com/marzer/tomlplusplus), [Inter](https://rsms.me/inter/) et [JetBrains Mono](https://www.jetbrains.com/lp/mono/).

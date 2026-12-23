@@ -1,107 +1,74 @@
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md) · [Français](README.fr.md) · [Italiano](README.it.md) · [Deutsch](README.de.md) · **简体中文**
 
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="LegacyRecomp" width="720">
+  <img src="docs/assets/banner.svg" alt="LegacyRecomp" width="820">
 </p>
 
-<p align="center">
-  Minecraft: Xbox 360 Edition 的开源静态重编译项目，在 Linux 上原生运行。
-</p>
+<p align="center">把<b>你自己拥有的</b> Minecraft: Xbox 360 Edition 变成 Linux 原生程序的启动器。</p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="许可证：MIT"></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-20-00599C" alt="C++20">
-  <img src="https://img.shields.io/badge/platform-Linux%20x86--64-informational" alt="平台：Linux x86-64">
-  <img src="https://img.shields.io/badge/status-early%20development-orange" alt="状态：早期开发">
-</p>
-
-<p align="center">
-  <img src="docs/assets/gui-m1.png" alt="安装完成后的 LegacyRecomp 启动器" width="760">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6cb544" alt="许可证: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20x86--64-8a5f3e" alt="Linux x86-64">
+  <img src="https://img.shields.io/badge/C%2B%2B-20-74767b" alt="C++20">
+  <img src="https://img.shields.io/badge/ISO-%E4%B8%8D%E6%8F%90%E4%BE%9B-d95d12" alt="不提供 ISO">
 </p>
 
 > [!IMPORTANT]
-> **你需要拥有正版游戏。** LegacyRecomp 不包含、也不会下载任何 Minecraft 的代码或资源，不提供、不链接、也不帮助任何人获取游戏镜像：请用你自己拥有的光盘制作镜像。我们不支持盗版，索要 ISO 的 issue 会被直接关闭。
+> **我们不提供 ISO，也不提供任何游戏文件。这里只有启动器。** 本仓库不含 Minecraft 的任何内容，启动器也不会下载这些内容。你需要拥有游戏光盘，并自己用它制作镜像。我们不会告诉你去哪里找，索要 ISO 的 issue 会被关闭。
+
+<p align="center">
+  <img src="docs/assets/gui-m1.png" alt="启动器,游戏已准备就绪" width="820">
+</p>
 
 ## 这是什么
 
-Minecraft: Xbox 360 Edition 是为 Xbox 360 的 PowerPC 处理器编写的。LegacyRecomp 预先把这些机器码逐个函数翻译成 C++，再用 Clang 编译成 x86-64 程序，得到的就是一个普通的 Linux 可执行文件。运行时底层并没有模拟器：模拟器在游戏过程中逐条指令做的工作，在这里只在构建时做一次。
+Minecraft: Xbox 360 Edition 只能在 Xbox 360 上运行，它的处理器与你的电脑不是同一种。LegacyRecomp 读取你的光盘镜像，把游戏的机器码翻译成 C++，并在你的电脑上编译。得到的是一个普通的 Linux 程序。
 
-翻译过程在你自己的电脑上完成。启动器读取你自己的光盘镜像，提取游戏、应用 Title Update、完成重编译并生成可执行文件。本仓库提供的是这些工具，以及一个运行时，用来替代游戏所调用的那部分 Xbox 360 系统软件。仓库从不分发任何游戏代码。
+它不是模拟器：翻译只在安装时进行一次，而不是在你玩的时候一直进行。
 
-## 开源
+## 这里有什么，没有什么
 
-LegacyRecomp 是自由软件，采用 MIT 许可证。欢迎任何形式的贡献，无论是问题报告、逆向工程笔记还是代码。构建命令和项目规则见 [AGENTS.md](AGENTS.md)，设计笔记、文件格式笔记和决策记录见 [docs/](docs/)（用葡萄牙语撰写）。
+| 有 | 没有，以后也不会有 |
+|---|---|
+| 启动器，负责安装和启动游戏 | ISO，或指向 ISO 的链接 |
+| 翻译工具，以及代替主机系统的运行时 | Minecraft 的代码、材质、音乐或音效 |
+| 专为本项目制作的标志和界面图案 | 已经编译好的游戏 |
 
-## 当前状态
+在你电脑上生成的程序来自你的光盘，因此包含游戏内容。请只留给自己用，不要分享。
 
-游戏目前还不能玩，屏幕上什么也不会显示。
+## 目前能用的功能
 
-| 里程碑 | 内容 | 状态 |
-|---|---|---|
-| M1 | 从光盘到原生可执行文件的完整流程，运行时骨架 | 已完成 |
-| M2 | 内核模拟：内存、线程、文件、同步 | 已完成 |
-| M3 | 图形：Vulkan 渲染器，运行时翻译着色器 | 下一步 |
-| M4 | 音频、手柄输入、存档 | 计划中 |
-| M5 | 可游玩：主菜单和世界 | 计划中 |
+已经可以玩，但仍在开发中。可能会遇到问题，重要的世界请自行备份。
 
-启动器可以把你的光盘变成 `legacyrecomp-game`，`legacyrecomp run` 会启动重编译后的游戏。M2 完成后，运行时模拟了游戏启动所需的 Xbox 内核部分：内存、线程、文件、同步、定时器，以及游戏在启动时请求的 XAM 服务。现在游戏会运行完它的启动流程，直到第一次图形调用 `VdInitializeEngines`（它会创建 GPU），随后以退出码 3 结束，并输出一份指明该调用的报告。游戏从 xboxkrnl（内核）和 XAM 导入的 459 个系统函数中，已有 163 个实现、29 个为桩函数；图形相关的函数是 M3 的工作。不过，在到达 GPU 之前，真实游戏只在单个线程上用到其中 27 个导入，因此 M2 内核的大部分功能（线程、等待、文件、定时器、LZX 解压等）目前只经过单元测试和一个用于测试的假游戏的验证。
+| 部分 | 状态 |
+|---|---|
+| 菜单、教程、创建和游玩世界 | 可用 |
+| 保存和读取 | 可用 |
+| 音乐和音效 | 可用；需要 FFmpeg |
+| 键盘和鼠标 | 可用；创造模式物品栏中鼠标还不能移动指针 |
+| Xbox、PlayStation 和通用手柄 | 已支持；目前只用虚拟手柄测试过 |
+| 速度 | Intel Iris Xe,1280x720 下约每秒 40 到 60 帧 |
+| Xbox LIVE 和联机 | 没有，也没有计划：始终离线游玩 |
 
-当前固定版本的 XenonRecomp 原本不支持的 PowerPC 指令（`bdzf`、`stfsu`、`lfsu`、`vsel128` 等）现在由本仓库中的补丁（`thirdparty/patches/xenonrecomp/`）覆盖，重编译时的警告数为 0。
+## 开始使用
 
-## 工作原理
+### 1. 你需要
 
-安装过程由七个带缓存的阶段组成。某个阶段失败或被你取消后，下次运行会从这个阶段重新开始；如果所有阶段都已完成，再次运行只需几秒钟。
+- 你自己制作的 Minecraft: Xbox 360 Edition 光盘镜像。
+- 支持 AVX 的 x86-64 处理器上的 Linux，以及支持 Vulkan 1.2 的显卡驱动。
+- 约 8 GB 可用磁盘空间。
 
-```mermaid
-flowchart TD
-    iso["你的光盘镜像 (.iso)"] --> xdvdfs["XDVDFS：读取光盘文件系统"]
-    xdvdfs --> stfs["STFS：XBLA 包 + Title Update 1"]
-    stfs --> xex["XEX2：解密、解压、应用 TU1 补丁"]
-    xex --> analyse["XenonAnalyse + 跳转表扫描"]
-    analyse --> recomp["XenonRecomp"]
-    recomp --> cpp["生成的 219 个 C++ 文件"]
-    cpp --> clang["clang"]
-    runtime["LegacyRecomp 运行时"] --> clang
-    clang --> game["legacyrecomp-game"]
-```
+### 2. 编译启动器
 
-光盘上的 `Default.xex` 只是一个小小的加载器，真正的游戏在光盘里的一个 XBLA 包中，Title Update 1 也在光盘上。XenonAnalyse 在这个可执行文件里一个跳转表（jump table）都找不到，所以流程里用了我们自己写的扫描器，它找到了 221 个。在一台 12 线程的机器上，编译生成的代码大约需要 4.5 分钟，第一次完整安装大约需要 5.5 分钟。内存占用取决于同时编译的文件数量：启动器同时运行的编译任务数既不超过 CPU 线程数，也不超过内存容量除以 2 GiB；也可以用 `--jobs` 手动指定。
-
-## 快速开始
-
-你需要一颗支持 AVX 的 x86-64 CPU、大约 8 GB 的可用磁盘空间，以及你自己的 Minecraft: Xbox 360 Edition 光盘镜像（title ID `584111F7`）。游戏数据默认存放在 `~/.local/share/legacyrecomp`（设置了 `XDG_DATA_HOME` 时为 `$XDG_DATA_HOME/legacyrecomp`），可以用 `--root <目录>` 或环境变量 `LEGACYRECOMP_ROOT` 指定其他位置（`--root` 优先）。不要把这个目录放在基于内存的 tmpfs 上，构建过程会往里面写入好几 GB 的数据。
-
-### AppImage
-
-AppImage 自带编译器（Zig）、CMake、Ninja 和 SDL2，不需要安装任何东西：它用自带的工具在你的机器上编译游戏。应该能在 glibc 2.29 或更新版本上运行（Ubuntu 20.04、Debian 11 及之后的版本）；目前只在一台 glibc 2.44 的 Arch 系发行版上测试过。目前还没有下载地址，请从仓库的克隆（包含子模块）自行构建：
+目前还没有可下载的版本，需要从源码编译。先安装工具（FFmpeg 仅用于声音）：
 
 ```sh
-packaging/appimage/build.sh        # 生成 packaging/appimage/out/LegacyRecomp-x86_64.AppImage
-```
-
-[docs/packaging.md](docs/packaging.md) 说明了构建机器需要什么，以及镜像里包含什么。然后：
-
-```sh
-cd packaging/appimage/out
-chmod +x LegacyRecomp-x86_64.AppImage
-./LegacyRecomp-x86_64.AppImage                                    # 打开启动器
-./LegacyRecomp-x86_64.AppImage install --iso ~/Games/minecraft.iso
-./LegacyRecomp-x86_64.AppImage run
-```
-
-启动器界面暂时只有葡萄牙语。把 ISO 拖进窗口（或点击 **Procurar…** 选择文件），点击 **Instalar**，等所有阶段完成后再点击 **Jogar**。
-
-### 从源码构建
-
-需要 Clang 18 或更新版本、CMake 3.25 或更新版本、Ninja、SDL2 和 pkg-config。
-
-```sh
-# Arch、Manjaro
-sudo pacman -S --needed clang cmake ninja sdl2 pkgconf git
-# Debian、Ubuntu
-sudo apt install clang cmake ninja-build libsdl2-dev pkg-config git
+# Arch, Manjaro
+sudo pacman -S --needed clang cmake ninja sdl2 pkgconf glslang git ffmpeg
+# Debian, Ubuntu
+sudo apt install clang cmake ninja-build libsdl2-dev pkg-config glslang-tools git libavcodec-dev
 # Fedora
-sudo dnf install clang cmake ninja-build SDL2-devel pkgconf git
+sudo dnf install clang cmake ninja-build SDL2-devel pkgconf glslang git libavcodec-free-devel
 ```
 
 ```sh
@@ -109,69 +76,91 @@ git clone --recursive https://github.com/KauanDev1/legacy-launcher.git legacyrec
 cd legacyrecomp
 cmake --preset release
 cmake --build --preset release
+build/release/bin/legacyrecomp-gui
 ```
 
-生成的程序位于 `build/release/bin`：
+### 3. 安装游戏并开始玩
+
+在启动器中，把你的 ISO 拖到窗口上，或点击 **Procurar…**，然后点击 **Instalar**。在 12 线程的处理器上大约需要 6 分钟。完成后点击 **Jogar**。启动器目前只有葡萄牙语界面。
+
+如果你更喜欢终端：
 
 ```sh
-build/release/bin/legacyrecomp doctor                              # 检查编译器、CPU 和磁盘空间
-build/release/bin/legacyrecomp install --iso ~/Games/minecraft.iso
+build/release/bin/legacyrecomp doctor
+build/release/bin/legacyrecomp install --iso ~/minecraft.iso
 build/release/bin/legacyrecomp run
-build/release/bin/legacyrecomp-gui                                 # 图形启动器
 ```
 
-`legacyrecomp inspect --iso <文件>` 可以在不安装的情况下列出光盘内容和可执行文件的头信息。启动器的选项说明见 [docs/gui.md](docs/gui.md)。
+要制作无需安装任何工具即可运行的单个文件（AppImage），请参阅 [docs/packaging.md](docs/packaging.md)。
 
-## 技术栈
+## 操作方式
 
-| 方面 | 使用的技术 |
+| 动作 | 按键 |
 |---|---|
-| 语言与构建 | C++20、CMake、Ninja、Clang |
-| 重编译器 | hedge-dev 的 XenonRecomp、XenonAnalyse 和 XenonUtils |
-| 启动器界面 | SDL2、Dear ImGui、Inter 和 JetBrains Mono 字体 |
-| 配置与测试 | toml++、Catch2 |
-| 打包 | AppImage，内置 Zig 工具链 |
-| 自行实现 | XDVDFS、STFS 和 XEX2 读取器，安装流程，运行时 |
+| 行走 | `W` `A` `S` `D` |
+| 环顾 | 鼠标（先点击窗口） |
+| 跳跃、潜行 | `空格`、`左 Shift` |
+| 挖掘、放置或使用 | 左键、右键 |
+| 物品栏、合成 | `E`、`C` |
+| 切换物品 | 鼠标滚轮，或 `1` 和 `2` |
+| 丢弃物品 | `Q` |
+| 暂停并释放鼠标 | `Esc` |
 
-## 项目结构
+所有按键都可以在 **Controles** 中更改，包括键盘、鼠标和手柄。游戏内的提示会显示你选择的按键。
 
+<p align="center">
+  <img src="docs/assets/gui-controls.png" alt="操作设置界面" width="700">
+</p>
+
+## 个性化
+
+**Personalizar** 可以更换标志上的方块：从草方块到黑曜石共 18 种。启动器的颜色和图标会随之改变。在同一界面还可以把 LegacyRecomp 添加到应用程序菜单。
+
+<p align="center">
+  <img src="docs/assets/gui-customize.png" alt="更换标志的界面" width="700">
+</p>
+
+## 工作原理
+
+安装分为七个步骤，每一步的结果都会保留：如果中途失败，下次会从那里继续。一切都在你的电脑上完成。
+
+```mermaid
+flowchart LR
+    iso["你的 ISO"] --> extract["提取并校验"] --> patch["应用光盘上的更新"] --> recomp["翻译成 C++"] --> clang["编译"] --> game["legacyrecomp-game"]
+    runtime["LegacyRecomp 运行时"] --> clang
 ```
-src/common/        错误类型、日志、SHA-256、路径
-src/formats/       XDVDFS、STFS 和 XEX2 读取器
-src/pipeline/      安装阶段、阶段缓存、外部工具调用
-src/launcher/cli/  legacyrecomp 命令
-src/launcher/gui/  legacyrecomp-gui（SDL2 + Dear ImGui）
-src/runtime/       客户机内存、XEX 加载器、内核导入、游戏构建模板
-config/            重编译器配置以及所支持版本的预期哈希值
-tests/             单元测试，以及使用真实光盘的集成测试
-tools/             逆向工程辅助脚本
-assets/fonts/      启动器字体
-thirdparty/        git 子模块：XenonRecomp、Dear ImGui、Catch2
-docs/              格式与逆向工程笔记、决策记录、设计规格和计划
-```
 
-## AI 的使用
+## 常见问题
 
-本项目在开发中大量使用了 AI 编程智能体。在维护者的主导下，大部分代码、测试和文档由 Claude Code（使用 Anthropic 的 Claude 模型）编写。
+**在哪里可以得到 ISO?**<br>
+从你自己的光盘制作。我们不提供，也不帮忙寻找。
 
-开发工作遵循书面的设计规格和实现计划，两者都在 [docs/superpowers/](docs/superpowers/) 中。计划里的每项任务先由一个智能体实现，再由另一个独立的智能体审查。每次提交都必须通过单元测试，集成测试会用真实光盘跑完整个流程。项目范围、设计决策由维护者决定，最终结果也由维护者审查。
+**可以把做好的游戏发给朋友吗？**<br>
+不可以。其中包含游戏内容。请把本页发给对方，用自己的光盘就能生成。
 
-设计规格、计划和提交历史都是公开的，每一部分是怎么做出来的都可以查到。由智能体编写的提交会在 `Co-Authored-By` 行中注明。
+**我的 ISO 会被修改吗？**<br>
+不会，只会读取。
 
-## 法律声明
+**我的世界存在哪里？**<br>
+在 `~/.local/share/legacyrecomp/user`。启动器从不删除这个文件夹。
 
-LegacyRecomp 与 Mojang Studios、Microsoft 和 4J Studios 没有任何关联，也未获得它们的认可。Minecraft 是 Mojang Synergies AB 的商标。
+**能在 Windows 上运行吗？**<br>
+不能，仅支持 Linux。
 
-你必须拥有 Minecraft: Xbox 360 Edition，并自行制作光盘镜像。本仓库不包含任何游戏代码或资源，启动器也不会下载这些内容：它重编译的所有东西都来自你的光盘，并且只留在你的电脑上。
+## 参与开发
 
-## 致谢
+欢迎报告问题和贡献代码，但请不要附带任何游戏文件。[AGENTS.md](AGENTS.md) 有编译命令和规则，[docs/development.md](docs/development.md) 介绍开发环境，[docs/](docs/) 是葡萄牙语的技术笔记。
 
-- [hedge-dev](https://github.com/hedge-dev)：XenonRecomp，以及 UnleashedRecomp。我们把 UnleashedRecomp 作为重编译游戏如何组织的参考。
-- [Xenia](https://github.com/xenia-project/xenia) 团队：他们的模拟器是关于 Xbox 360 内部机制最好的公开资料。
-- [free60](https://free60.org) wiki：关于主机文件格式的资料。
-- [Dear ImGui](https://github.com/ocornut/imgui)、[SDL](https://www.libsdl.org)、[Catch2](https://github.com/catchorg/Catch2) 和 [toml++](https://github.com/marzer/tomlplusplus)。
-- Rasmus Andersson 设计的 [Inter](https://rsms.me/inter/) 字体，以及 JetBrains 的 [JetBrains Mono](https://www.jetbrains.com/lp/mono/) 字体。
+大部分代码、测试和文档由 Claude Code（Anthropic）在维护者的指导下编写。由它完成的提交都有注明。
 
 ## 许可证
 
-LegacyRecomp 自身的代码采用 [MIT 许可证](LICENSE)。`assets/fonts/` 中的字体采用 SIL Open Font License 1.1，各子模块保留各自的许可证，详见 [docs/adr/0002-license.md](docs/adr/0002-license.md)。
+本项目的代码采用 [MIT 许可证](LICENSE):你可以使用、修改和分享，只需保留版权声明。它只适用于本仓库的内容，不适用于 Minecraft。字体和库各有自己的许可证，列于 [docs/adr/0002-license.md](docs/adr/0002-license.md)。
+
+LegacyRecomp 与 Mojang Studios、Microsoft 和 4J Studios 没有关联，也未获得其认可。Minecraft 是 Mojang Synergies AB 的商标，Xbox 是 Microsoft 的商标。
+
+## 致谢
+
+- [hedge-dev](https://github.com/hedge-dev):XenonRecomp 完成翻译工作，UnleashedRecomp 是我们的参考。
+- [Xenia](https://github.com/xenia-project/xenia) 和 [free60](https://free60.org):记录了主机的工作原理。
+- [SDL](https://www.libsdl.org)、[Dear ImGui](https://github.com/ocornut/imgui)、[FFmpeg](https://ffmpeg.org)、[Catch2](https://github.com/catchorg/Catch2)、[toml++](https://github.com/marzer/tomlplusplus)、[Inter](https://rsms.me/inter/) 和 [JetBrains Mono](https://www.jetbrains.com/lp/mono/)。
