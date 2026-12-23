@@ -371,10 +371,10 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamGetPrivateEnumStructureFromHandle | function | implemented |
 | XamGetSystemVersion | function | implemented |
 | XamGetToken | function | missing |
-| XamInputGetCapabilities | function | stub |
-| XamInputGetKeystrokeEx | function | stub |
-| XamInputGetState | function | stub |
-| XamInputSetState | function | stub |
+| XamInputGetCapabilities | function | implemented |
+| XamInputGetKeystrokeEx | function | implemented |
+| XamInputGetState | function | implemented |
+| XamInputSetState | function | implemented |
 | XamIsUIActive | function | stub |
 | XamLoaderGetLaunchData | function | implemented |
 | XamLoaderGetLaunchDataSize | function | implemented |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 176, stub 58, missing 225 / 459
+Functions: implemented 180, stub 54, missing 225 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

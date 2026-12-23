@@ -52,6 +52,7 @@ constexpr uint32_t ERROR_DEVICE_NOT_CONNECTED = 1167;
 constexpr uint32_t ERROR_NOT_FOUND = 1168;
 constexpr uint32_t ERROR_NO_SUCH_USER = 1317;
 constexpr uint32_t ERROR_FUNCTION_FAILED = 1627;
+constexpr uint32_t ERROR_EMPTY = 4306;
 
 // HRESULT_FROM_WIN32 values returned by the XamUser* queries.
 constexpr uint32_t X_E_INVALIDARG = 0x80070057;

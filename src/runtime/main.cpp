@@ -7,7 +7,7 @@
 // Usage: <game> --image <xex> [--data <dir>] [--user <dir>] [--headless] [--gpu vulkan|null] [--coverage]
 //        [--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>]
 //        [--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] [--dump-shaders]
-//        [--watch-guest <addr>:<len>[:rw]]...
+//        [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...
 // --trace-imports logs every import call (runtime/kernel/trace.h) to --trace-file, or stderr without one; the
 // launcher always passes --trace-file, which alone does nothing. --trace-gpu logs the GPU's PM4 packets, draws,
 // swaps and per-second counters (runtime/gpu/gpu_system.h) to --gpu-trace-file, or stderr without one (capped at
@@ -30,6 +30,9 @@
 // --watch-guest <addr>:<len>[:rw] (repeatable, up to 16; a diagnostic) logs "[watch] ..." lines on stderr naming the
 // guest functions that write (with :rw, also read) guest [addr, addr + len) (runtime/write_watch.h); the accesses
 // still happen, and the exit report adds a summary per range.
+// In a window the keyboard is a controller for user 0 (runtime/kernel/input.h has the keys; a line on stderr lists
+// them); losing the focus releases every key. --press <swap>:<button> (repeatable; a diagnostic) connects the same
+// controller, headless too, and holds a button for 10 swaps from that swap on.
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
@@ -70,6 +73,7 @@
 #include "runtime/guest_memory.h"
 #include "runtime/guest_thread.h"
 #include "runtime/kernel/glue.h"
+#include "runtime/kernel/input.h"
 #include "runtime/kernel/kernel.h"
 #include "runtime/kernel/registry.h"
 #include "runtime/kernel/threads.h"
@@ -106,6 +110,7 @@ struct Options {
   uint64_t screenshot_after = 0;   // 0: no screenshot
   std::string screenshot_path;
   std::vector<WatchRange> watches;  // --watch-guest
+  std::vector<lr::kernel::ScriptedPress> presses;  // --press
 };
 
 int usage(const char* msg) {
@@ -114,7 +119,7 @@ int usage(const char* msg) {
                "usage: game --image <xex> [--data <dir>] [--user <dir>] [--headless] [--gpu vulkan|null] [--coverage] "
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
-               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]...\n");
+               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...\n");
   return kExitUsage;
 }
 
@@ -389,7 +394,14 @@ int run_with_window(uint32_t entry, uint32_t stack_size) {
   bool closed = false;
   while (!done && !closed) {
     SDL_Event ev;
-    while (SDL_PollEvent(&ev)) closed = closed || ev.type == SDL_QUIT;
+    while (SDL_PollEvent(&ev)) {
+      closed = closed || ev.type == SDL_QUIT;
+      lr::kernel::Input& input = lr::kernel::kernel().input();
+      if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP)
+        input.key(static_cast<uint32_t>(ev.key.keysym.scancode), ev.type == SDL_KEYDOWN);
+      else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+        input.release_all();
+    }
     SDL_Delay(5);
   }
   if (closed && !done) {
@@ -430,6 +442,11 @@ int main(int argc, char** argv) {
       if (!w) return usage(w.error().message.c_str());
       if (opt.watches.size() >= 16) return usage("--watch-guest takes at most 16 ranges");
       opt.watches.push_back(w.value());
+    } else if (a == "--press") {
+      if (i + 1 >= argc) return usage("missing value for --press");
+      auto p = lr::kernel::parse_press(argv[++i]);
+      if (!p) return usage(p.error().message.c_str());
+      opt.presses.push_back(p.value());
     } else if (a == "--gpu") {
       if (i + 1 >= argc) return usage("missing value for --gpu");
       const std::string v = argv[++i];
@@ -497,7 +514,11 @@ int main(int argc, char** argv) {
   if (!opt.shader_cache_dir.empty()) lr::kernel::kernel().gpu().set_shader_cache_dir(opt.shader_cache_dir);
   lr::kernel::kernel().gpu().set_dump_shaders(opt.dump_shaders);
   lr::kernel::set_exit_report_hook(&print_exit_reports);
-
+  if (!opt.presses.empty()) lr::kernel::kernel().input().set_script(opt.presses);
+  if (!opt.headless) {
+    lr::kernel::kernel().input().connect();
+    std::fprintf(stderr, "[game] keyboard controller: %s\n", lr::kernel::kKeyboardHelp);
+  }
 
   const auto image_bytes = std::as_bytes(std::span(bytes));
   auto img = load_image(mem.value(), image_bytes);

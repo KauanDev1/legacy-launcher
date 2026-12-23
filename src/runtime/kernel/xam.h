@@ -110,6 +110,43 @@ static_assert(offsetof(X_DISPLAY_INFO, display_refresh_rate) == 0x4C);
 static_assert(offsetof(X_DISPLAY_INFO, display_color_format) == 0x54);
 static_assert(offsetof(X_DISPLAY_INFO, actual_display_width) == 0x56);
 
+// The XINPUT structures (public XDK layout, as Xenia's hid/input.h).
+struct X_INPUT_GAMEPAD {
+  be<uint16_t> buttons;    // 0x00
+  uint8_t left_trigger;    // 0x02
+  uint8_t right_trigger;   // 0x03
+  be<int16_t> thumb_lx;    // 0x04
+  be<int16_t> thumb_ly;    // 0x06
+  be<int16_t> thumb_rx;    // 0x08
+  be<int16_t> thumb_ry;    // 0x0A
+};
+static_assert(sizeof(X_INPUT_GAMEPAD) == 0xC);
+
+struct X_INPUT_STATE {
+  be<uint32_t> packet_number;  // 0x00
+  X_INPUT_GAMEPAD gamepad;     // 0x04
+};
+static_assert(sizeof(X_INPUT_STATE) == 0x10);
+
+struct X_INPUT_CAPABILITIES {
+  uint8_t type;                   // 0x00 (1 = gamepad)
+  uint8_t sub_type;               // 0x01 (1 = gamepad)
+  be<uint16_t> flags;             // 0x02
+  X_INPUT_GAMEPAD gamepad;        // 0x04: the bits each control can report
+  be<uint16_t> left_motor_speed;  // 0x10
+  be<uint16_t> right_motor_speed; // 0x12
+};
+static_assert(sizeof(X_INPUT_CAPABILITIES) == 0x14);
+
+struct X_INPUT_KEYSTROKE {
+  be<uint16_t> virtual_key;  // 0x00 (VK_PAD_*)
+  be<uint16_t> unicode;      // 0x02
+  be<uint16_t> flags;        // 0x04 (1 = down, 2 = up)
+  uint8_t user_index;        // 0x06
+  uint8_t hid_code;          // 0x07
+};
+static_assert(sizeof(X_INPUT_KEYSTROKE) == 0x8);
+
 // The one local user (user index 0): signed in locally (state 1), offline XUID, no LIVE.
 inline constexpr uint64_t kLocalXuid = 0xE000000000000001ull;
 inline constexpr char kLocalUserName[] = "Player";

@@ -511,8 +511,14 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
 - **Rede, UI, entrada, áudio**: os `NetDll_*` recebem o chamador em r3; `NetDll_WSAStartup` preenche o `WSADATA`
   (versão pedida, 100 sockets, datagramas de 1024 bytes) e devolve 0, `NetDll_XNetStartup` 0,
   `NetDll_XNetGetEthernetLinkStatus` 0 (sem link), `XamBackgroundDownloadSetMode` aceita qualquer modo e `XamBackgroundDownloadGetMode` responde 0 (Tarefa 22 do M3). `XamIsUIActive` 0, `XNotifyPositionUI` no-op,
-  `XamInputGetCapabilities` `ERROR_DEVICE_NOT_CONNECTED`, `XAudioGetSpeakerConfig` estéreo (`0x00010001`) e
+  `XAudioGetSpeakerConfig` estéreo (`0x00010001`) e
   `XamShowDirtyDiscErrorUI` encerra com `guest_fatal("dirty disc")` (saída 5).
+- **Entrada** (`runtime/kernel/input.h`, `exports/input.cpp`): um controle virtual no usuário 0, de `Kernel::input()`. Com
+  janela, o laço SDL do `main.cpp` o alimenta com o teclado (a tabela de teclas está em
+  `docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`); perder o foco solta tudo. `--press <swap>:<botão>`
+  aperta um botão por 10 swaps, também sem janela. Sem nenhum dos dois não há controle
+  (`ERROR_DEVICE_NOT_CONNECTED`). `XamInputGetKeystrokeEx` entrega uma entrada por aperto e por soltura, sem repetição, e
+  `ERROR_EMPTY` quando não há nada; a vibração é aceita e ignorada.
 - **M3 (áudio silencioso e UI)**: `exports/audio.cpp` — `XAudioRegisterRenderDriverClient` escreve o handle `0x41550000` e nunca chama o
   callback, `XAudioUnregisterRenderDriverClient`/`XAudioSubmitRenderDriverFrame` → 0 (quadro descartado),
   `XAudioGetVoiceCategoryVolume` escreve `1.0f`, `XMACreateContext` entrega um bloco zerado de 64 bytes em memória

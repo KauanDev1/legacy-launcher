@@ -15,6 +15,7 @@
 #include "runtime/guest_memory.h"
 #include "runtime/kernel/deadlock.h"
 #include "runtime/kernel/dispatcher.h"
+#include "runtime/kernel/input.h"
 #include "runtime/kernel/objects.h"
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/timers.h"
@@ -136,6 +137,9 @@ class Kernel {
   // Kernel variable name -> guest address of its block (filled by resolve_variable_imports).
   std::map<std::string, uint32_t, std::less<>>& variable_blocks() { return variable_blocks_; }
 
+  // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
+  Input& input() { return input_; }
+
   // XMA decoder contexts handed out by XMACreateContext (runtime/kernel/exports/audio.cpp). take_xma_context
   // removes `context` and returns true only when it was handed out and not taken since. Thread-safe.
   void add_xma_context(uint32_t context) {
@@ -160,6 +164,7 @@ class Kernel {
   std::map<std::pair<std::string, uint16_t>, uint32_t> import_thunks_;
   std::mutex modules_mutex_;
   std::map<std::string, uint32_t, std::less<>> system_modules_;
+  Input input_;
   std::mutex xma_mutex_;
   std::set<uint32_t> xma_contexts_;
   runtime::PageHeap heap4k_;
