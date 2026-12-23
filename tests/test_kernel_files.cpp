@@ -76,18 +76,22 @@ struct Opened {
   uint32_t status, handle, info;
 };
 
+// Files open for synchronous I/O (FILE_SYNCHRONOUS_IO_NONALERT) unless the test asks otherwise.
+constexpr uint32_t kAsync = 0x80000000;
+uint32_t sync_unless(uint32_t options) { return (options & kAsync) != 0 ? options & ~kAsync : options | 0x20; }
+
 Opened create(KernelFixture& f, const std::string& path, uint32_t disposition, uint32_t options = 0,
               uint32_t access = kGenericRead, uint32_t root = 0) {
   const uint32_t out = f.alloc(4), iosb = f.alloc(sizeof(X_IO_STATUS_BLOCK));
   const uint32_t st =
-      call(f, "NtCreateFile", out, access, attrs(f, path, root), iosb, 0, 0, 0, disposition, options);
+      call(f, "NtCreateFile", out, access, attrs(f, path, root), iosb, 0, 0, 0, disposition, sync_unless(options));
   return {st, rd(f, out), rd(f, iosb + 4)};
 }
 
 Opened open(KernelFixture& f, const std::string& path, uint32_t options = 0) {
   const uint32_t out = f.alloc(4), iosb = f.alloc(sizeof(X_IO_STATUS_BLOCK));
   const uint32_t st =
-      call(f, "NtOpenFile", out, kGenericRead, attrs(f, path), iosb, 1 /* FILE_SHARE_READ */, options);
+      call(f, "NtOpenFile", out, kGenericRead, attrs(f, path), iosb, 1 /* FILE_SHARE_READ */, sync_unless(options));
   return {st, rd(f, out), rd(f, iosb + 4)};
 }
 
@@ -422,4 +426,17 @@ TEST_CASE("NtDeviceIoControlFile and Fsc cache stubs", "[unit][kernel][files]") 
   CHECK(call(f, "NtDeviceIoControlFile", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) == STATUS_NOT_IMPLEMENTED);
   CHECK(call(f, "FscGetCacheElementCount", 0) == 0);
   CHECK(call(f, "FscSetCacheElementCount", 0, 256) == STATUS_SUCCESS);
+}
+
+TEST_CASE("transfers on an asynchronous file answer STATUS_PENDING when done", "[unit][kernel][files]") {
+  KernelFixture f;
+  std::ofstream(f.game_tmp.path / "a.txt") << "hello";
+  const auto o = open(f, "game:\\a.txt", kAsync);
+  REQUIRE(o.status == STATUS_SUCCESS);
+  const uint32_t iosb = f.alloc(8), buf = f.alloc(16), offset = f.alloc(8);
+  CHECK(call(f, "NtReadFile", o.handle, 0, 0, 0, iosb, buf, 5, offset) == STATUS_PENDING);
+  CHECK(rd(f, iosb) == STATUS_SUCCESS);  // already complete
+  CHECK(rd(f, iosb + 4) == 5);
+  *f.mem.translate<be<uint64_t>>(offset) = 5;
+  CHECK(call(f, "NtReadFile", o.handle, 0, 0, 0, iosb, buf, 5, offset) == STATUS_END_OF_FILE);  // errors come back as they are
 }

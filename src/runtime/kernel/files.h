@@ -38,6 +38,7 @@ class FileObject final : public KObject {
   // Guards the mutable state below (several guest threads may share a handle).
   std::mutex mutex;
   uint64_t position = 0;
+  bool asynchronous = false;     // opened without FILE_SYNCHRONOUS_IO_*: transfers answer STATUS_PENDING
   bool delete_on_close = false;  // FileDispositionInformation: the host file is removed in the destructor
   // NtQueryDirectoryFile: matching names (sorted) captured by the first query or a restart, and the next one.
   std::optional<std::vector<std::string>> listing;

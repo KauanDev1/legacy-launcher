@@ -113,6 +113,7 @@ using OffsetPtr = GuestPtr<be<int64_t>>;
 constexpr uint32_t FILE_SUPERSEDE = 0, FILE_OPEN = 1, FILE_CREATE = 2, FILE_OPEN_IF = 3, FILE_OVERWRITE = 4,
                    FILE_OVERWRITE_IF = 5;
 constexpr uint32_t FILE_DIRECTORY_FILE = 0x1, FILE_NON_DIRECTORY_FILE = 0x40;
+constexpr uint32_t FILE_SYNCHRONOUS_IO_ALERT = 0x10, FILE_SYNCHRONOUS_IO_NONALERT = 0x20;
 // IO_STATUS_BLOCK.information after a create (Xenia's FileAction).
 constexpr uint32_t FILE_SUPERSEDED = 0, FILE_OPENED = 1, FILE_CREATED = 2, FILE_OVERWRITTEN = 3;
 // OBJECT_ATTRIBUTES.root_directory value meaning "no root" besides 0 (ObDosDevices, as Xenia).
@@ -267,6 +268,7 @@ uint32_t open_file(const GuestCall& c, U32Ptr handle_out, uint32_t /*access*/, G
   }
   if (fd < 0) return fail(status_from_errno(errno));
   auto file = FileObject::create(kernel(), fd, p.host, read_only, directory);
+  if (file) file->asynchronous = (options & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT)) == 0;
   if (!file) return fail(STATUS_NO_MEMORY);
   put_u32(c, handle_out, kernel().objects().add(std::move(file)));
   put_iosb(c, iosb, STATUS_SUCCESS, information);
@@ -294,6 +296,13 @@ uint32_t begin_io(const GuestCall& c, uint32_t handle, uint32_t event, IosbPtr i
     if (type != kNotificationEvent && type != kSynchronizationEvent) return STATUS_OBJECT_TYPE_MISMATCH;
   }
   return STATUS_SUCCESS;
+}
+
+// What a transfer call returns: a successful one on a file opened for asynchronous I/O (neither FILE_SYNCHRONOUS_IO_*)
+// is STATUS_PENDING although it has completed, as Xenia: the caller then looks at the IO_STATUS_BLOCK, and the game
+// waits for ever on a read that "returned at once".
+uint32_t transfer_status(const IoRequest& req, uint32_t status) {
+  return status == STATUS_SUCCESS && req.file->asynchronous ? STATUS_PENDING : status;
 }
 
 // Completion of a synchronous request: IO_STATUS_BLOCK, then the event, then the APC (Xenia queues it only when
@@ -389,7 +398,7 @@ uint32_t NtReadFile(GuestCall& c, uint32_t handle, uint32_t event, uint32_t apc_
   uint32_t status = length == 0 ? STATUS_SUCCESS : read_at(f.fd(), c.base, buffer.addr, length, start, done);
   if (status == STATUS_SUCCESS && length != 0 && done == 0) status = STATUS_END_OF_FILE;
   if (status == STATUS_SUCCESS) f.position = start + done;
-  return complete_io(c, req, iosb, apc_routine, apc_context, status, done);
+  return transfer_status(req, complete_io(c, req, iosb, apc_routine, apc_context, status, done));
 }
 
 // NtReadFileScatter(handle, event, apc_routine, apc_context, io_status_block*, segment_array*, length,
@@ -426,7 +435,15 @@ uint32_t NtReadFileScatter(GuestCall& c, uint32_t handle, uint32_t event, uint32
   }
   if (status == STATUS_SUCCESS && length != 0 && total == 0) status = STATUS_END_OF_FILE;
   if (status == STATUS_SUCCESS) f.position = start + total;
-  return complete_io(c, req, iosb, apc_routine, apc_context, status, total);
+  return transfer_status(req, complete_io(c, req, iosb, apc_routine, apc_context, status, total));
+}
+
+// NtFlushBuffersFile(handle, io_status_block*): what was written reaches the disk.
+uint32_t NtFlushBuffersFile(GuestCall& c, uint32_t handle, IosbPtr iosb) {
+  IoRequest req;
+  if (const uint32_t s = begin_io(c, handle, 0, iosb, req); s != STATUS_SUCCESS) return s;
+  ::fsync(req.file->fd());
+  return complete_io(c, req, iosb, 0, 0, STATUS_SUCCESS, 0);
 }
 
 // NtWriteFile(handle, event, apc_routine, apc_context, io_status_block*, buffer, length, byte_offset*).
@@ -456,7 +473,7 @@ uint32_t NtWriteFile(GuestCall& c, uint32_t handle, uint32_t event, uint32_t apc
     done += static_cast<uint32_t>(n);
   }
   if (status == STATUS_SUCCESS) f.position = start + done;
-  return complete_io(c, req, iosb, apc_routine, apc_context, status, done);
+  return transfer_status(req, complete_io(c, req, iosb, apc_routine, apc_context, status, done));
 }
 
 // NtQueryInformationFile(handle, io_status_block*, info*, length, class): classes 5 Standard, 6 Internal (host inode
@@ -653,6 +670,7 @@ LR_KERNEL(NtOpenFile);
 LR_KERNEL(NtReadFile);
 LR_KERNEL(NtReadFileScatter);
 LR_KERNEL(NtWriteFile);
+LR_KERNEL(NtFlushBuffersFile);
 LR_KERNEL(NtQueryInformationFile);
 LR_KERNEL(NtSetInformationFile);
 LR_KERNEL(NtQueryFullAttributesFile);
