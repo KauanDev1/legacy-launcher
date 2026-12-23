@@ -138,6 +138,7 @@ struct Options {
   std::string audio;        // --audio: "sdl", "null" or empty (sdl with a window, null headless)
   std::string audio_wav;    // --audio-wav: empty: off
   uint32_t volume = 100;    // --volume, percent
+  uint32_t resolution_scale = 1;  // --resolution-scale: the internal resolution, 1 to kMaxResolutionScale
 };
 
 int usage(const char* msg) {
@@ -147,7 +148,7 @@ int usage(const char* msg) {
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
                "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>] "
-               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>]\n");
+               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>] [--resolution-scale 1|2|3]\n");
   return kExitUsage;
 }
 
@@ -773,6 +774,11 @@ int main(int argc, char** argv) {
       const std::optional<uint64_t> n = v == "0" ? std::optional<uint64_t>(0) : parse_count(v.c_str());
       if (!n || *n > 100) return usage("--volume needs an integer from 0 to 100");
       opt.volume = static_cast<uint32_t>(*n);
+    } else if (a == "--resolution-scale") {
+      if (i + 1 >= argc) return usage("missing value for --resolution-scale");
+      const std::optional<uint64_t> n = parse_count(argv[++i]);
+      if (!n || *n > lr::gpu::vk::kMaxResolutionScale) return usage("--resolution-scale needs 1, 2 or 3");
+      opt.resolution_scale = static_cast<uint32_t>(*n);
     } else if (a == "--gpu") {
       if (i + 1 >= argc) return usage("missing value for --gpu");
       const std::string v = argv[++i];
@@ -914,6 +920,7 @@ int main(int argc, char** argv) {
     vk.mem = lr::kernel::kernel().gpu_memory_access();
     vk.sdl_window = window;
     vk.validation = vulkan_validation();
+    vk.resolution_scale = opt.resolution_scale;
     vk.screenshot_after = opt.screenshot_after;
     vk.screenshot_path = opt.screenshot_path;
     vk.on_screenshot = [path = opt.screenshot_path](uint64_t swap, const lr::Result<void>& written) {

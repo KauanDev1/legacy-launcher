@@ -449,4 +449,20 @@ Formato: o quê, por quê, custo se estiver errada.
 - No desenho, o `param_gen` passou a dividir `FragCoord` por uma constante de especialização, o que muda o SPIR-V e sobe
   `kTranslatorVersion` para 10 (o cache em disco é retraduzido uma vez). Os vertex shaders não mudam: o tamanho de ponto
   continua 1, porque escalá-lo mexeria em todos eles por listas de pontos que o jogo não desenha.
+- O que o convidado lê de volta tem o tamanho de 1x, mas não os mesmos valores: cada pixel é a média do que foi
+  desenhado em escala, inclusive nas passadas que reduzem a miniatura do save, que também são superamostradas. A
+  miniatura sai mais suave. Contra uma redução por caixa do quadro, o erro RMSE (0 a 1) foi 0,036 no 2x e 0,048 no 3x;
+  no 1x é 0,13 (uma leitura bilinear para cada bloco de 5×3 pixels, com serrilhado).
+- Medido (i5-1235U, Iris Xe, janela `offscreen` de 1280×720, o mesmo ponto de um save, várias amostras de 10 s):
+
+  | escala | quadros/s | GPU ocupada | memória de vídeo (residente) |
+  |---|---|---|---|
+  | binário anterior | 57 a 58 | 61 a 64% | 278 MiB |
+  | 1 | 57 a 60 | 63% | 278 MiB |
+  | 2 | 34 a 43 | 50 a 54% | 598 MiB |
+  | 3 | 30 | 77 a 78% | 726 MiB |
+
+  O 2x gasta cerca de 3 ms a mais de GPU por quadro, o bastante para o quadro perder o vblank. A média do resolve não é
+  a causa: com uma leitura só por pixel os números foram os mesmos (35 e 39). Candidatos, não medidos: o preenchimento
+  4× maior e as três cópias do quadro grande (a imagem do resolve, a do apresentador e o blit para a janela).
 

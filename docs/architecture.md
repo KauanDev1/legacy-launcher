@@ -713,6 +713,13 @@ quadro de volta e grava um PNG RGBA (`runtime/gpu/screenshot.h`, stb_image_write
 `[gpu] screenshot after n swaps: <png>` no stderr e sai com 0 pela thread da GPU, como o `--exit-after-swaps`
 (saída 2 se o arquivo não puder ser gravado).
 
+**`--resolution-scale <1|2|3>`** (padrão 1; `VkBackendOptions::resolution_scale`; ADR 0005 M25): o 1280×720 do jogo é
+rasterizado e apresentado em 2560×1440 ou 3840×2160, e o que o convidado lê de volta continua 1x (seções "EDRAM" e
+"Desenho"). Outro valor é erro de uso (saída 2). Não há o que consultar no dispositivo para oferecer as três: o mínimo
+garantido do Vulkan (`maxImageDimension2D`, framebuffer e viewport de 4096) já comporta 3 × 1280, e a altura das
+imagens é limitada ao que o dispositivo aceita. O que muda é a memória de vídeo e o trabalho da GPU. O apresentador
+reduz o quadro para a janela com um blit linear: em 3x numa janela de 1280×720 ele pula pixels.
+
 **Saída ordenada.** SIGTERM, SIGINT e SIGHUP ficam bloqueados em todas as threads (o `main.cpp` os bloqueia antes do
 `init_kernel`, que cria as primeiras) e uma thread vigia os recebe com `sigwait`. Ela escreve `[game] signal N:
 exiting`, chama `VkBackend::request_stop`, para a thread da GPU (`GpuSystem::stop`: o quadro em andamento termina ou
@@ -1123,8 +1130,8 @@ imagem do host. O meio pixel do D3D9 entra antes, no cálculo do convidado, e es
 - *slope* do polygon offset: multiplicado pela escala, porque a inclinação por pixel do host é `escala` vezes menor. O
   termo constante não muda;
 - `param_gen`: `FragCoord` dividido pela constante de especialização 1;
-- pontos: ficam com um pixel do host (o tamanho de ponto do jogo já era ignorado em 1x). O jogo não desenha listas de
-  pontos nos quadros registrados;
+- pontos: ficam com um pixel do host (o tamanho de ponto do jogo já era ignorado em 1x). No quadro do mundo registrado
+  há só listas de triângulos, retângulos e quads;
 - texturas: as derivadas são por pixel do host, então o LOD escolhe mips um nível mais finos no 2x. É o efeito
   procurado nas texturas distantes.
 

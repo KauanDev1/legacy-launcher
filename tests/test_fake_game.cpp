@@ -712,6 +712,59 @@ TEST_CASE("fake guest draws a textured quad", "[unit][gpu][vulkan]") {
   }
 }
 
+// --resolution-scale (ADR 0005 M25): 1 to 3; anything else is a usage error before anything runs.
+TEST_CASE("resolution scale takes 1, 2 or 3", "[unit][scale]") {
+  TempDir td;
+  const std::string image = write_image(td.path, 0x82000180);
+  for (const char* bad : {"0", "4", "", "2x", "-1"}) {
+    INFO("value '" << bad << "'");
+    auto r = run_game(td.path, {"--headless", "--resolution-scale", bad, "--image", image});
+    CHECK(r.code == 2);
+    CHECK(r.out.find("--resolution-scale needs 1, 2 or 3") != std::string::npos);
+  }
+  CHECK(run_game(td.path, {"--headless", "--resolution-scale", "3", "--image", image}).code == 0);
+}
+
+// The textured quad again at scale 2: the frame presented is twice as large, taken from the scaled picture of the
+// resolve, and each guest pixel is a 2x2 block of it (checked away from the colour blocks' edges, which filtering
+// blends at this scale).
+TEST_CASE("fake guest frame at resolution scale 2", "[unit][gpu][vulkan][scale]") {
+  if (!has_icd()) SKIP("no Vulkan ICD installed");
+  TempDir td;
+  const fs::path png = td.path / "frame.png";
+  auto r = run_game(td.path, {"--headless", "--gpu", "vulkan", "--resolution-scale", "2", "--screenshot-after", "1",
+                              png.string(), "--image", write_image(td.path, 0x820004A0)},
+                    {"LR_VULKAN_VALIDATION=1"});
+  INFO(r.out);
+  CHECK(r.code == 0);
+  check_validation_clean(r.out);
+  REQUIRE(fs::exists(png));
+  int w = 0, h = 0, comp = 0;
+  stbi_uc* pixels = stbi_load(png.c_str(), &w, &h, &comp, 4);
+  REQUIRE(pixels != nullptr);
+  CHECK(w == 2 * kQuadFrameW);
+  CHECK(h == 2 * kQuadFrameH);
+  size_t wrong = 0, inside = 0;
+  for (int y = 0; y < std::min(h, 2 * kQuadFrameH); ++y)
+    for (int x = 0; x < std::min(w, 2 * kQuadFrameW); ++x) {
+      const int tx = x / 2 - kQuadX0, ty = y / 2 - kQuadY0;
+      const bool in_quad = tx >= 0 && tx < kQuadTexW && ty >= 0 && ty < kQuadTexH;
+      if (in_quad && (tx % 4 == 0 || tx % 4 == 3 || ty % 4 == 0 || ty % 4 == 3)) continue;
+      const std::array<int, 3> want = in_quad ? quad_texel_rgb(tx, ty)
+                                              : std::array<int, 3>{kQuadClear, kQuadClear, kQuadClear};
+      inside += in_quad ? 1 : 0;
+      const stbi_uc* p = pixels + (size_t(y) * size_t(w) + size_t(x)) * 4;
+      for (int c = 0; c < 3; ++c)
+        if (std::abs(int(p[c]) - want[size_t(c)]) > 1) {
+          ++wrong;
+          break;
+        }
+    }
+  CHECK(inside == size_t(kQuadTexW) * size_t(kQuadTexH));  // 4x the pixels, a quarter of them away from block edges
+  CHECK(wrong == 0);
+  stbi_image_free(pixels);
+}
+
 // Review Focus 4: SIGTERM while the GPU thread is presenting (sub_820004E0 swaps forever) ends the run in order:
 // exit 0, no hang, and no validation message from the teardown (device idle first, every object destroyed).
 TEST_CASE("closing during rendering exits cleanly", "[unit][gpu][vulkan]") {

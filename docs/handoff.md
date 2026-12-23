@@ -42,6 +42,10 @@ título". Falta, em ordem de valor:
 - experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),
   sem vibração.
 
+**Resolução interna** (branch `work/scale`, ADR 0005 M25): o jogo aceita `--resolution-scale 2|3`. Falta a opção no
+launcher (oferecer 1, 2 e 3; não há limite de dispositivo a consultar) e medir numa janela de verdade. Numa Iris Xe,
+o 2x fica entre 34 e 43 quadros/s no mundo e o 3x em 30, contra 57 a 60 no 1x.
+
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca
 entram no repositório. A regra sobre código, microcódigo e arquivos do jogo não mudou.
@@ -670,6 +674,7 @@ Flags do jogo vão depois de `--` em `legacyrecomp run -- …`. O launcher sempr
 | `--screenshot-after <n> <png>` | grava o quadro do swap n e sai com 0 (só `--gpu vulkan`) |
 | `--exit-after-swaps <n>` | sai com 0 depois de n swaps (testes) |
 | `--headless` | sem janela; a GPU processa e resolve normalmente |
+| `--resolution-scale 1\|2\|3` | resolução interna: 720p, 1440p ou 2160p (ADR 0005 M25) |
 | `--gpu vulkan\|null` | backend Vulkan (padrão) ou nenhum desenho |
 | `LR_VULKAN_VALIDATION=1` | liga a camada de validação; toda mensagem sai como `[vulkan] …` |
 | `--trace-gpu` | `gpu-trace.log`: cada pacote PM4 e desenho, `shader load … at=0x…`, uma linha `stats draws= resolves= textures= swaps=` por segundo (limite de 64 MiB) |
