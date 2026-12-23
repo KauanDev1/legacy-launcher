@@ -446,6 +446,7 @@ Result<void> Presenter::capture_png(const std::filesystem::path& path) {
     vmaInvalidateAllocation(device_->allocator(), alloc, 0, VK_WHOLE_SIZE);
     pixels.resize(static_cast<size_t>(bytes));
     std::memcpy(pixels.data(), info.pMappedData, pixels.size());
+    for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;  // a frame has no transparency
   }
   vmaDestroyBuffer(device_->allocator(), buffer, alloc);
   if (r != VK_SUCCESS) return vk_error("vkQueueSubmit (screenshot)", r);

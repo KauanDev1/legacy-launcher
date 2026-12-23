@@ -218,11 +218,17 @@ Com um controle o jogo sai do "press start". O que apareceu, em ordem:
 - "perfil offline", `XamShowSigninUI` e a escolha do dispositivo de armazenamento: respondidos (`docs/architecture.md`);
 - SIGTRAP no código de mundo: 152 instruções que o XenonRecomp trocava por uma armadilha (`vupkd3d128` e `vpkd3d128`
   de meia precisão, `vcmpbfp`, `blrl`): traduzidas (patch 0011). SIGTRAP e SIGFPE agora saem com 4 e relatório;
-- a tela "criar novo mundo" abre e o teclado virtual devolve o nome padrão. Depois dela o jogo carrega 3 shaders novos
-  (13 chaves, 0 falhas, 0 mensagens de validação). Se o mundo aparece certo na tela, só o dono confere.
+- `RtlLeaveCriticalSection` por outra thread era fatal; o jogo passa uma seção assim de propósito (o kernel não confere
+  o dono);
+- o mundo não aparecia: o D3D limpa o quadro 1x por uma superfície 4x na mesma EDRAM (ADR 0005 M18). Com a
+  transferência de posse, o mundo e a interface saem certos;
+- saves: `XamContent*` sobre pastas (`src/runtime/kernel/content.h`), com troca atômica. Dois detalhes travavam a lista
+  de mundos: a "disposição" vai no tamanho do overlapped, e uma leitura num arquivo assíncrono responde
+  `STATUS_PENDING`. Conferido no jogo: cavar, salvar, encerrar, carregar e achar o mesmo buraco e o mesmo inventário;
+- as opções do jogo ficam em `user/profile.bin`. As telas do próprio console (conquistas, amigos, loja) falham ao abrir.
 
-Sem salvar: não há armazenamento até o M4. `legacyrecomp build` refaz a recompilação inteira a cada vez; para só religar o
-jogo depois de mudar o runtime, `legacyrecomp install --iso <arquivo>` aproveita o cache (segundos em vez de minutos).
+`legacyrecomp build` refaz a recompilação inteira; para só religar o jogo depois de mudar o runtime,
+`legacyrecomp install --iso <arquivo>` aproveita o cache (segundos em vez de minutos).
 
 ## Observações de processo
 

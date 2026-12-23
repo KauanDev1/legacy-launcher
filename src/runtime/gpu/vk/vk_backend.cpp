@@ -67,6 +67,7 @@ struct VkBackend::Impl {
   bool frame_written = false;
 
   uint64_t swaps = 0;
+  uint64_t direct_presents = 0;  // frames shown without decoding guest memory
   std::mutex shot_mutex;
   std::string shot_path;  // request_shot, not served yet
   bool warned_size = false;
@@ -247,7 +248,14 @@ struct VkBackend::Impl {
       warned_size = true;
       return;
     }
-    auto rgba = front_buffer_rgba8(TextureFetch::from_registers(regs, 0), phys & pm4::kPhysicalMask, w, h, options.mem);
+    // Usually the picture the frame's last resolve wrote: shown from the device, without the trip through guest memory.
+    const TextureFetch fetch = TextureFetch::from_registers(regs, 0);
+    if (const VkImage picture = edram->resolved_picture(fetch, phys & pm4::kPhysicalMask, w, h, options.mem)) {
+      ++direct_presents;
+      if (auto r = presenter->present(picture, w, h); !r) report("swap", r.error());
+      return;
+    }
+    auto rgba = front_buffer_rgba8(fetch, phys & pm4::kPhysicalMask, w, h, options.mem);
     if (!rgba) {
       if (front_buffer_errors.insert(rgba.error().message).second)
         std::fprintf(stderr, "warning: [gpu] swap: front buffer 0x%08X skipped: %s\n", phys,
@@ -323,6 +331,8 @@ void VkBackend::resolve(const RegisterFile& regs) {
 void VkBackend::set_fatal_handler(std::function<void(const std::string& what)> fatal) {
   if (impl_) impl_->fatal = std::move(fatal);
 }
+
+uint64_t VkBackend::direct_presents() const { return impl_ ? impl_->direct_presents : 0; }
 
 DrawStats VkBackend::draw_stats() const { return impl_ && impl_->draws ? impl_->draws->stats() : DrawStats{}; }
 

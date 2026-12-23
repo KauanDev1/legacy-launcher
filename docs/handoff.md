@@ -25,10 +25,20 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 ## Estado atual
 
-**Atualização de 2026-12-22:** o PR #2 já juntou `feat/m3` em `main` (`2adf969`), então nada do que está abaixo sobre
-commits não publicados vale mais. A máquina Linux nativa compila e passa a suíte de unidade. Uma revisão geral gerou as
-correções da branch `fix/review-findings` (ver "Revisão geral" em `docs/m3-status.md`), ainda não publicada. O próximo
-passo continua sendo a conferência visual (Tarefa 23 redefinida).
+**Atualização de 2026-12-23 (vale sobre o que está abaixo):** o PR #2 já juntou `feat/m3` em `main` (`2adf969`). Na
+branch `fix/review-findings` (local, não publicada) **o jogo é jogável**: menus, criar mundo, andar, minerar,
+inventário, salvar e carregar, com o teclado como controle. A história está em `docs/m3-status.md`, "Além da tela de
+título". Falta, em ordem de valor:
+- **desempenho**: cerca de 26 quadros/s numa Iris Xe a 1280x720. Medido: a GPU trabalha 16 ms por quadro, 9 deles em
+  transferências da EDRAM, e a CPU nunca trabalha ao mesmo tempo que ela (o fluxo é esperado a cada envio, M12);
+- **som** (XMA e XAudio; hoje mudo) e controle físico pelo SDL;
+- defeitos visuais: lixo no fim de "Jogar Tutorial" na lista de mundos, o controle deslizante de dificuldade mais largo
+  que o painel, a miniatura preta dos saves;
+- teclado virtual para dar nome ao mundo (hoje fica o nome padrão).
+
+`tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
+presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca
+entram no repositório. A regra sobre código, microcódigo e arquivos do jogo não mudou.
 
 Branch `feat/m3`. Antes do commit desta passagem, o HEAD era `6245bd6`, com a árvore limpa.
 

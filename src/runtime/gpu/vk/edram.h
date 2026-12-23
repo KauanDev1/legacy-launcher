@@ -36,6 +36,7 @@
 #include "common/result.h"
 #include "runtime/gpu/pm4.h"
 #include "runtime/gpu/registers.h"
+#include "runtime/gpu/texture_format.h"
 #include "runtime/gpu/vk/device.h"
 #include "runtime/gpu/vk/stream.h"
 
@@ -173,6 +174,12 @@ class Edram {
   // it cannot write) skips the copy with a warning and still clears; endian 8in64 on a 32bpp destination is
   // treated as 8in32 (warned once).
   Result<void> resolve(const RegisterFile& regs, const MemoryAccess& mem);
+
+  // The picture the last colour resolve wrote at physical `base`, still on the device, when showing it is the same as
+  // decoding guest memory: a w x h k_8_8_8_8 surface resolved from its origin, a fetch constant that reads it back the
+  // way it was written, and guest bytes nobody changed since (some hundred words are compared). An R8G8B8A8_UNORM image
+  // in TRANSFER_SRC_OPTIMAL whose alpha means nothing, valid until the next resolve; null: decode guest memory.
+  VkImage resolved_picture(const TextureFetch& fetch, uint32_t base, uint32_t w, uint32_t h, const MemoryAccess& mem) const;
 
   std::size_t render_target_count() const;
   // Called after a resolve wrote guest memory, with the physical range written (the texture cache invalidates the

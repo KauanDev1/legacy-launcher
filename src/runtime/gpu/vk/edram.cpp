@@ -388,6 +388,18 @@ struct Edram::Impl {
 
   uint64_t transfer_count = 0;
 
+  // The last colour resolve's picture (resolved_picture).
+  struct Picture {
+    VkImage image = VK_NULL_HANDLE;
+    VmaAllocation alloc = nullptr;
+    uint32_t image_width = 0, image_height = 0;
+    bool valid = false;
+    uint32_t base = 0, width = 0, height = 0, pitch = 0;
+    uint32_t endian = 0;
+    bool swap_rb = false;
+    std::vector<std::pair<uint32_t, uint32_t>> samples;  // guest address, word there after the resolve
+  } picture;
+
   std::vector<std::unique_ptr<RenderTarget>> targets;
   uint64_t uses = 0;
   std::set<std::string> warned;
@@ -403,6 +415,7 @@ struct Edram::Impl {
     if (stream) stream->drain();  // nothing recorded may still use a target
     if (d) vkDeviceWaitIdle(d);
     for (auto& t : targets) destroy_target(*t);
+    if (picture.image) vmaDestroyImage(device.allocator(), picture.image, picture.alloc);
     if (staging) vmaDestroyBuffer(device.allocator(), staging, staging_alloc);
     for (VkPipeline p : pipelines)
       if (p) vkDestroyPipeline(d, p, nullptr);
@@ -794,7 +807,7 @@ struct Edram::Impl {
     const VkDevice d = device.device();
     const VkImageUsageFlags usage =
         (key.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
-        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     // Guest 2x uses a host 2x image when the device has one, else 4x (lavapipe offers 1, 4 and 8).
     std::vector<VkSampleCountFlagBits> sample_choices;
     if (key.msaa == edram::kMsaa1x) sample_choices = {VK_SAMPLE_COUNT_1_BIT};
@@ -1030,6 +1043,86 @@ struct Edram::Impl {
     return done();
   }
 
+  // --- The last resolve's picture ---
+
+  // Records the copy of `r` of `rt` into picture.image, when it can stand for guest memory later. The device is idle
+  // apart from what this stream recorded, and nothing recorded uses the old image.
+  Result<void> keep_picture(const RenderTarget& rt, const ResolveRect& r, uint32_t base, uint32_t dest_pitch, Pack pack,
+                            uint32_t endian, bool swap_rb, int32_t exp_bias) {
+    picture.valid = false;
+    if (pack != kPack8888 || rt.samples != VK_SAMPLE_COUNT_1_BIT || rt.format != VK_FORMAT_R8G8B8A8_UNORM || r.x0 != 0 ||
+        r.y0 != 0 || exp_bias != 0 || dest_pitch < r.x1)
+      return {};
+    if (picture.image_width != r.x1 || picture.image_height != r.y1) {
+      if (picture.image) vmaDestroyImage(device.allocator(), picture.image, picture.alloc);
+      picture.image = VK_NULL_HANDLE;
+      picture.image_width = picture.image_height = 0;
+      VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+      ici.imageType = VK_IMAGE_TYPE_2D;
+      ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+      ici.extent = {r.x1, r.y1, 1};
+      ici.mipLevels = ici.arrayLayers = 1;
+      ici.samples = VK_SAMPLE_COUNT_1_BIT;
+      ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+      ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+      VmaAllocationCreateInfo aci{};
+      aci.usage = VMA_MEMORY_USAGE_AUTO;
+      if (VkResult vr = vmaCreateImage(device.allocator(), &ici, &aci, &picture.image, &picture.alloc, nullptr);
+          vr != VK_SUCCESS)
+        return vk_error("vmaCreateImage (resolved picture)", vr);
+      picture.image_width = r.x1;
+      picture.image_height = r.y1;
+    }
+    auto barrier = [&](VkImageLayout from, VkImageLayout to, VkAccessFlags src, VkAccessFlags dst) {
+      VkImageMemoryBarrier b = make<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+      b.srcAccessMask = src;
+      b.dstAccessMask = dst;
+      b.oldLayout = from;
+      b.newLayout = to;
+      b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+      b.image = picture.image;
+      b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr,
+                           1, &b);
+    };
+    barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkImageCopy copy{};
+    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.extent = {r.x1, r.y1, 1};
+    vkCmdCopyImage(cmd, rt.image, VK_IMAGE_LAYOUT_GENERAL, picture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    barrier(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_TRANSFER_READ_BIT);
+    picture.valid = true;
+    picture.base = base & pm4::kPhysicalMask;
+    picture.width = r.x1;
+    picture.height = r.y1;
+    picture.pitch = dest_pitch;
+    picture.endian = endian;
+    picture.swap_rb = swap_rb;
+    picture.samples.clear();
+    return {};
+  }
+
+  VkImage resolved_picture(const TextureFetch& fetch, uint32_t base, uint32_t w, uint32_t h, const MemoryAccess& mem) const {
+    const Picture& p = picture;
+    if (!p.valid || p.base != base || p.width != w || p.height != h) return VK_NULL_HANDLE;
+    TextureFetch f = fetch;
+    f.dwords[1] = (f.dwords[1] & 0xFFFu) | (base & 0xFFFFF000u);
+    const auto desc = describe_texture(f);
+    if (!desc || desc.value().null || format_info(desc.value().format).host != HostLayout::kR8G8B8A8 ||
+        !desc.value().tiled || desc.value().pitch_texels != p.pitch || desc.value().gamma || desc.value().endian != p.endian)
+      return VK_NULL_HANDLE;
+    // The colour written: red in the low byte, or blue with swap_rb. The picture shows red, green and blue as they are.
+    const uint32_t want = p.swap_rb ? (2u | 1u << 3 | 0u << 6) : (0u | 1u << 3 | 2u << 6);
+    if ((desc.value().swizzle & 0x1FFu) != want) return VK_NULL_HANDLE;
+    for (const auto& [guest, word] : p.samples) {
+      uint32_t now = 0;
+      std::memcpy(&now, mem.base + guest, 4);
+      if (now != word) return VK_NULL_HANDLE;  // the CPU drew over it
+    }
+    return p.image;
+  }
+
   // --- Resolves ---
 
   Result<void> ensure_staging(VkDeviceSize bytes) {
@@ -1187,6 +1280,7 @@ struct Edram::Impl {
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, (push.rect[2] + 7) / 8, (push.rect[3] + 7) / 8, 1);
+    LR_TRY(keep_picture(*rt, r, dest_base, dest_pitch, pack, endian, push.swap_rb != 0, push.exp_bias));
     VkMemoryBarrier mb = make<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
     mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -1196,6 +1290,15 @@ struct Edram::Impl {
     if (VkResult vr = vmaInvalidateAllocation(device.allocator(), staging_alloc, 0, len); vr != VK_SUCCESS)
       return vk_error("vmaInvalidateAllocation", vr);
     std::memcpy(guest_bytes, staging_map, len);
+    if (picture.valid) {
+      constexpr uint64_t kSamples = 251;  // prime, so the words do not line up with rows or tiles
+      for (uint64_t i = 0; i < kSamples; ++i) {
+        const uint64_t at = (len / 4 * i / kSamples) * 4;
+        uint32_t word = 0;
+        std::memcpy(&word, guest_bytes + at, 4);
+        picture.samples.emplace_back(uint32_t(*guest + at), word);
+      }
+    }
     if (on_write) on_write(uint32_t(phys_lo), uint32_t(len));
     return {};
   }
@@ -1242,6 +1345,11 @@ Result<void> Edram::clear(const RegisterFile& regs, const MemoryAccess* mem) {
 }
 
 Result<void> Edram::resolve(const RegisterFile& regs, const MemoryAccess& mem) { return impl_->resolve(regs, mem); }
+
+VkImage Edram::resolved_picture(const TextureFetch& fetch, uint32_t base, uint32_t w, uint32_t h,
+                                const MemoryAccess& mem) const {
+  return impl_->resolved_picture(fetch, base, w, h, mem);
+}
 
 std::size_t Edram::render_target_count() const { return impl_->targets.size(); }
 

@@ -66,6 +66,7 @@ class VkBackend final : public Backend {
 
   const std::string& device_name() const { return name_; }
   DrawStats draw_stats() const;
+  uint64_t direct_presents() const;  // frames shown from the last resolve, without decoding guest memory (tests)
   // Any thread, any time: the per-frame fence waits (100 ms slices) give up and swap() stops submitting, so the GPU
   // thread leaves a frame in flight instead of hanging; the orderly exit calls it before GpuSystem::stop().
   void request_stop();

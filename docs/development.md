@@ -114,6 +114,12 @@ Para os testes de integração, defina `LEGACYRECOMP_ISO` no host; o script mont
 LEGACYRECOMP_ISO=<caminho no host>/jogo.iso tools/dev/container.sh test -L integration
 ```
 
+## Jogar pelo terminal
+
+`tools/play.sh` abre o jogo instalado sob controle remoto (`--remote`), para testar sem ninguém no teclado: `start`, `world`
+(cria um mundo), `load`, `press a`, `shot <nome>`, `fps`, `quit` (a lista está no próprio script). Os saves dessas rodadas
+ficam na pasta delas, não na do jogador. Capturas são dados do jogo: nunca as versione.
+
 ## Alterar o XenonRecomp (patches do LegacyRecomp)
 
 O submódulo `thirdparty/XenonRecomp` fica fixado no `main` do upstream (hedge-dev, `ddd128b`). As nossas

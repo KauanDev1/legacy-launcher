@@ -1132,6 +1132,38 @@ TEST_CASE("a lost device during a swap is fatal", "[unit][vulkan][draw]") {
   CHECK(f.fatals.front().find("vkWaitForFences") != std::string::npos);
 }
 
+TEST_CASE("a frame is shown from its resolve while guest memory still holds it", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.vertices(fullscreen());
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    // As Direct3D: an A8R8G8B8 front buffer (red and blue swapped), 8in32, tiled; the fetch constant undoes both.
+    f.set(resolve_state(kTextureBase));
+    f.regs.write(gpu::RB_COPY_DEST_INFO, (kDest8888 << 7) | (1u << 24) | pm4::kEndian8in32);
+    f.backend->resolve(f.regs);
+    RegList fetch = front_buffer_fetch(kTextureBase, kSize, kSize);
+    fetch[0].second |= 1u << 31;                                          // tiled
+    fetch[3].second = (2u | (1u << 3) | (0u << 6) | (3u << 9)) << 1;  // ZYXW
+    f.set(fetch);
+    f.backend->swap(f.regs, kTextureBase, kSize, kSize);
+    CHECK(f.backend->direct_presents() == 1);
+
+    f.regs.write(gpu::kShaderConstantFetchBase + 3, (0u | (1u << 3) | (2u << 6) | (3u << 9)) << 1);  // red as blue
+    f.backend->swap(f.regs, kTextureBase, kSize, kSize);
+    CHECK(f.backend->direct_presents() == 1);
+    f.set(fetch);
+    f.backend->swap(f.regs, kTextureBase, kSize / 2, kSize);  // another size
+    CHECK(f.backend->direct_presents() == 1);
+    std::memset(f.guest.bytes.data() + kTextureBase, 0x55, kSize * kSize * 4);  // the CPU drew over it
+    f.backend->swap(f.regs, kTextureBase, kSize, kSize);
+    CHECK(f.backend->direct_presents() == 1);
+    CHECK(f.fatals.empty());
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
 TEST_CASE("a stop request during a fence wait is not fatal", "[unit][vulkan][draw]") {
   Fixture f;
   if (!f.ok) SKIP("no Vulkan ICD installed");
