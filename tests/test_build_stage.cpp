@@ -73,6 +73,18 @@ TEST_CASE("build_fingerprint tracks generated listing and runtime contents, not 
   CHECK(relib.value() != grown.value());
 }
 
+// The game compiles ffmpeg_decoder.cpp against the system's FFmpeg headers and loads that major at run time, so a
+// change of major must rebuild it (ADR 0006).
+TEST_CASE("ffmpeg_headers_id names the libavcodec major of the headers found", "[unit]") {
+  TempDir t;
+  CHECK(ffmpeg_headers_id({t.path / "a", t.path / "b"}) == "none");
+  write(t.path / "b" / "libavcodec" / "version_major.h",
+        "#ifndef X\n#define LIBAVCODEC_VERSION_MAJOR  63\n#define OTHER 1\n");
+  CHECK(ffmpeg_headers_id({t.path / "a", t.path / "b"}) == "63");
+  write(t.path / "a" / "libavcodec" / "version.h", "#define LIBAVCODEC_VERSION_MAJOR 58\n");  // FFmpeg 4.x
+  CHECK(ffmpeg_headers_id({t.path / "a", t.path / "b"}) == "58");
+}
+
 TEST_CASE("build_fingerprint fails without generated sources or runtime", "[unit]") {
   TempDir t;
   auto r = build_fingerprint(t.path / "missing", t.path);

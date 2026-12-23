@@ -39,7 +39,6 @@ constexpr uint32_t kKThreadOffset = 0;
 constexpr uint32_t kPcrOffset = sizeof(X_KTHREAD);
 constexpr uint32_t kTlsOffset = (kPcrOffset + sizeof(X_KPCR) + 0xF) & ~0xFu;
 constexpr uint64_t kMaxThreadBlock = 0x01000000;  // far above the capped TLS layout (Threads::kMax*)
-constexpr uint32_t kInternalThreadId = 0x10000;  // the kernel worker's thread id, outside the guest sequence
 
 thread_local GuestThread* t_current = nullptr;
 
@@ -358,7 +357,7 @@ namespace {
 // Guest memory, KTHREAD, KPCR and TLS of a new thread and its GuestThread object (no handle, not started). An
 // internal thread (create_internal_guest_thread) gets the current image TLS layout (template and slot count) like any
 // thread, and freezes it too.
-Result<std::shared_ptr<GuestThread>> allocate_thread(const ThreadParams& p, bool internal) {
+Result<std::shared_ptr<GuestThread>> allocate_thread(const ThreadParams& p, uint32_t internal_id) {
   Kernel& k = kernel();
   Threads& threads = k.threads();
   threads.mark_thread_created();  // freezes the TLS layout (set_image refuses from now on)
@@ -407,9 +406,10 @@ Result<std::shared_ptr<GuestThread>> allocate_thread(const ThreadParams& p, bool
 
   // An internal thread takes neither a guest thread id nor a round-robin CPU slot: the title's main thread stays
   // thread 1 even when the worker starts first.
+  const bool internal = internal_id != 0;
   uint8_t cpu = internal ? 0 : threads.next_cpu();
   if (p.cpu_mask != 0 && std::countr_zero(p.cpu_mask) < 6) cpu = static_cast<uint8_t>(std::countr_zero(p.cpu_mask));
-  const uint32_t id = internal ? kInternalThreadId : threads.next_id();
+  const uint32_t id = internal ? internal_id : threads.next_id();
 
   // KTHREAD (Xenia X_KTHREAD offsets, guest_structs.h). The header size byte cannot hold 0xAB0 / 4; left 0.
   auto* kt = reinterpret_cast<X_KTHREAD*>(base + l.kthread);
@@ -438,16 +438,16 @@ Result<std::shared_ptr<GuestThread>> allocate_thread(const ThreadParams& p, bool
 
 }  // namespace
 
-Result<std::shared_ptr<GuestThread>> create_internal_guest_thread(uint32_t stack_size) {
+Result<std::shared_ptr<GuestThread>> create_internal_guest_thread(uint32_t stack_size, uint32_t id) {
   ThreadParams p;
   p.stack_size = stack_size;
-  return allocate_thread(p, true);
+  return allocate_thread(p, id);
 }
 
 Result<std::shared_ptr<GuestThread>> create_guest_thread(const ThreadParams& p) {
   Kernel& k = kernel();
   Threads& threads = k.threads();
-  LR_TRY_ASSIGN(thread, allocate_thread(p, false));
+  LR_TRY_ASSIGN(thread, allocate_thread(p, 0));
   thread->set_guest_header(thread->kthread());
   thread->set_handle(k.objects().add(thread));
   threads.add(thread);

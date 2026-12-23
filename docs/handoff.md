@@ -34,7 +34,6 @@ título". Falta, em ordem de valor:
   CPU na thread da GPU, cerca de 15 ms para 1 900 desenhos (cópia de 17 MiB de vértices por quadro, gravação no driver,
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
-- **som** (XMA e XAudio; hoje mudo);
 - defeitos visuais: lixo no fim de "Jogar Tutorial" na lista de mundos, o controle deslizante de dificuldade mais largo
   que o painel, a miniatura preta dos saves;
 - experimentar um controle físico de verdade (o código existe, com vibração, mas nunca viu um aparelho).
@@ -455,7 +454,7 @@ regenera do build. Por área:
 | `Xex*` | 6 | 0 | 1 | falta `XexUnloadImageAndExitThread` (M5) |
 | `XeCrypt*`/`XeKeys*` | 8 | 0 | 4 | faltam `XeKeysGetKey`, `XeKeysGetConsoleID`, `XeCryptBnQwBeSigVerify` (M4) e `XeCryptRotSumSha` |
 | `Vd*` (vídeo) | 5 | 18 | 0 | o M3 deixou as que não importam como stub |
-| `XAudio*`/`XMA*` | 0 | 7 | 6 | stubs silenciosos; faltam as 6 do ducker |
+| `XAudio*`/`XMA*` | 5 | 8 | 0 | som de verdade (ADR 0006); os stubs são o ducker, o volume e os alto-falantes |
 | `Xam*` | 31 | 10 | 95 | ver abaixo |
 | `NetDll_*` (Winsock e XNet) | 0 | 5 | 114 | só a inicialização, offline |
 | outras (`Dbg*`, `Etx*`, `Fsc*`, `Hal*`, `LDI*`, `XGet*`, `XMsg*`, `XNotify*`, printf da CRT, `PsCam*`) | 22 | 9 | 3 | |
@@ -489,24 +488,30 @@ Escolhidas para o jogo passar da inicialização sem nada do hardware:
 seletor de dispositivo, perfil, saves, e provavelmente o mundo. Espere uma nova leva de importações `missing` e de
 falhas do recompilador (os 14 `bctr` sem guarda).
 
-### Áudio (fato do código e do catálogo; o desenho é palpite)
+### Áudio (feito em 2026-12-23, branch `work/audio`)
 
-- Hoje (`src/runtime/kernel/exports/audio.cpp`): `XAudioRegisterRenderDriverClient` escreve o handle `0x41550000` e
-  **nunca chama o callback**; `XAudioSubmitRenderDriverFrame` descarta o quadro; `XAudioGetVoiceCategoryVolume`
-  escreve `1.0f`; `XAudioGetSpeakerConfig` responde estéreo (`0x00010001`).
-- **Contextos XMA:** `XMACreateContext` entrega um bloco zerado de 64 bytes numa página física de 4 KiB só dele,
-  que nenhum decodificador lê; o kernel guarda os contextos num `std::set` protegido por mutex
-  (`add_xma_context`/`take_xma_context` em `kernel.h`), e `XMAReleaseContext` libera só um contexto que entregou e
-  ainda não liberou (ignora segunda liberação e base de outra alocação). O jogo cria esses contextos antes da tela
-  de título.
-- O que o catálogo prevê para o M4: um thread de áudio do host chama o callback a cada quadro de 256 amostras;
-  `XAudioSubmitRenderDriverFrame` entrega 6 canais × 256 floats big-endian; um decodificador XMA2 de verdade (o
-  Xenia usa o ffmpeg). Faltam ainda as 6 importações do ducker.
-- **(palpite)** A licença do decodificador XMA é decisão de spec (o ffmpeg é LGPL; o ADR 0002 teria de tratar). Os
-  dados de áudio do jogo são bancos XACT soltos no disco.
-- **(palpite)** O detector de impasse precisa contar a futura thread de áudio do host como trabalho pendente, senão
-  uma espera por ela vira falso impasse (saída 6), como `docs/architecture.md` avisa para todo sinalizador novo do
-  host.
+O jogo tem som. O desenho está em `docs/architecture.md`, "Áudio", e no ADR 0006; o resumo:
+
+- o driver de render chama o callback do jogo a 187,5 Hz (o jogo registra 3 clientes) e a mistura estéreo vai para o
+  SDL (com janela) e, com `--audio-wav`, para um WAV;
+- os contextos XMA são um vetor de 320 entradas publicado no `init_kernel`; os kicks chegam pela macro
+  `PPC_MM_STORE_U32` (`runtime/mmio_store.h`) e decodificam na própria thread;
+- XMA pelo libavcodec do sistema, opcional, carregado com `dlopen`; o template compila a cola contra os cabeçalhos
+  da máquina. Sem FFmpeg, um aviso e silêncio nos sons comprimidos.
+
+Como conferir sem ouvir: `tools/play.sh start --answer 2 --audio-wav <fora do repositório>.wav`, depois
+`python3 -I tools/wav_stats.py <wav> --timeline`. Para os testes automáticos e sem caixa de som: sem janela não há
+dispositivo; com janela, `SDL_AUDIODRIVER=dummy`.
+
+O que falta ou é aproximado:
+- ninguém ouviu ainda: o julgamento é todo por números, e a saída SDL só rodou no driver `dummy`, nunca numa janela;
+- a música parou por 0,8 a 1,25 s (silêncio exato, depois continua do mesmo ponto) em 2 de umas 6 sessões, ao carregar
+  o mundo ou logo depois, com a máquina carregada **(palpite:** o streaming do jogo não entregou o próximo bloco a
+  tempo);
+- enquanto há cliente do driver, o detector de impasse na prática não dispara (a thread de áudio conta como trabalho
+  pendente);
+- o laço XMA ignora os campos de subframe; a interrupção de contexto não é emulada (o jogo não usou nenhum);
+- só o libavcodec 63 foi testado, e o AppImage com zig não foi construído com a cola do FFmpeg.
 
 ### Entrada (palpite sobre o desenho; fato sobre o catálogo)
 

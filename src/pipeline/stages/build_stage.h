@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common/result.h"
 #include "pipeline/stages/stages.h"
@@ -18,6 +19,10 @@ std::optional<float> parse_ninja_progress(std::string_view line);
 // written by the build stage itself, is left out) and the SHA-256 of every file under <resources>/runtime
 // (libraries, headers, main.cpp, template). Missing generated dir -> NotFound.
 Result<std::string> build_fingerprint(const fs::path& generated, const fs::path& runtime_dir);
+
+// The libavcodec major of the first include directory with FFmpeg headers ("63"), or "none": part of the build
+// stage's fingerprint, since the game's optional XMA decoder is compiled against them (ADR 0006).
+std::string ffmpeg_headers_id(const std::vector<fs::path>& include_dirs);
 
 // Parallel compile jobs for the game: `requested` if non-zero, else min(hardware threads, RAM / 2 GiB), at least 1.
 // Generated translation units are 1-3 MB of C++ each; one clang -O2 process peaks at ~0.3-1 GiB on them.

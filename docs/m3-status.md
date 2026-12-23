@@ -227,6 +227,23 @@ Com um controle o jogo sai do "press start". O que apareceu, em ordem:
   `STATUS_PENDING`. Conferido no jogo: cavar, salvar, encerrar, carregar e achar o mesmo buraco e o mesmo inventário;
 - as opções do jogo ficam em `user/profile.bin`. As telas do próprio console (conquistas, amigos, loja) falham ao abrir.
 
+### Som (2026-12-23, branch `work/audio`)
+
+O jogo tocava mudo. Desenho em `docs/architecture.md`, "Áudio", e no ADR 0006. O que apareceu, em ordem:
+- assim que o callback do driver de render passou a rodar, o jogo chamou `XAudioEnableDucker` (saída 3): as seis
+  importações do ducker entraram;
+- a biblioteca XMA lê o endereço do vetor de contextos uma vez, na inicialização: o vetor é publicado no
+  `init_kernel`;
+- um quadro mudo a cada 4 s na música: o jogo reenche o buffer 0 e aponta o contexto de volta, e isso não pode
+  recriar o decodificador;
+- o jogo congelava quando um som começava durante a decodificação de outro: ordem de locks invertida no nosso
+  decodificador, com teste.
+
+Conferido pelo WAV (`--audio-wav`, sem ouvir): a música gravada bate amostra a amostra com a faixa do wave bank; cada
+clique de menu aparece 0,14 a 0,18 s depois do botão; passos, pulos e a picareta aparecem só enquanto se anda, pula ou
+cava; sem saturação, sem subfluxo. Custo: cerca de um quarto de um núcleo, quase todo na mixagem do próprio jogo;
+sem queda de quadros mensurável (a máquina estava carregada: 10 a 14 quadros/s com e sem som).
+
 `legacyrecomp build` refaz a recompilação inteira; para só religar o jogo depois de mudar o runtime,
 `legacyrecomp install --iso <arquivo>` aproveita o cache (segundos em vez de minutos).
 

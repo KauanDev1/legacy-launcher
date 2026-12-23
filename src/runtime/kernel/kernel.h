@@ -7,7 +7,6 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,12 +29,18 @@
 // Process-wide kernel state. Every kernel subsystem (allocators, objects and handles, threads, files, ...) hangs
 // off the single Kernel instance created by init_kernel; later tasks add them as members.
 
+namespace lr::audio {
+class XmaDecoder;  // runtime/audio/xma_decoder.h
+}
+
 namespace lr::gpu {
 struct MemoryAccess;  // runtime/gpu/pm4.h; forward-declared so the staged game headers stay small
 class GpuSystem;     // runtime/gpu/gpu_system.h; same reason
 }
 
 namespace lr::kernel {
+
+class AudioDriver;  // runtime/kernel/audio_driver.h
 
 struct KernelConfig {
   std::filesystem::path game_dir, user_dir;
@@ -158,6 +163,9 @@ class Kernel {
   // Kernel variable name -> guest address of its block (filled by resolve_variable_imports).
   std::map<std::string, uint32_t, std::less<>>& variable_blocks() { return variable_blocks_; }
 
+  // The XAudio render driver (runtime/kernel/audio_driver.h).
+  AudioDriver& audio() { return *audio_; }
+
   // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
   Input& input() { return input_; }
 
@@ -174,16 +182,9 @@ class Kernel {
   void set_text_prompt_handler(TextPromptHandler handler) { text_prompt_handler_ = std::move(handler); }
   const TextPromptHandler& text_prompt_handler() const { return text_prompt_handler_; }
 
-  // XMA decoder contexts handed out by XMACreateContext (runtime/kernel/exports/audio.cpp). take_xma_context
-  // removes `context` and returns true only when it was handed out and not taken since. Thread-safe.
-  void add_xma_context(uint32_t context) {
-    std::lock_guard lock(xma_mutex_);
-    xma_contexts_.insert(context);
-  }
-  bool take_xma_context(uint32_t context) {
-    std::lock_guard lock(xma_mutex_);
-    return xma_contexts_.erase(context) != 0;
-  }
+  // The XMA decoder (runtime/audio/xma_decoder.h). setup_memory gives it its context array in physical memory and
+  // publishes the registers: the title's XMA library reads the array's address once, before its first context.
+  audio::XmaDecoder& xma() { return *xma_; }
 
  private:
   void on_commit(uint32_t addr, uint32_t size, bool committed, bool zero);
@@ -202,8 +203,6 @@ class Kernel {
   ProfileSettings profile_;
   MessageBoxHandler message_box_handler_;
   TextPromptHandler text_prompt_handler_;
-  std::mutex xma_mutex_;
-  std::set<uint32_t> xma_contexts_;
   runtime::PageHeap heap4k_;
   runtime::PageHeap heap64k_;
   runtime::PhysicalHeap physical_;
@@ -221,6 +220,8 @@ class Kernel {
   DeadlockDetector deadlock_;
   // Stopped first by ~Kernel (its interrupts go to timers_).
   std::unique_ptr<gpu::GpuSystem> gpu_;
+  std::unique_ptr<AudioDriver> audio_;
+  std::unique_ptr<audio::XmaDecoder> xma_;
 };
 
 // Creates the process-wide Kernel over `mem`, which must outlive all guest code and span the whole 4 GiB guest

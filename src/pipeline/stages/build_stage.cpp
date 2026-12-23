@@ -113,6 +113,23 @@ Result<bool> reset_stale_build_dir(const fs::path& build_dir, const fs::path& te
   return true;
 }
 
+std::string ffmpeg_headers_id(const std::vector<fs::path>& include_dirs) {
+  constexpr std::string_view kDefine = "#define LIBAVCODEC_VERSION_MAJOR";
+  for (const fs::path& dir : include_dirs) {
+    // version_major.h since FFmpeg 5.0; version.h before.
+    for (const char* name : {"version_major.h", "version.h"}) {
+      std::ifstream f(dir / "libavcodec" / name);
+      for (std::string line; std::getline(f, line);) {
+        if (!line.starts_with(kDefine)) continue;
+        std::istringstream rest(line.substr(kDefine.size()));
+        unsigned major = 0;
+        if (rest >> major) return std::to_string(major);
+      }
+    }
+  }
+  return "none";
+}
+
 unsigned build_jobs(unsigned requested, unsigned hardware_threads, uint64_t total_ram_bytes) {
   if (requested) return requested;
   constexpr uint64_t kPerJob = 2ull << 30;
@@ -134,7 +151,10 @@ class BuildStage : public Stage {
   StageId id() const override { return StageId::Build; }
 
   Result<std::string> fingerprint(StageContext& ctx) override {
-    return build_fingerprint(ctx.paths.generated, ctx.resources / "runtime");
+    LR_TRY_ASSIGN(inputs, build_fingerprint(ctx.paths.generated, ctx.resources / "runtime"));
+    // The directories the game template looks in (find_path in runtime/template/CMakeLists.txt).
+    return inputs + " ffmpeg=" +
+           ffmpeg_headers_id({"/usr/local/include", "/usr/include", "/usr/include/x86_64-linux-gnu"});
   }
 
   std::vector<fs::path> outputs(StageContext& ctx) const override { return {ctx.paths.bin / kGameBinary}; }

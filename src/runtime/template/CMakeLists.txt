@@ -39,6 +39,8 @@ endif()
 
 add_executable(legacyrecomp-game
   "${_rt}/src/main.cpp"
+  "${_rt}/src/sdl_output.cpp"
+  "${_rt}/src/ffmpeg_decoder.cpp"
   ${_lr_recomp_sources}
   "${LR_GENERATED}/ppc_func_mapping.cpp"
   "${LR_GENERATED}/import_stubs.cpp")
@@ -51,6 +53,7 @@ target_include_directories(legacyrecomp-game PRIVATE "${LR_GENERATED}" "${_rt}/i
 #  -ffp-model=strict        UnleashedRecomp's setting for the generated code: no FMA contraction, and the compiler
 #                           respects the FP environment the code changes (rounding mode / flush-to-zero via MXCSR).
 #  -fexceptions             default, kept explicit: lr::kernel::UnimplementedImport unwinds through generated frames.
+#  -include runtime/mmio_store.h     forced too: stores into the XMA registers act on the decoder.
 #  -include runtime/indirect_call.h  forced before the generated headers: replaces PPC_CALL_INDIRECT_FUNC with a
 #                           checked call that reports a guest address without a function (exit 4).
 #  -march=sandybridge       x86-64 baseline UnleashedRecomp targets; lets simde map ppc_context.h's VMX helpers to
@@ -60,11 +63,23 @@ target_include_directories(legacyrecomp-game PRIVATE "${LR_GENERATED}" "${_rt}/i
 #  -Wno-*                   XenonRecomp output trips these by design; the template never uses -Werror.
 target_compile_options(legacyrecomp-game PRIVATE
   -O2 -fno-strict-aliasing -ffp-model=strict -fexceptions
-  -include runtime/indirect_call.h
+  "SHELL:-include runtime/indirect_call.h" "SHELL:-include runtime/mmio_store.h"
   $<$<STREQUAL:${CMAKE_SYSTEM_PROCESSOR},x86_64>:-march=sandybridge>
   -Wno-switch -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-label
   -Wno-null-arithmetic -Wno-null-conversion -Wno-tautological-undefined-compare -Wno-void-pointer-to-int-cast
   -Wno-int-to-void-pointer-cast -Wno-invalid-offsetof -Wno-c++23-extensions)
+
+# FFmpeg, optional (ADR 0006): ffmpeg_decoder.cpp is compiled against this machine's libavcodec headers when there
+# are any, and loads libavcodec at run time; nothing is linked. -idirafter: the headers are found without the rest of
+# the host's include directory hiding the toolchain's own C headers (the AppImage builds with zig for an older glibc).
+find_path(LR_FFMPEG_INCLUDE libavcodec/avcodec.h
+  PATHS /usr/local/include /usr/include /usr/include/x86_64-linux-gnu)
+if(LR_FFMPEG_INCLUDE)
+  set_property(SOURCE "${_rt}/src/ffmpeg_decoder.cpp" APPEND PROPERTY COMPILE_OPTIONS
+    "-idirafter" "${LR_FFMPEG_INCLUDE}")
+else()
+  message(WARNING "FFmpeg headers not found: the game's XMA sounds will be silent")
+endif()
 
 # --whole-archive: keeps every kernel object file of the runtime, so its LR_KERNEL / LR_KERNEL_STUB registration
 # statics run and the import thunks in import_stubs.cpp find them by name,

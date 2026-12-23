@@ -483,7 +483,7 @@ MMIO apareceu (RBBM_STATUS não foi consultado num laço que travasse).
 
 **Quantidade:** 13 | **Marco padrão:** M4
 
-**HLE mínima:** M4 REAL: XAudioRegisterRenderDriverClient (callback a cada quadro de 256 amostras a partir de uma thread de áudio do host), XAudioSubmitRenderDriverFrame (6 canais x 256 floats BE), contextos XMA (decodificador XMA2; o Xenia usa ffmpeg). M2 sem interface: o registro retorna um id de cliente e nunca chama de volta; consultas de ducker/alto-falantes -> valores fixos; a criação de XMA pode retornar um contexto falso.
+**HLE mínima:** M4 REAL: XAudioRegisterRenderDriverClient (callback a cada quadro de 256 amostras a partir de uma thread de áudio do host), XAudioSubmitRenderDriverFrame (6 canais x 256 floats BE), contextos XMA (decodificador XMA2; o Xenia usa ffmpeg). M2 sem interface: o registro retorna um id de cliente e nunca chama de volta; consultas de ducker/alto-falantes -> valores fixos; a criação de XMA pode retornar um contexto falso. **Feito em 2026-12-23** (`docs/architecture.md`, "Áudio"): o jogo registra 3 clientes do driver, usa de 1 a 8 contextos XMA e escreve os registradores `0x7FEA1940`/`1A40`/`1A80` (kick/lock/clear) e `0x7FEA1804`.
 
 `XAudioEnableDucker`, `XAudioGetDuckerAttackTime`, `XAudioGetDuckerHoldTime`, `XAudioGetDuckerLevel`, `XAudioGetDuckerReleaseTime`, `XAudioGetDuckerThreshold`, `XAudioGetSpeakerConfig`, `XAudioGetVoiceCategoryVolume`, `XAudioRegisterRenderDriverClient`, `XAudioSubmitRenderDriverFrame`, `XAudioUnregisterRenderDriverClient`, `XMACreateContext`, `XMAReleaseContext`
 

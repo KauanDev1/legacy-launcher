@@ -60,6 +60,7 @@ constexpr uint32_t ERROR_EMPTY = 4306;
 
 // HRESULT_FROM_WIN32 values returned by the XamUser* queries.
 constexpr uint32_t X_E_INVALIDARG = 0x80070057;
+constexpr uint32_t X_E_FAIL = 0x80004005;
 constexpr uint32_t X_E_NO_SUCH_USER = 0x80070525;
 
 }  // namespace lr::kernel

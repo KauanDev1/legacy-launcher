@@ -35,6 +35,10 @@ namespace lr::kernel {
 
 class Kernel;
 
+// Thread ids of the kernel-internal guest threads, outside the guest sequence.
+inline constexpr uint32_t kKernelWorkerThreadId = 0x10000;  // timers, DPCs and interrupts
+inline constexpr uint32_t kAudioThreadId = 0x10001;         // the XAudio render driver (kernel/audio_driver.h)
+
 struct ThreadParams {
   uint32_t stack_size = 0;  // 0 = the image's default stack size (Threads::default_stack_size)
   uint32_t start = 0;
@@ -188,7 +192,8 @@ class Threads {
 // InsufficientResources when guest memory runs out, IoError when the host thread cannot be created.
 Result<std::shared_ptr<GuestThread>> create_guest_thread(const ThreadParams& p);
 
-// A kernel-internal guest thread (the timer/DPC worker, runtime/kernel/timers.h): a KTHREAD, KPCR and guest stack
+// A kernel-internal guest thread (the timer/DPC worker, runtime/kernel/timers.h; the audio driver's,
+// runtime/kernel/audio_driver.h), with thread id `id`: a KTHREAD, KPCR and guest stack
 // like any guest thread, so guest routines (DPCs) can run on it, but it is not a guest-visible thread: no handle
 // and no ObjectTable entry, not in Threads::live() (so neither KeTlsAlloc, ObLookupThreadByThreadId nor the
 // deadlock detector see it), no host thread of its own and not counted by wait_for_guest_threads_for_tests. Its
@@ -200,7 +205,8 @@ Result<std::shared_ptr<GuestThread>> create_guest_thread(const ThreadParams& p);
 // guest thread (current_thread(), its KTHREAD as dispatcher token, current guest frame at the top of its stack)
 // while body runs. UnimplementedImport from body ends the process with exit 3 and the usual report, any other
 // exception (ExTerminateThread included) with exit 4. The guest memory is freed with the last reference.
-Result<std::shared_ptr<GuestThread>> create_internal_guest_thread(uint32_t stack_size);
+Result<std::shared_ptr<GuestThread>> create_internal_guest_thread(uint32_t stack_size,
+                                                                   uint32_t id = kKernelWorkerThreadId);
 
 // The guest thread running on the calling host thread; nullptr on non-guest host threads.
 GuestThread* current_thread();
