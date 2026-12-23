@@ -24,6 +24,7 @@
 #include <memory>
 
 #include "common/result.h"
+#include "runtime/gpu/vk/scale.h"
 #include "runtime/gpu/shader/shader_key.h"
 #include "runtime/gpu/vk/device.h"
 
@@ -91,7 +92,7 @@ class PipelineCache {
   // constant kSpecPixelScale).
   static Result<std::unique_ptr<PipelineCache>> create(const Device& device,
                                                        const std::array<VkDescriptorSetLayout, 4>& set_layouts,
-                                                       uint32_t scale = 1);
+                                                       Scale scale = {});
   ~PipelineCache();
   PipelineCache(const PipelineCache&) = delete;
   PipelineCache& operator=(const PipelineCache&) = delete;

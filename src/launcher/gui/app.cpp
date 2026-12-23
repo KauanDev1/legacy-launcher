@@ -453,21 +453,19 @@ void App::draw_header() {
                     build_ready_);
   const ImVec2 ps = widgets::status_pill_size(pill);
   widgets::status_pill(pill, ImVec2(top.x + width - ps.x, top.y + (header_h - ps.y) * 0.5f));
-  const ImVec2 bs = widgets::button_size("Personalizar", f.label);
-  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - px(12), top.y + (header_h - bs.y) * 0.5f));
-  if (widgets::button("Personalizar", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
-    customize_.open = true;
-  widgets::tooltip_for_last_item("Escolher o bloco do logo, do ícone e das cores");
-  const ImVec2 cs = widgets::button_size("Controles", f.label);
-  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - cs.x - px(20), top.y + (header_h - cs.y) * 0.5f));
-  if (widgets::button("Controles", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
-    show_controls(pad_.has_value());
-  widgets::tooltip_for_last_item("Trocar as teclas, o mouse e os botões do controle");
-  const ImVec2 gs = widgets::button_size("Gráficos", f.label);
-  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - cs.x - gs.x - px(28), top.y + (header_h - gs.y) * 0.5f));
-  if (widgets::button("Gráficos", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
-    graphics_dialog_.open = true;
-  widgets::tooltip_for_last_item("Imagem, FPS e o que mostrar na tela do jogo");
+  // The gear, square, and the menu of every settings screen.
+  const float side = widgets::button_size("X", f.strong).y;
+  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - side - px(12), top.y + (header_h - side) * 0.5f));
+  if (widgets::button("##options", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Gear))
+    ImGui::OpenPopup("options");
+  const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+  widgets::tooltip_for_last_item("Opções");
+  if (widgets::begin_menu("options", a, b, px(330), true)) {
+    if (widgets::menu_item("Gráficos", "Imagem, FPS e o que mostrar na tela", false)) graphics_dialog_.open = true;
+    if (widgets::menu_item("Controles", "Teclas, mouse e botões do controle", false)) show_controls(pad_.has_value());
+    if (widgets::menu_item("Personalizar", "O bloco do logo, do ícone e das cores", false)) customize_.open = true;
+    widgets::end_menu();
+  }
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }

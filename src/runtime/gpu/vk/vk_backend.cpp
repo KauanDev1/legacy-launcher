@@ -266,8 +266,8 @@ struct VkBackend::Impl {
     const TextureFetch fetch = TextureFetch::from_registers(regs, 0);
     if (const VkImage picture = edram->resolved_picture(fetch, phys & pm4::kPhysicalMask, w, h, options.mem)) {
       ++direct_presents;
-      const uint32_t scale = edram->scale();
-      if (auto r = presenter->present(picture, w * scale, h * scale); !r) report("swap", r.error());
+      const Scale scale = edram->scale();
+      if (auto r = presenter->present(picture, scale.px(w), scale.px(h)); !r) report("swap", r.error());
       return;
     }
     auto rgba = front_buffer_rgba8(fetch, phys & pm4::kPhysicalMask, w, h, options.mem);
@@ -301,7 +301,6 @@ Result<std::unique_ptr<VkBackend>> VkBackend::create(VkBackendOptions options) {
   LR_TRY(impl->init());
   LR_TRY_ASSIGN(stream, CommandStream::create(impl->device, &impl->stopping));
   impl->stream = std::move(stream);
-  static_assert(kMaxResolutionScale == edram::kMaxScale);
   LR_TRY_ASSIGN(edram, Edram::create(impl->device, &impl->stopping, impl->stream.get(), options.resolution_scale));
   impl->edram = std::move(edram);
   LR_TRY_ASSIGN(textures, TextureCache::create(impl->device, options.mem, &impl->stopping));

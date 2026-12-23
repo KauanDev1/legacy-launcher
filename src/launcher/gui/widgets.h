@@ -14,7 +14,7 @@
 namespace lr::gui::widgets {
 
 enum class ButtonKind { Primary, Secondary, Ghost };
-enum class ButtonIcon { None, Play };
+enum class ButtonIcon { None, Play, Gear, Reset };  // Gear and Reset: alone, for a label with nothing but its "##" id
 
 // Natural size (scaled) of a button with `label` (text after "##" is the id only) in `font`.
 ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon = ButtonIcon::None);
@@ -22,6 +22,14 @@ ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon = ButtonIcon
 // A disabled button is drawn muted (not faded accent) and never reports a click. Returns true when clicked.
 bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled = true, ButtonIcon icon = ButtonIcon::None,
             ImFont* font = nullptr);
+// A button that shows what is chosen and a chevron; a click opens the menu `id`, right below (begin_menu).
+bool dropdown(const char* id, const char* chosen, float width);
+// The menu opened by ImGui::OpenPopup(id), `width` wide (scaled), below the item `a`..`b` and lined up with its right or
+// left edge; it fades in. True: draw its items, then end_menu(). It closes by itself on a click anywhere or Esc.
+bool begin_menu(const char* id, ImVec2 a, ImVec2 b, float width, bool align_right);
+// One line of it: a name and what it is. Returns true when clicked.
+bool menu_item(const char* name, const char* description, bool chosen);
+void end_menu();
 // A check box with its label (text after "##" is the id only). Returns true when changed.
 bool check(const char* label, bool& value);
 // Whether a button is still fading between its states (since the last begin_frame): draw another frame.

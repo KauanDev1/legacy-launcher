@@ -144,7 +144,7 @@ struct Options {
   std::string audio;        // --audio: "sdl", "null" or empty (sdl with a window, null headless)
   std::string audio_wav;    // --audio-wav: empty: off
   uint32_t volume = 100;    // --volume, percent
-  uint32_t resolution_scale = 0;  // --resolution-scale: 1 to kMaxResolutionScale; 0: the player's setting (headless: 1)
+  int resolution = 0;  // --resolution-scale, as lines (common/graphics.h); 0: the player's setting (headless: 720)
 };
 
 int usage(const char* msg) {
@@ -154,7 +154,7 @@ int usage(const char* msg) {
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
                "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>] "
-               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>] [--resolution-scale 1|2|3]\n");
+               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>] [--resolution-scale 1|1.5|2|3]\n");
   return kExitUsage;
 }
 
@@ -867,9 +867,9 @@ int main(int argc, char** argv) {
       opt.volume = static_cast<uint32_t>(*n);
     } else if (a == "--resolution-scale") {
       if (i + 1 >= argc) return usage("missing value for --resolution-scale");
-      const std::optional<uint64_t> n = parse_count(argv[++i]);
-      if (!n || *n > lr::gpu::vk::kMaxResolutionScale) return usage("--resolution-scale needs 1, 2 or 3");
-      opt.resolution_scale = static_cast<uint32_t>(*n);
+      const std::string v = argv[++i];
+      opt.resolution = v == "1" ? 720 : v == "1.5" ? 1080 : v == "2" ? 1440 : v == "3" ? 2160 : 0;
+      if (opt.resolution == 0) return usage("--resolution-scale needs 1, 1.5, 2 or 3");
     } else if (a == "--gpu") {
       if (i + 1 >= argc) return usage("missing value for --gpu");
       const std::string v = argv[++i];
@@ -944,7 +944,7 @@ int main(int argc, char** argv) {
   if (!opt.headless)
     picture = lr::graphics::load(lr::graphics::file_path(std::getenv("LEGACYRECOMP_GRAPHICS"), std::getenv("XDG_CONFIG_HOME"),
                                                          std::getenv("HOME")));
-  if (opt.resolution_scale != 0) picture.resolution = static_cast<int>(opt.resolution_scale);
+  if (opt.resolution != 0) picture.resolution = opt.resolution;
   lr::kernel::kernel().gpu().set_vblank_rate(static_cast<uint32_t>(picture.fps));
   // Before the guest runs (the GPU thread starts at VdInitializeRingBuffer).
   if (!opt.shader_cache_dir.empty()) lr::kernel::kernel().gpu().set_shader_cache_dir(opt.shader_cache_dir);
@@ -1018,7 +1018,7 @@ int main(int argc, char** argv) {
     vk.mem = lr::kernel::kernel().gpu_memory_access();
     vk.sdl_window = window;
     vk.validation = vulkan_validation();
-    vk.resolution_scale = static_cast<uint32_t>(picture.resolution);
+    vk.resolution_scale = lr::gpu::vk::Scale::from_halves(static_cast<uint32_t>(picture.resolution / 360));
     vk.pacing = lr::gpu::vk::pacing_for(picture.vsync, picture.fps);
     const auto share = [](int percent) { return static_cast<float>(percent) / 100.0f; };
     vk.picture = {picture.sharp_pixels,      picture.antialias,       share(picture.sharpen),
@@ -1045,7 +1045,7 @@ int main(int argc, char** argv) {
     g_vk_backend = backend.value().get();
     if (!opt.headless) {
       std::fprintf(stderr, "[game] picture: %s, %dx%d, %d fps%s%s; F3 shows how the game is running, F11 fills the screen\n",
-                   lr::graphics::name(picture.preset()), 1280 * picture.resolution, 720 * picture.resolution, picture.fps,
+                   lr::graphics::name(picture.preset()), picture.resolution / 9 * 16, picture.resolution, picture.fps,
                    picture.vsync ? ", vsync" : "", picture.antialias ? ", antialias" : "");
       g_display.start(picture.overlay);
       g_display_on = true;

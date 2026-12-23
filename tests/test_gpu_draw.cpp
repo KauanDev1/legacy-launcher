@@ -280,7 +280,7 @@ struct Fixture {
   std::vector<std::string> fatals;
   bool ok = false;
 
-  explicit Fixture(uint32_t scale = 1) {
+  explicit Fixture(vk::Scale scale = {}) {
     vk::VkBackendOptions o;
     o.mem = guest.access();
     o.validation = true;
@@ -1393,8 +1393,8 @@ TEST_CASE("a stop request during a fence wait is not fatal", "[unit][vulkan][dra
 TEST_CASE("a scaled draw writes the guest pixels a 1x one does", "[unit][vulkan][draw][scale]") {
   ValidationErrors vk_errors;
   {
-    const uint32_t scale = GENERATE(1u, 2u, 3u);
-    INFO("scale " << scale);
+    const vk::Scale scale = vk::Scale::from_halves(GENERATE(2u, 3u, 4u, 6u));
+    INFO("scale " << scale.factor());
     Fixture f(scale);
     if (!f.ok) SKIP("no Vulkan ICD installed");
     f.clear(kBlue);
@@ -1421,8 +1421,8 @@ TEST_CASE("a scaled draw writes the guest pixels a 1x one does", "[unit][vulkan]
 TEST_CASE("a line covers its whole pixel at a resolution scale", "[unit][vulkan][draw][scale]") {
   ValidationErrors vk_errors;
   {
-    const uint32_t scale = GENERATE(1u, 2u, 3u);
-    INFO("scale " << scale);
+    const vk::Scale scale = vk::Scale::from_halves(GENERATE(2u, 3u, 4u, 6u));
+    INFO("scale " << scale.factor());
     Fixture f(scale);
     if (!f.ok) SKIP("no Vulkan ICD installed");
     f.clear(kBlue);
@@ -1446,8 +1446,8 @@ TEST_CASE("a line covers its whole pixel at a resolution scale", "[unit][vulkan]
 TEST_CASE("param_gen reads guest pixel positions at a resolution scale", "[unit][vulkan][draw][scale]") {
   ValidationErrors vk_errors;
   {
-    const uint32_t scale = GENERATE(1u, 2u, 3u);
-    INFO("scale " << scale);
+    const vk::Scale scale = vk::Scale::from_halves(GENERATE(2u, 3u, 4u, 6u));
+    INFO("scale " << scale.factor());
     Fixture f(scale);
     if (!f.ok) SKIP("no Vulkan ICD installed");
     // SQ_PROGRAM_CNTL.param_gen (bit 18) into r1 (SQ_CONTEXT_MISC.param_gen_pos, bits 8-15); oC0 = r1 * c0.
@@ -1473,8 +1473,8 @@ TEST_CASE("param_gen reads guest pixel positions at a resolution scale", "[unit]
 TEST_CASE("the polygon offset's slope term is the same at a resolution scale", "[unit][vulkan][draw][scale]") {
   ValidationErrors vk_errors;
   {
-    const uint32_t scale = GENERATE(1u, 2u, 3u);
-    INFO("scale " << scale);
+    const vk::Scale scale = vk::Scale::from_halves(GENERATE(2u, 3u, 4u, 6u));
+    INFO("scale " << scale.factor());
     Fixture f(scale);
     if (!f.ok) SKIP("no Vulkan ICD installed");
     f.set({{gpu::RB_DEPTHCONTROL, (1u << 1) | (1u << 2) | (7u << 4)},  // z always, write
@@ -1497,8 +1497,8 @@ TEST_CASE("the polygon offset's slope term is the same at a resolution scale", "
 TEST_CASE("a clear through a 4x surface is drawn on the scaled 1x surface", "[unit][vulkan][draw][scale]") {
   ValidationErrors vk_errors;
   {
-    const uint32_t scale = GENERATE(2u, 3u);
-    INFO("scale " << scale);
+    const vk::Scale scale = vk::Scale::from_halves(GENERATE(3u, 4u, 6u));
+    INFO("scale " << scale.factor());
     Fixture f(scale);
     if (!f.ok) SKIP("no Vulkan ICD installed");
     f.set({{gpu::RB_DEPTHCONTROL, (1u << 1) | (1u << 2) | (7u << 4)}});

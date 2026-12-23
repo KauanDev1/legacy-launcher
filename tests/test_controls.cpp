@@ -56,6 +56,21 @@ TEST_CASE("binding a gamepad button swaps it", "[unit][input]") {
   CHECK(c.action_of(PadInput::A) == Action::Inventory);
 }
 
+TEST_CASE("an action can be left with nothing, and stays so", "[unit][input]") {
+  Controls c = defaults();
+  for (int slot = 0; slot < Controls::kKeysPerAction; ++slot) CHECK_FALSE(c.bind(Action::Attack, slot, 0));
+  CHECK_FALSE(c.bind(Action::Attack, PadInput::None));
+  CHECK_FALSE(c.bind(Action::Use, PadInput::None));  // two empty ones do not swap
+  CHECK(c.pad[static_cast<size_t>(Action::Attack)] == PadInput::None);
+  CHECK(c.pad[static_cast<size_t>(Action::Use)] == PadInput::None);
+  CHECK_FALSE(c.action_of(PadInput::RightTrigger));
+  CHECK_FALSE(c.action_of(kMouseLeft));
+  CHECK(c.pad[static_cast<size_t>(Action::Jump)] == PadInput::A);
+  CHECK(parse(write(c)) == c);
+  CHECK_FALSE(c.bind(Action::Attack, PadInput::RightTrigger));
+  CHECK(c.action_of(PadInput::RightTrigger) == Action::Attack);
+}
+
 TEST_CASE("every key and button has a name of its own in the file", "[unit][input]") {
   std::set<std::string> ids;
   for (uint32_t k = 1; k < 300; ++k) {

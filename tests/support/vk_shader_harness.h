@@ -125,7 +125,7 @@ struct HarnessInputs {
   uint32_t max_index = 0xFFFFFFFFu;
   float alpha_ref = 0.0f;
   uint32_t spec_alpha = 0;  // spec constant 0
-  uint32_t spec_scale = 1;  // spec constant 1 (contract.h kSpecPixelScale)
+  uint32_t spec_scale = 2;  // spec constant 1 (contract.h kSpecPixelScale)
   std::vector<HarnessFetchSlot> fetch_slots;  // the vertex-fetch table (Task 15.8)
 };
 

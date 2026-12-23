@@ -32,7 +32,6 @@ struct Number {
   int low, high;
 };
 constexpr Number kNumbers[] = {
-    {"resolution", &Graphics::resolution, 1, kMaxResolution},
     {"sharpen", &Graphics::sharpen, 0, 100},
     {"brightness", &Graphics::brightness, kMinColor, kMaxColor},
     {"contrast", &Graphics::contrast, kMinColor, kMaxColor},
@@ -75,12 +74,12 @@ void Graphics::apply(Preset p) {
       fresh.sharpen = 30;
       break;
     case Preset::Beautiful:
-      fresh.resolution = 2;
+      fresh.resolution = 1440;
       fresh.sharpen = 20;
       fresh.saturation = 110;
       break;
     case Preset::Maximum:
-      fresh.resolution = 3;
+      fresh.resolution = 2160;
       fresh.antialias = true;
       fresh.sharpen = 20;
       fresh.saturation = 110;
@@ -123,6 +122,7 @@ const char* description(Preset preset) {
 
 std::string write(const Graphics& g) {
   std::string out = "# LegacyRecomp: a imagem do jogo (launcher, Gráficos)\n[picture]\nfps = " + std::to_string(g.fps) + "\n";
+  out += "resolution = " + std::to_string(g.resolution) + "\n";
   for (const Number& n : kNumbers) out += std::string(n.id) + " = " + std::to_string(g.*n.field) + "\n";
   for (const Switch& s : kSwitches) out += std::string(s.id) + " = " + (g.*s.field ? "true" : "false") + "\n";
   out += std::string("\n[overlay]\nshow = ") + (g.overlay.show ? "true" : "false") + "\n";
@@ -153,6 +153,12 @@ Graphics parse(std::string_view text) {
     const bool is_number = rest != value.c_str() && *rest == 0;
     if (section == "picture") {
       if (id == "fps" && is_number) g.fps = number > 60 ? 120 : 60;
+      if (id == "resolution" && is_number) {
+        const long lines = number <= 3 ? number * 720 : number;  // it was the scale once: 1 to 3
+        g.resolution = kResolutions[0];
+        for (const int r : kResolutions)
+          if (lines >= r) g.resolution = r;
+      }
       for (const Number& n : kNumbers)
         if (id == n.id && is_number) g.*n.field = static_cast<int>(std::clamp<long>(number, n.low, n.high));
       for (const Switch& s : kSwitches)

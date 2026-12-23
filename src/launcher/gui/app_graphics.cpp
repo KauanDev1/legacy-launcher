@@ -22,10 +22,14 @@ float row(const char* name, float control_height) {
   const float y = ImGui::GetCursorPosY();
   ImGui::SetCursorPosY(y + (control_height - ImGui::GetFontSize()) * 0.5f);
   widgets::text(theme::fonts().body, rgb(theme::kSoftText), name);
-  const float x = px(210);
+  const float x = ImGui::GetCursorStartPos().x + px(210);
   ImGui::SetCursorPos(ImVec2(x, y));
   return x;
 }
+
+constexpr float kChoiceWidth = 112;
+// Of a whole row's controls: four choices.
+float controls_width() { return px(kChoiceWidth) * 4 + ImGui::GetStyle().ItemSpacing.x * 3; }
 
 struct Choice {
   int value;
@@ -39,7 +43,7 @@ bool pick(const char* name, const Choice (&choices)[N], int& value) {
   for (const Choice& c : choices) {
     if (&c != choices) ImGui::SameLine();
     const auto kind = c.value == value ? widgets::ButtonKind::Primary : widgets::ButtonKind::Secondary;
-    if (widgets::button((std::string(c.name) + "##" + name).c_str(), ImVec2(px(118), 0), kind) && c.value != value) {
+    if (widgets::button((std::string(c.name) + "##" + name).c_str(), ImVec2(px(kChoiceWidth), 0), kind) && c.value != value) {
       value = c.value;
       changed = true;
     }
@@ -50,7 +54,7 @@ bool pick(const char* name, const Choice (&choices)[N], int& value) {
 // Returns true once the slider is let go.
 bool slide(const char* name, int& value, int low, int high) {
   row(name, ImGui::GetFrameHeight());
-  ImGui::SetNextItemWidth(px(118) * 3 + ImGui::GetStyle().ItemSpacing.x * 2);
+  ImGui::SetNextItemWidth(controls_width());
   ImGui::SliderInt((std::string("##") + name).c_str(), &value, low, high, "%d%%", ImGuiSliderFlags_AlwaysClamp);
   return ImGui::IsItemDeactivatedAfterEdit();
 }
@@ -68,22 +72,24 @@ void App::draw_graphics() {
   const float inner = ImGui::GetContentRegionAvail().x;
   bool changed = false;
 
-  // The presets, all in one row.
+  // The presets, in a menu.
   const Preset current = graphics_.preset();
-  const float space = ImGui::GetStyle().ItemSpacing.x;
-  const float preset_w = (inner - space * (graphics::kPresets - 1)) / graphics::kPresets;
-  for (int i = 0; i < graphics::kPresets; ++i) {
-    const auto preset = static_cast<Preset>(i);
-    if (i != 0) ImGui::SameLine();
-    const auto kind = preset == current ? widgets::ButtonKind::Primary : widgets::ButtonKind::Secondary;
-    if (widgets::button((std::string(graphics::name(preset)) + "##preset").c_str(), ImVec2(preset_w, 0), kind)) {
-      graphics_.apply(preset);
-      changed = true;
+  const bool menu_open = ImGui::IsPopupOpen("presets");  // Esc closes it first
+  row("Pré-definição", widgets::button_size("X", nullptr).y);
+  widgets::dropdown("presets", graphics::name(current), controls_width());
+  const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+  if (widgets::begin_menu("presets", a, b, b.x - a.x, false)) {
+    for (int i = 0; i < graphics::kPresets; ++i) {
+      const auto preset = static_cast<Preset>(i);
+      if (widgets::menu_item(graphics::name(preset), graphics::description(preset), preset == current)) {
+        graphics_.apply(preset);
+        changed = true;
+      }
     }
-    widgets::tooltip_for_last_item(graphics::description(preset));
+    widgets::end_menu();
   }
-  const std::string about = std::string(graphics::name(current)) + ": " + graphics::description(current);
-  widgets::text(f.small, rgb(theme::kMuted), about);
+  ImGui::SetCursorPosX(px(210) + ImGui::GetCursorStartPos().x);
+  widgets::text(f.small, rgb(theme::kMuted), graphics::description(current));
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(2));
 
   const float height = std::min(px(410), ImGui::GetMainViewport()->WorkSize.y - px(210));
@@ -91,10 +97,10 @@ void App::draw_graphics() {
   widgets::text(f.strong, rgb(theme::kText), "Desempenho");
   changed |= pick("Quadros por segundo", {{60, "60 fps"}, {120, "120 fps"}}, graphics_.fps);
   widgets::tooltip_for_last_item("O jogo original roda a 60. Com 120, o computador precisa dar conta do dobro.");
-  changed |= pick("Resolução interna", {{1, "720p"}, {2, "1440p"}, {3, "4K"}}, graphics_.resolution);
+  changed |= pick("Resolução interna", {{720, "720p"}, {1080, "1080p"}, {1440, "1440p"}, {2160, "4K"}}, graphics_.resolution);
   widgets::tooltip_for_last_item("O tamanho em que o jogo é desenhado, antes de caber na janela");
-  if (graphics_.resolution > 1)
-    widgets::text(f.small, rgb(theme::kWarning), "Pesado para placas de vídeo integradas: se o jogo ficar lento, volte para 720p.");
+  if (graphics_.resolution > 720)
+    widgets::text(f.small, rgb(theme::kWarning), "Pesado para placas de vídeo integradas: se o jogo ficar lento, diminua.");
   changed |= widgets::check("Sincronizar com o monitor (VSync)", graphics_.vsync);
   widgets::tooltip_for_last_item("Evita cortes na imagem. Desligado, o jogo responde um pouco antes.");
   changed |= widgets::check("Abrir em tela cheia (F11 troca durante o jogo)", graphics_.fullscreen);
@@ -137,7 +143,7 @@ void App::draw_graphics() {
   }
   ImGui::SetCursorPos(ImVec2(ImGui::GetCursorStartPos().x + inner - close_w, y));
   if (widgets::button("Concluir##graphics", ImVec2(0, 0), widgets::ButtonKind::Primary) ||
-      ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+      (!menu_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
     graphics_dialog_.open = false;
   end_dialog(graphics_dialog_);
 }

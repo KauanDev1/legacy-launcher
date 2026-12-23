@@ -161,6 +161,30 @@ void text_wrapped(ImFont* font, ImU32 color, std::string_view s) {
   ImGui::PopTextWrapPos();
 }
 
+namespace {
+
+void draw_gear(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+  constexpr int kTeeth = 8;
+  dl->AddCircle(c, r * 0.56f, col, 32, r * 0.36f);
+  for (int i = 0; i < kTeeth; ++i) {
+    const float a = static_cast<float>(i) * 6.2831853f / kTeeth, x = std::cos(a), y = std::sin(a);
+    dl->AddLine(ImVec2(c.x + x * r * 0.66f, c.y + y * r * 0.66f), ImVec2(c.x + x * r, c.y + y * r), col, r * 0.34f);
+  }
+}
+
+// An arrow that goes round, back to where it started.
+void draw_reset(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+  const float start = -2.2f, end = 3.0f, ring = r * 0.78f;
+  dl->PathArcTo(c, ring, start, end, 24);
+  dl->PathStroke(col, ImDrawFlags_None, r * 0.24f);
+  const ImVec2 tip(c.x + ring * std::cos(start), c.y + ring * std::sin(start));
+  const float h = r * 0.52f;
+  dl->AddTriangleFilled(ImVec2(tip.x - h * 1.1f, tip.y + h * 0.75f), ImVec2(tip.x - h * 0.45f, tip.y - h * 1.0f),
+                        ImVec2(tip.x + h * 0.75f, tip.y + h * 0.5f), col);
+}
+
+}  // namespace
+
 ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon) {
   font = font ? font : theme::fonts().strong;
   float w = measure(font, visible_label(label)).x + px(18) * 2.0f;
@@ -234,8 +258,73 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
     draw_play_icon(dl, ImVec2(x, cy), font_size(font) * 0.66f, fg);
     x += play_icon_width(font) + px(10);
   }
+  const ImVec2 center(pos.x + sz.x * 0.5f, cy);
+  if (icon == ButtonIcon::Gear) draw_gear(dl, center, font_size(font) * 0.56f, fg);
+  if (icon == ButtonIcon::Reset) draw_reset(dl, center, font_size(font) * 0.46f, fg);
   draw_text(dl, font, ImVec2(x, cy - ts.y * 0.5f), fg, text_label);
   return clicked && enabled;
+}
+
+bool dropdown(const char* id, const char* chosen, float width) {
+  const std::string label = std::string("##") + id;
+  const bool clicked = button(label.c_str(), ImVec2(width, button_size("X", nullptr).y), ButtonKind::Secondary);
+  const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  ImFont* font = theme::fonts().strong;
+  draw_text(dl, font, ImVec2(a.x + px(14), (a.y + b.y - font_size(font)) * 0.5f), rgb(theme::kText), chosen);
+  chevron(dl, ImVec2(b.x - px(18), (a.y + b.y) * 0.5f), px(9), 1.0f, rgb(theme::kMuted));
+  if (clicked) ImGui::OpenPopup(id);
+  return clicked;
+}
+
+bool begin_menu(const char* id, ImVec2 a, ImVec2 b, float width, bool align_right) {
+  float& shown = *ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID((std::string(id) + "##shown").c_str()), 0.0f);
+  if (!ImGui::IsPopupOpen(id)) {
+    shown = 0.0f;
+    return false;
+  }
+  shown = std::min(1.0f, shown + std::min(ImGui::GetIO().DeltaTime, 1.0f / 30.0f) / 0.14f);
+  g_moving = g_moving || shown < 1.0f;
+  const float slide = (1.0f - shown) * (1.0f - shown);
+  ImGui::SetNextWindowPos(ImVec2(align_right ? b.x - width : a.x, b.y + px(6) - px(8) * slide));
+  ImGui::SetNextWindowSize(ImVec2(width, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(6), px(6)));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, px(2)));
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, px(10));
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, px(1));
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * std::max(1.0f - slide, 0.05f));
+  ImGui::PushStyleColor(ImGuiCol_Border, theme::vec(theme::colors().border_hover));
+  if (ImGui::BeginPopup(id, ImGuiWindowFlags_NoMove)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    return true;
+  }
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(5);
+  return false;
+}
+
+bool menu_item(const char* name, const char* description, bool chosen) {
+  const auto& f = theme::fonts();
+  const float width = ImGui::GetContentRegionAvail().x, pad = px(8);
+  const float name_h = font_size(f.strong), height = name_h + font_size(f.small) + px(3) + 2 * pad;
+  const ImVec2 pos = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(name, ImVec2(width, height));
+  const bool hovered = ImGui::IsItemHovered();
+  if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  const auto& c = theme::colors();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  if (hovered) dl->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height), rgb(c.raised_hover), px(7));
+  if (chosen) dl->AddRectFilled(ImVec2(pos.x, pos.y + pad), ImVec2(pos.x + px(3), pos.y + height - pad), rgb(c.accent), px(2));
+  draw_text(dl, f.strong, ImVec2(pos.x + px(12), pos.y + pad), chosen ? rgb(c.accent) : rgb(theme::kText), name);
+  draw_text(dl, f.small, ImVec2(pos.x + px(12), pos.y + pad + name_h + px(3)), rgb(theme::kMuted), description);
+  if (clicked) ImGui::CloseCurrentPopup();
+  return clicked;
+}
+
+void end_menu() {
+  ImGui::EndPopup();
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(5);
 }
 
 bool check(const char* label, bool& value) {

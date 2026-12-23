@@ -114,6 +114,7 @@ class App {
   void draw_pad_setup();
   void save_controls();
   void stop_listening();
+  void cleared(controls::Action action);  // saves and says so
   std::string key_text(uint32_t key) const;
 
   // The logo.

@@ -20,7 +20,7 @@ TEST_CASE("the defaults are the console's picture", "[unit][graphics]") {
   CHECK(g.preset() == Preset::Original);
   CHECK(g.fps == 60);
   CHECK(g.vsync);
-  CHECK(g.resolution == 1);
+  CHECK(g.resolution == 720);
   CHECK_FALSE(g.antialias);
   CHECK_FALSE(g.sharp_pixels);
   CHECK(g.sharpen == 0);
@@ -65,11 +65,23 @@ TEST_CASE("picture settings survive the file", "[unit][graphics]") {
   CHECK(load(file) == g);
 }
 
+TEST_CASE("the resolution is one of those offered", "[unit][graphics]") {
+  const auto read = [](const char* value) { return parse(std::string("[picture]\nresolution = ") + value + "\n").resolution; };
+  for (const int r : kResolutions) CHECK(read(std::to_string(r).c_str()) == r);
+  // Files from before 1080p have the scale.
+  CHECK(read("1") == 720);
+  CHECK(read("2") == 1440);
+  CHECK(read("3") == 2160);
+  CHECK(read("-5") == 720);
+  CHECK(read("1200") == 1080);
+  CHECK(read("99999") == 2160);
+}
+
 TEST_CASE("nonsense in the picture file is survived", "[unit][graphics]") {
   const Graphics g = parse("[picture]\nfps = 97\nresolution = 9\nsharpen = -4\nbrightness = x\nvsync = perhaps\nnew = 1\n"
                            "=\n[overlay\nshow = true\n[overlay]\nram = false\r\nfps = 3\n");
   CHECK(g.fps == 120);
-  CHECK(g.resolution == kMaxResolution);
+  CHECK(g.resolution == 720);
   CHECK(g.sharpen == 0);
   CHECK(g.brightness == 100);
   CHECK(g.vsync);

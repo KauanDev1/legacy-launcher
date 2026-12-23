@@ -908,11 +908,84 @@ TEST_CASE("a scaled surface keeps guest sizes and a taller one is cut", "[unit][
   CHECK(vk_errors.errors.empty());
 }
 
-TEST_CASE("a resolution scale outside 1 to 3 is refused", "[unit][vulkan][scale]") {
+TEST_CASE("a resolution scale not offered is refused", "[unit][vulkan][scale]") {
   auto h = lr::testing::ShaderHarness::create();
   if (!h.ok()) SKIP("no Vulkan ICD installed");
   CHECK_FALSE(Edram::create(h.value().device(), nullptr, nullptr, 0).ok());
   CHECK_FALSE(Edram::create(h.value().device(), nullptr, nullptr, 4).ok());
+  CHECK_FALSE(Edram::create(h.value().device(), nullptr, nullptr, lr::gpu::vk::Scale::from_halves(5)).ok());
+}
+
+TEST_CASE("at 1.5 every host pixel belongs to one guest pixel", "[unit][gpu][scale]") {
+  constexpr auto s = lr::gpu::vk::Scale::from_halves(3);
+  CHECK(s.px(1280) == 1920);
+  CHECK(s.px(720) == 1080);
+  for (uint32_t p = 0; p < 64; ++p) {
+    CHECK(s.px(p + 1) - s.px(p) == 1 + p % 2);
+    for (uint32_t h = s.px(p); h < s.px(p + 1); ++h) CHECK((2 * h + 1) / s.halves == p);  // the shaders' way back
+  }
+  const VkRect2D a = s.rect({{1, 3}, {4, 2}}), b = s.rect({{5, 3}, {2, 2}});
+  CHECK(a.offset.x + int32_t(a.extent.width) == b.offset.x);
+}
+
+TEST_CASE("clears, transfers and resolves at 1.5 keep the guest's bytes", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    constexpr auto scale = lr::gpu::vk::Scale::from_halves(3);
+    const auto& dev = h.value().device();
+    auto e = Edram::create(dev, nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    Edram& edram_ = *e.value();
+    constexpr uint32_t kDestBase = 0x40000;
+    RegisterFile regs;
+    set_surface(regs, 160, edram::kMsaa1x);
+    auto a = edram_.bind(regs, 0);
+    REQUIRE(a.ok());
+    CHECK(a.value()->host_width() == 240);
+    REQUIRE(edram_.own(*a.value(), 0, 16).ok());
+    // Guest pixels of every parity in tile 1, each in all its host pixels, and one with a single host pixel of four.
+    const auto paint = [&](uint32_t x, uint32_t y, uint32_t value) {
+      draw_samples(dev, *a.value(), 1, {float(value) / 255.0f, 0, 0, 0},
+                   scale.rect({{int32_t(x), int32_t(y)}, {1, 1}}));
+    };
+    paint(80, 2, 10);
+    paint(81, 2, 20);
+    paint(80, 3, 30);
+    paint(81, 3, 40);
+    draw_samples(dev, *a.value(), 1, {200.0f / 255.0f, 0, 0, 0},
+                 VkRect2D{{int32_t(scale.px(83)), int32_t(scale.px(3))}, {1, 1}});
+    // At pitch 80 that tile is the second row: the pixels move, whole.
+    set_surface(regs, 80, edram::kMsaa1x);
+    auto b = edram_.bind(regs, 0);
+    REQUIRE(b.ok());
+    REQUIRE(edram_.own(*b.value(), 0, 32).ok());
+    const std::vector<uint32_t> px = read_host(dev, *b.value());
+    const auto host = [&](uint32_t x, uint32_t y) { return px[y * b.value()->host_width() + x]; };
+    CHECK(host(0, 27) == 10);
+    CHECK((host(1, 27) == 20 && host(2, 27) == 20));
+    CHECK((host(0, 28) == 30 && host(0, 29) == 30));
+    CHECK((host(1, 28) == 40 && host(2, 29) == 40));
+    CHECK((host(4, 28) == 200 && host(5, 28) == 0));
+    CHECK(host(3, 27) == 0);
+
+    Guest g(kGuestSize);
+    MemoryAccess mem = g.access();
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, false, false, 0));
+    set_scissor(regs, 0, 16, 32, 32);
+    set_dest(regs, kDestBase, 96, 64, edram::kDest_8_8_8_8, lr::gpu::pm4::kEndianNone);
+    REQUIRE(edram_.resolve(regs, mem).ok());
+    std::vector<uint32_t> found;
+    for (std::size_t i = 0; i + 4 <= g.bytes.size(); i += 4) {
+      uint32_t v = 0;
+      std::memcpy(&v, g.bytes.data() + i, 4);
+      if (v == 10 || v == 20 || v == 30 || v == 40 || v == 50) found.push_back(v);
+    }
+    std::sort(found.begin(), found.end());
+    CHECK(found == std::vector<uint32_t>{10, 20, 30, 40, 50});  // 50: the average of 200, 0, 0, 0
+  }
+  CHECK(vk_errors.errors.empty());
 }
 
 TEST_CASE("clears on a scaled surface resolve to the 1x guest bytes", "[unit][vulkan][scale]") {

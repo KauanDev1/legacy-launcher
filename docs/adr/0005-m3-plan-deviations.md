@@ -465,4 +465,9 @@ Formato: o quê, por quê, custo se estiver errada.
   O 2x gasta cerca de 3 ms a mais de GPU por quadro, o bastante para o quadro perder o vblank. A média do resolve não é
   a causa: com uma leitura só por pixel os números foram os mesmos (35 e 39). Candidatos, não medidos: o preenchimento
   4× maior e as três cópias do quadro grande (a imagem do resolve, a do apresentador e o blit para a janela).
+- Escala 1,5 (1920×1080), pedida pelo dono no mesmo dia: a escala passou a contar metades (`vk/scale.h`). O pixel `p` do
+  convidado fica com os pixels `[p*3/2, (p+1)*3/2)` do host, um e dois alternados, e o pixel `h` do host volta por
+  `(2h+1)/3`, tudo em inteiros: retângulos vizinhos não se sobrepõem nem deixam vão, e um tile de 80×16 vira 120×24. A média
+  do resolve é a dos pixels de cada um. O `param_gen` usa a mesma conta (`kTranslatorVersion` 11). Custo se errado: numa
+  transferência entre modos de MSAA diferentes, um pixel ímpar pode repetir o vizinho.
 

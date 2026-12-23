@@ -24,14 +24,13 @@
 #include <string>
 
 #include "common/result.h"
+#include "runtime/gpu/vk/scale.h"
 #include "runtime/gpu/vk/picture.h"
 #include "runtime/gpu/vk/textures.h"
 #include "runtime/gpu/backend.h"
 #include "runtime/gpu/pm4.h"
 
 namespace lr::gpu::vk {
-
-inline constexpr uint32_t kMaxResolutionScale = 3;
 
 // What the draw path did (tests, --trace-gpu style diagnostics).
 struct DrawStats {
@@ -53,9 +52,9 @@ struct VkBackendOptions {
   uint64_t screenshot_after = 0;
   std::filesystem::path screenshot_path;
   std::function<void(uint64_t swap, const Result<void>& written)> on_screenshot;
-  // Internal resolution scale, 1 to kMaxResolutionScale (ADR 0005 M25): the guest's 1280x720 is drawn, and presented,
+  // Internal resolution scale, 1, 1.5, 2 or 3 (ADR 0005 M25): the guest's 1280x720 is drawn, and presented,
   // at that many times its size on each side. What the guest reads back keeps its own size.
-  uint32_t resolution_scale = 1;
+  Scale resolution_scale;
   // How the window shows the frames. Screenshots (screenshot_after, request_shot) are of the frames as they are drawn.
   Picture picture;
   Pacing pacing = Pacing::Every;

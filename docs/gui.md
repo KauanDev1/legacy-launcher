@@ -14,7 +14,7 @@ ISO do jogo, clique em **Instalar** e, quando todas as etapas estiverem concluí
 
 ## Personalizar o logo
 
-O logo é um bloco com boca de fogo e o nome cortado nos mesmos materiais; o padrão é a grama. **Personalizar**, no topo,
+O logo é um bloco com boca de fogo e o nome cortado nos mesmos materiais; o padrão é a grama. **Personalizar**, na engrenagem do topo,
 troca o bloco (18). A escolha vale na hora para o launcher, com as cores
 dele (fundo e destaque saem do bloco, `brand::palette`), o ícone da janela, o ícone do jogo (da
 próxima vez que ele abrir pelo launcher) e o atalho, e fica em `~/.config/legacyrecomp/launcher.toml`.
@@ -28,7 +28,7 @@ Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo
 
 ## Controles
 
-**Controles**, no topo, troca o que cada tecla, botão do mouse e botão do controle faz. Cada mudança é gravada na hora em
+**Controles**, na engrenagem do topo, troca o que cada tecla, botão do mouse e botão do controle faz. Cada mudança é gravada na hora em
 `~/.config/legacyrecomp/controls.toml` (ou no arquivo de `LEGACYRECOMP_CONTROLS`), que o jogo lê ao abrir.
 
 - **Teclado e mouse:** duas teclas por ação. Clique numa e aperte a nova (tecla, botão do mouse ou roda); Esc cancela; clique
@@ -36,6 +36,7 @@ Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo
 - **Controle:** Xbox, PlayStation e os demais que o SDL conhece funcionam ao conectar, com os símbolos de cada um. Trocar um
   botão já usado inverte os dois. Dá para trocar os analógicos entre si.
 - **Controle desconhecido:** o launcher pede cada botão uma vez, monta o mapeamento do SDL e o guarda pelo GUID do aparelho.
+- **Zerar** (a seta em volta, no fim de cada linha) deixa a ação sem tecla ou sem botão nenhum.
 - **Restaurar padrão** vale só para a página aberta.
 
 Esc, Enter, Backspace e as setas funcionam nos menus do jogo mesmo sem estar em ação nenhuma, para ninguém ficar preso. As
@@ -43,7 +44,7 @@ dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_gl
 
 ## Gráficos
 
-**Gráficos**, no topo, muda a imagem do jogo e o que ele mostra na tela. Cada mudança é gravada na hora em
+**Gráficos**, na engrenagem do topo, muda a imagem do jogo e o que ele mostra na tela. Cada mudança é gravada na hora em
 `~/.config/legacyrecomp/graphics.toml` (ou no arquivo de `LEGACYRECOMP_GRAPHICS`), que o jogo lê ao abrir.
 
 | Pré-definição | Resolução | FPS | VSync | Efeitos |
@@ -54,8 +55,8 @@ dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_gl
 | **Bonito** | 1440p | 60 | sim | nitidez 20%, cores 110% |
 | **Máximo** | 4K | 60 | sim | os do Bonito e serrilhado suavizado |
 
-Mudar qualquer valor à mão vira **Personalizado**. Tela cheia e o mostrador não fazem parte das pré-definições. 1440p e 4K são
-a resolução interna (`--resolution-scale` 2 e 3) e pesam em placas integradas.
+Mudar qualquer valor à mão vira **Personalizado**. Tela cheia e o mostrador não fazem parte das pré-definições. 1080p, 1440p e 4K são
+a resolução interna (`--resolution-scale` 1.5, 2 e 3) e pesam em placas integradas.
 
 **120 fps** é um teto: o jogo desenha a cada vblank, e o vblank passa a vir 120 vezes por segundo. Com VSync, a janela usa o
 modo que mostra sempre o quadro inteiro mais novo (MAILBOX), para um monitor de 60 Hz não segurar o jogo.

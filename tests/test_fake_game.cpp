@@ -712,17 +712,18 @@ TEST_CASE("fake guest draws a textured quad", "[unit][gpu][vulkan]") {
   }
 }
 
-// --resolution-scale (ADR 0005 M25): 1 to 3; anything else is a usage error before anything runs.
-TEST_CASE("resolution scale takes 1, 2 or 3", "[unit][scale]") {
+// --resolution-scale (ADR 0005 M25): 1, 1.5, 2 or 3; anything else is a usage error before anything runs.
+TEST_CASE("resolution scale takes 1, 1.5, 2 or 3", "[unit][scale]") {
   TempDir td;
   const std::string image = write_image(td.path, 0x82000180);
-  for (const char* bad : {"0", "4", "", "2x", "-1"}) {
+  for (const char* bad : {"0", "4", "", "2x", "-1", "1.2"}) {
     INFO("value '" << bad << "'");
     auto r = run_game(td.path, {"--headless", "--resolution-scale", bad, "--image", image});
     CHECK(r.code == 2);
-    CHECK(r.out.find("--resolution-scale needs 1, 2 or 3") != std::string::npos);
+    CHECK(r.out.find("--resolution-scale needs 1, 1.5, 2 or 3") != std::string::npos);
   }
-  CHECK(run_game(td.path, {"--headless", "--resolution-scale", "3", "--image", image}).code == 0);
+  for (const char* good : {"1.5", "3"})
+    CHECK(run_game(td.path, {"--headless", "--resolution-scale", good, "--image", image}).code == 0);
 }
 
 // The textured quad again at scale 2: the frame presented is twice as large, taken from the scaled picture of the

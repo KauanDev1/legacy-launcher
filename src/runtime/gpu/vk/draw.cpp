@@ -848,8 +848,8 @@ struct DrawPath::Impl {
     }
     const VkPipeline pipeline = last_pipeline;
     LR_TRY_ASSIGN(pass, pipelines->render_pass(pass_key));
-    const uint32_t resolution = edram.scale();
-    const VkExtent2D host_extent{extent.width * resolution, extent.height * resolution};
+    const Scale resolution = edram.scale();
+    const VkExtent2D host_extent{resolution.px(extent.width), resolution.px(extent.height)};
     LR_TRY_ASSIGN(fb, framebuffer(pass, views, host_extent));
 
     // The guest vertex ranges the vertex shader fetches.
@@ -921,12 +921,11 @@ struct DrawPath::Impl {
     static_assert(sizeof(push) == sc::kPushConstantBytes);
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sc::kPushConstantBytes, push.data());
-    const float zoom = float(resolution);
+    const float zoom = resolution.factor();
     const VkViewport viewport{vp.x * zoom,     vp.y * zoom,  vp.width * zoom, vp.height * zoom,
                               vp.min_depth,    vp.max_depth};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
-    const VkRect2D rect{{scissor.x * int32_t(resolution), scissor.y * int32_t(resolution)},
-                        {scissor.width * resolution, scissor.height * resolution}};
+    const VkRect2D rect = resolution.rect({{scissor.x, scissor.y}, {scissor.width, scissor.height}});
     vkCmdSetScissor(cmd, 0, 1, &rect);
     set_dynamic_state(cmd, regs, p, depth);
     if (use_indices || shared_quads) {
@@ -1160,7 +1159,7 @@ struct DrawPath::Impl {
     if (o.enabled && depth) {
       constant = o.offset * (depth->key.format == edram::kDepth_D24FS8 ? 16777216.0f : 16777215.0f);
       // The slope is depth per host pixel, `resolution` times smaller than per guest pixel.
-      slope = o.scale * (1.0f / 16.0f) * float(edram.scale());
+      slope = o.scale * (1.0f / 16.0f) * edram.scale().factor();
     }
     vkCmdSetDepthBias(cmd, constant, 0.0f, slope);
     const float blend[4] = {finite_float(regs, RB_BLEND_RED, 0.0f), finite_float(regs, RB_BLEND_GREEN, 0.0f),

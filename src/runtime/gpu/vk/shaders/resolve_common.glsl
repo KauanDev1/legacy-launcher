@@ -44,7 +44,7 @@ layout(push_constant) uniform Params {
   uint dst_lo;         // byte offset, from the destination base, of u_dst.words[0]
   uint dst_bytes;      // bytes of u_dst that mirror guest memory; writes past them are dropped
   uint depth_format;   // RB_DEPTH_INFO.depth_format: 0 D24S8 (unorm), 1 D24FS8 (20e4 float)
-  uint scale;          // host pixels per guest pixel on each side
+  uint scale;          // the internal resolution scale, in halves (scale.h)
 } u_p;
 
 // Destination packings (u_p.pack).
@@ -103,7 +103,8 @@ uint float_to_20e4(float f) {
 
 uvec2 source_words(ivec2 pixel) {
   int s = int(u_p.samples & 0xFFu);
-  ivec2 p = pixel * int(u_p.scale) + int(u_p.scale / 2u);
+  ivec2 first = pixel * int(u_p.scale) / 2, end = (pixel + 1) * int(u_p.scale) / 2;
+  ivec2 p = first + (end - first) / 2;
 #if LR_RESOLVE_MS
   float d = texelFetch(u_depth, p, s).r;
   uint st = texelFetch(u_stencil, p, s).r;
@@ -128,12 +129,12 @@ vec4 host_color(ivec2 p) {
 }
 
 vec4 source_color(ivec2 pixel) {
-  if (u_p.scale == 1u) return host_color(pixel);
-  ivec2 first = pixel * int(u_p.scale);
+  if (u_p.scale == 2u) return host_color(pixel);
+  ivec2 first = pixel * int(u_p.scale) / 2, end = (pixel + 1) * int(u_p.scale) / 2;
   vec4 sum = vec4(0.0);
-  for (int y = 0; y < int(u_p.scale); ++y)
-    for (int x = 0; x < int(u_p.scale); ++x) sum += host_color(first + ivec2(x, y));
-  return sum / float(u_p.scale * u_p.scale);
+  for (int y = first.y; y < end.y; ++y)
+    for (int x = first.x; x < end.x; ++x) sum += host_color(ivec2(x, y));
+  return sum / float((end.x - first.x) * (end.y - first.y));
 }
 
 uvec2 source_words(ivec2 p) {

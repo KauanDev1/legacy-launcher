@@ -65,7 +65,22 @@ constexpr SetupStep kSetup[] = {
     {"righty", "o analógico direito para baixo"},
 };
 
+// The end of an action's row: leaves it with nothing.
+bool reset_button(Action action, float side, bool enabled) {
+  const std::string id = std::string("##reset_") + controls::info(action).id;
+  const bool clicked =
+      widgets::button(id.c_str(), ImVec2(side, side), widgets::ButtonKind::Ghost, enabled, widgets::ButtonIcon::Reset);
+  widgets::tooltip_for_last_item(enabled ? "Zerar: deixar esta ação vazia" : "Esta ação já está vazia");
+  return clicked;
+}
+
 }  // namespace
+
+void App::cleared(Action action) {
+  stop_listening();
+  controls_status_ = std::string("\"") + controls::info(action).name + "\" ficou vazio.";
+  save_controls();
+}
 
 void App::show_controls(bool gamepad) {
   controls_dialog_.open = true;
@@ -221,8 +236,8 @@ void App::draw_controls() {
 void App::draw_keyboard_page(float height) {
   const auto& f = theme::fonts();
   ImGui::BeginChild("keys", ImVec2(0, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-  const float slot_w = px(158), space = px(8), row_h = widgets::button_size("X", nullptr).y;
-  const float right = ImGui::GetContentRegionAvail().x - px(12);
+  const float slot_w = px(150), space = px(8), row_h = widgets::button_size("X", nullptr).y;
+  const float end = ImGui::GetContentRegionAvail().x - px(12), right = end - row_h - space;  // the row's reset is last
   for (const Group& g : kGroups) {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));
     widgets::text(f.strong, rgb(theme::kText), g.title);
@@ -252,6 +267,12 @@ void App::draw_keyboard_page(float height) {
             save_controls();
           }
         }
+      }
+      ImGui::SetCursorPos(ImVec2(end - row_h, y));
+      const auto& keys = controls_.keys[static_cast<size_t>(action)];
+      if (reset_button(action, row_h, std::ranges::any_of(keys, [](uint32_t key) { return key != 0; }))) {
+        for (int slot = 0; slot < controls::Controls::kKeysPerAction; ++slot) controls_.bind(action, slot, 0);
+        cleared(action);
       }
     }
   }
@@ -317,7 +338,7 @@ void App::draw_gamepad_page(float height) {
   }
 
   const float slot_w = px(270), row_h = widgets::button_size("X", nullptr).y;
-  const float right = ImGui::GetContentRegionAvail().x - px(12);
+  const float end = ImGui::GetContentRegionAvail().x - px(12), right = end - row_h - px(8);
   for (const Group& g : kGroups) {
     if (std::ranges::none_of(g.actions.begin(), g.actions.begin() + static_cast<std::ptrdiff_t>(g.count),
                              [](Action a) { return controls::info(a).gamepad; }))
@@ -347,6 +368,11 @@ void App::draw_gamepad_page(float height) {
         widgets::pad_glyph(ImGui::GetWindowDrawList(), ImVec2(a.x + px(22), (a.y + b.y) * 0.5f), px(24), input, shown_style_);
       }
       if (!pad_) widgets::tooltip_for_last_item("Conecte um controle para trocar");
+      ImGui::SetCursorPos(ImVec2(end - row_h, y));
+      if (reset_button(action, row_h, input != PadInput::None)) {
+        controls_.bind(action, PadInput::None);
+        cleared(action);
+      }
     }
   }
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));

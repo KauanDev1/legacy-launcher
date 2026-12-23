@@ -750,8 +750,8 @@ TEST_CASE("translator output fingerprint matches kTranslatorVersion", "[unit][gp
   // pixel shader modifier. Their SPIR-V, concatenated, hashed: if this fingerprint changes, the translator's output
   // changed and cached modules of the old output are stale. Bump kTranslatorVersion (translator.h) and replace the
   // entry below with the new version and the printed value.
-  constexpr uint32_t kVersion = 10;
-  constexpr uint64_t kFingerprint = 0x8E889E7F43D8DEDEull;
+  constexpr uint32_t kVersion = 11;
+  constexpr uint64_t kFingerprint = 0x49D9C7239D5AE93Dull;
 
   // 1. VS: a full, a mini and a signed-normalized 8_8_8_8 vfetch; a mad; position, two interpolators, point size.
   x::VFetch full;

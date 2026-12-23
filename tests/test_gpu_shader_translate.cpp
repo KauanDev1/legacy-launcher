@@ -381,12 +381,12 @@ TEST_CASE("param_gen gives guest pixel coordinates at a resolution scale", "[uni
   const auto ps = ps_copy(2, options);
   HarnessInputs in;
   in.width = 6;
-  in.spec_scale = GENERATE(1u, 2u, 3u);
+  in.spec_scale = GENERATE(2u, 3u, 4u, 6u);  // halves: 1, 1.5, 2, 3
   in.vs_constants = fullscreen();
   const HarnessResult res = draw_ok(h, vs, ps, in);
   for (uint32_t i = 0; i < 6; ++i) {
-    INFO("scale " << in.spec_scale << " pixel " << i << " " << pixel_text(res.color[0][i]));
-    CHECK((bits(res.color[0][i][0]) & 0x7FFFFFFFu) == bits(static_cast<float>(i / in.spec_scale)));
+    INFO("scale " << in.spec_scale << "/2, pixel " << i << " " << pixel_text(res.color[0][i]));
+    CHECK((bits(res.color[0][i][0]) & 0x7FFFFFFFu) == bits(static_cast<float>((2 * i + 1) / in.spec_scale)));
     CHECK((bits(res.color[0][i][1]) & 0x7FFFFFFFu) == bits(0.0f));
   }
 }

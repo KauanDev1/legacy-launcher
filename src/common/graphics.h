@@ -36,7 +36,7 @@ struct Graphics {
   // A preset sets these.
   int fps = 60;             // 60 or 120
   bool vsync = true;
-  int resolution = 1;       // 1 to 3 times 1280x720
+  int resolution = 720;     // the lines drawn: one of kResolutions
   bool sharp_pixels = false;  // enlarging to the window: hard edges instead of smooth ones
   bool antialias = false;
   int sharpen = 0;          // percent, 0 to 100
@@ -49,7 +49,8 @@ struct Graphics {
   Preset preset() const;     // the one these settings are, or Custom
   void apply(Preset preset);  // Custom: nothing
 };
-inline constexpr int kMinColor = 50, kMaxColor = 150, kMaxResolution = 3;
+inline constexpr int kMinColor = 50, kMaxColor = 150;
+inline constexpr int kResolutions[] = {720, 1080, 1440, 2160};
 const char* name(Preset preset);
 const char* description(Preset preset);
 
