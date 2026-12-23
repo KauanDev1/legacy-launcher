@@ -154,6 +154,7 @@ class App {
   std::map<uint32_t, ImTextureID> skin_textures_;  // front views, by skin id
   std::string skins_status_;
   bool skins_failed_ = false;
+  bool skins_confirm_ = false;  // asking whether to delete them all
   Pick picking_ = Pick::Iso;  // set before the file dialog's thread starts
 
   // The picture.

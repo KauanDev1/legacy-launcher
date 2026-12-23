@@ -52,6 +52,7 @@ std::vector<Skin> list(const std::filesystem::path& dir);
 // Imports `source`, named `name` or, when that is empty, after the file.
 Result<Skin> add(const std::filesystem::path& dir, const std::filesystem::path& source, std::string_view name = {});
 Result<void> remove(const std::filesystem::path& dir, uint32_t id);  // NotFound when there is none
+Result<void> remove_all(const std::filesystem::path& dir);  // the ones list() shows; stops at the first it cannot remove
 
 // The skin pack, in the PCK layout of the game's downloadable packs: every skin of `dir` that can still be read.
 // Empty when there is none.

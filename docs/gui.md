@@ -34,10 +34,11 @@ clique fora dela.
 - **Importar skin** abre o diálogo do `zenity` ou do `kdialog` e aceita um PNG de **64x32** ou **64x64** pixels (até 1 MB).
   Um arquivo de outro tamanho, ou que não é PNG, é recusado com o motivo escrito ao lado do botão. Sem `zenity` nem
   `kdialog` o botão fica apagado.
-- Cada skin aparece com a vista de frente, o nome (o do arquivo, até 32 caracteres) e **Remover**.
-- No jogo elas ficam em **Ajuda e Opções → Alterar Skin**, na aba **Minhas Skins** (desça até as abas, mude de aba, suba de
-  volta para a skin e confirme). O jogo lembra a escolha.
-  O mouse ainda não clica nessa tela do jogo: use o teclado ou o controle.
+- Cada skin aparece com a vista de frente, o nome (o do arquivo, até 32 caracteres) e **Remover**. **Apagar todas** pede
+  confirmação antes; Esc ou **Cancelar** desiste.
+- No jogo elas ficam em **Ajuda e Opções → Alterar Skin**, na aba **Minhas Skins**. Com o mouse: clique na aba do lado até chegar
+  nela, clique na skin e de novo quando ela estiver no meio. Com as teclas: desça até as abas, mude, suba e confirme. O jogo
+  lembra a escolha.
 - A lista é lida quando o jogo abre: importar ou remover vale **na próxima vez que ele abrir**.
 
 As skins ficam em `<pasta de dados>/user/skins/`, junto dos mundos: reinstalar ou atualizar não as apaga. Numa skin 64x64, o
@@ -58,6 +59,9 @@ na aba em que ficou; Esc, **Concluir** ou um clique fora fecha.
 - **Controle:** Xbox, PlayStation e os demais que o SDL conhece funcionam ao conectar, com os símbolos de cada um. Trocar um
   botão já usado inverte os dois. Dá para trocar os analógicos entre si.
 - **Controle desconhecido:** o launcher pede cada botão uma vez, monta o mapeamento do SDL e o guarda pelo GUID do aparelho.
+- **Correr** (Ctrl esquerdo) faz correr enquanto está apertada com a de andar para a frente; no controle continua sendo empurrar
+  o analógico duas vezes. **Agachar** (Shift esquerdo) vale enquanto está apertada; uma caixa em **Teclado e mouse** volta ao modo do
+  console, um toque para agachar e outro para levantar.
 - **Zerar** (a seta em volta, no fim de cada linha) deixa a ação sem tecla ou sem botão nenhum.
 - **Restaurar padrão** vale só para a página aberta.
 
@@ -77,7 +81,8 @@ dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_gl
 | **Bonito** | 1440p | 60 | sim | nitidez 20%, cores 110% |
 | **Máximo** | 4K | 60 | sim | os do Bonito e serrilhado suavizado |
 
-Mudar qualquer valor à mão vira **Personalizado**. Tela cheia e o mostrador não fazem parte das pré-definições. 1080p, 1440p e 4K são
+Mudar qualquer valor à mão vira **Personalizado**. Tela cheia, a névoa e o mostrador não fazem parte das pré-definições.
+**Tirar a névoa** mostra o que está longe até onde o mundo é desenhado; a de dentro d'água continua. 1080p, 1440p e 4K são
 a resolução interna (`--resolution-scale` 1.5, 2 e 3) e pesam em placas integradas.
 
 **120 fps** é um teto: o jogo desenha a cada vblank, e o vblank passa a vir 120 vezes por segundo. Com VSync, a janela usa o
@@ -94,7 +99,7 @@ No jogo, **F3** mostra e esconde o mostrador e **F11** troca a tela cheia, a nã
 ## Registro do jogo
 
 O que o jogo imprime fica em `<pasta de dados>/work/logs/game.log`, e o da vez anterior em `game-previous.log`. Se o jogo parar com
-erro, o fim dele aparece em **Registro**.
+erro, o fim dele aparece em **Registro**. A última linha diz como ele terminou: com que código, ou por qual sinal foi encerrado.
 
 ## Opções de linha de comando
 

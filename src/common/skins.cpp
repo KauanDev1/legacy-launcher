@@ -276,6 +276,11 @@ Result<void> remove(const fs::path& dir, uint32_t id) {
   return {};
 }
 
+Result<void> remove_all(const fs::path& dir) {
+  for (const Skin& s : list(dir)) LR_TRY(remove(dir, s.id));
+  return {};
+}
+
 std::vector<uint8_t> pack(const fs::path& dir) {
   struct Entry {
     uint32_t id;

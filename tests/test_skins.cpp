@@ -214,6 +214,15 @@ TEST_CASE("imported skins are kept, listed and removed", "[unit][skins]") {
   REQUIRE(c);
   CHECK(c.value().id > b.value().id);  // the game may remember the removed one
   CHECK(skins::list(dir).size() == 2);
+
+  write_file(dir / "notes.txt", {1});
+  REQUIRE(skins::remove_all(dir));
+  CHECK(skins::list(dir).empty());
+  CHECK(fs::exists(dir / "notes.txt"));  // not ours
+  REQUIRE(skins::remove_all(dir));       // nothing left: fine
+  const auto d = skins::add(dir, t.path / "c.png");
+  REQUIRE(d);
+  CHECK(d.value().id > c.value().id);
 }
 
 TEST_CASE("long names are cut between characters", "[unit][skins]") {

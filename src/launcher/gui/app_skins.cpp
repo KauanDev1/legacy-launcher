@@ -36,6 +36,7 @@ void App::show_skins() {
   skins_dialog_.open = true;
   skins_ = skins::list(library(settings_.root));
   skins_status_.clear();
+  skins_confirm_ = false;
 }
 
 void App::import_skin(const std::string& path) {
@@ -124,10 +125,38 @@ void App::draw_skins() {
   }
 
   ImGui::SetCursorPos(ImVec2(left, footer));
+  if (skins_.empty()) skins_confirm_ = false;
+  if (skins_confirm_) {  // in place of the footer, so that nothing else is at hand
+    const ImVec2 erase = widgets::button_size("Apagar todas", nullptr), cancel = widgets::button_size("Cancelar", nullptr);
+    const std::string question = (skins_.size() == 1 ? std::string("Apagar a skin importada?")
+                                                     : "Apagar as " + std::to_string(skins_.size()) + " skins?") +
+                                 " Não dá para desfazer.";
+    ImGui::SetCursorPos(ImVec2(left, footer + px(9)));
+    widgets::text(f.strong, rgb(theme::kWarning), question);
+    ImGui::SetCursorPos(ImVec2(left + inner - cancel.x - px(10) - erase.x, footer));
+    const bool erased = widgets::button("Apagar todas##yes", ImVec2(0, 0), widgets::ButtonKind::Secondary);
+    ImGui::SetCursorPos(ImVec2(left + inner - cancel.x, footer));
+    const bool cancelled = widgets::button("Cancelar##no", ImVec2(0, 0), widgets::ButtonKind::Primary);
+    if (erased) {
+      const auto r = skins::remove_all(library(settings_.root));
+      skins_failed_ = !r;
+      skins_status_ = r ? "Todas as skins foram apagadas." : r.error().message;
+      skins_ = skins::list(library(settings_.root));
+    }
+    if (erased || cancelled || leave) skins_confirm_ = false;
+    end_dialog(skins_dialog_);
+    return;
+  }
+
   const bool can_browse = !browse_program_.empty();
   if (widgets::button("Importar skin", ImVec2(0, 0), widgets::ButtonKind::Primary, can_browse && !browse_running_))
     browse(Pick::Skin);
-  const float after = ImGui::GetItemRectSize().x + px(12);
+  float after = ImGui::GetItemRectSize().x + px(12);
+  if (!skins_.empty()) {
+    ImGui::SetCursorPos(ImVec2(left + after, footer));
+    if (widgets::button("Apagar todas", ImVec2(0, 0), widgets::ButtonKind::Ghost, !browse_running_)) skins_confirm_ = true;
+    after += ImGui::GetItemRectSize().x + px(12);
+  }
   const float room = inner - after - close.x - px(12);
   const std::string status =
       can_browse ? skins_status_ : "Instale o zenity ou o kdialog para escolher o arquivo da skin.";
