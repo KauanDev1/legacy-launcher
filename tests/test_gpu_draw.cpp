@@ -226,6 +226,18 @@ std::vector<Vertex> fullscreen(std::array<float, 4> color = {1, 0, 0, 1}, float 
   return {vert(-1, 1, color, z), vert(3, 1, color, z), vert(-1, -3, color, z)};
 }
 
+// Texture fetch constant 0: a w x h linear k_8_8_8_8 (8in32) texture with a 32-texel pitch at `base`, point filters; a
+// front buffer as VdSwap describes it.
+RegList front_buffer_fetch(uint32_t base, uint32_t w, uint32_t h) {
+  const uint32_t tf = gpu::kShaderConstantFetchBase;
+  return {{tf + 0, 2u | (1u << 22)},
+          {tf + 1, 6u | (pm4::kEndian8in32 << 6) | base},
+          {tf + 2, (w - 1) | ((h - 1) << 13)},
+          {tf + 3, (0u | (1u << 3) | (2u << 6) | (3u << 9)) << 1},
+          {tf + 4, 0},
+          {tf + 5, 1u << 9}};
+}
+
 // Resolve: RB_COPY_CONTROL copying colour slot 0 (or depth) raw into `dest` as k_8_8_8_8, endian none.
 RegList resolve_state(uint32_t dest, bool depth = false) {
   return {{gpu::RB_COPY_CONTROL, depth ? 4u : 0u},
@@ -850,6 +862,31 @@ TEST_CASE("sampler state from the fetch constant reaches the shader", "[unit][vu
   CHECK(vk_errors.errors().empty());
 }
 
+TEST_CASE("a textured draw survives an EDRAM transfer in the middle of the frame", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.guest.put(kTextureBase, be_words({kRed, kRed}));
+    f.set(front_buffer_fetch(kTextureBase, 2, 1));
+    f.vertices(fullscreen({0, 0, 1, 1}));
+    f.ps_constant(0, {0.25f, 0.5f, 0.0f, 0.0f});
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_texture());
+    // The same EDRAM tiles as a 4x surface of half the pitch, then the 1x one again: two transfers.
+    f.regs.write(gpu::RB_SURFACE_INFO, (kSize / 2) | (2u << 16));
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    f.regs.write(gpu::RB_SURFACE_INFO, kSize);
+    f.regs.write(gpu::RB_COLOR_MASK, 0x1);  // red only: the blue the 4x surface wrote must still be there
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_texture());
+    REQUIRE(f.fatals.empty());
+    const uint32_t p = at(f.read(), 8, 8);
+    INFO(hex(p));
+    CHECK(channel(p, 0) == 0xFF);
+    CHECK(channel(p, 2) == 0xFF);
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
 TEST_CASE("alpha test greater-equal discards", "[unit][vulkan][draw]") {
   ValidationErrors vk_errors;
   {
@@ -1061,16 +1098,6 @@ class FakeFenceWait {
   uint32_t calls_ = 0;
 };
 
-// A kSize x kSize linear k_8_8_8_8 front buffer at kTextureBase in texture fetch constant 0, as VdSwap describes it.
-RegList front_buffer_fetch() {
-  return {{gpu::kShaderConstantFetchBase + 0, 2u | ((kSize / 32) << 22)},
-          {gpu::kShaderConstantFetchBase + 1, 6u | (2u << 6) | kTextureBase},
-          {gpu::kShaderConstantFetchBase + 2, (kSize - 1) | ((kSize - 1) << 13)},
-          {gpu::kShaderConstantFetchBase + 3, (0u | (1u << 3) | (2u << 6) | (3u << 9)) << 1},
-          {gpu::kShaderConstantFetchBase + 4, 0},
-          {gpu::kShaderConstantFetchBase + 5, 1u << 9}};
-}
-
 }  // namespace
 
 TEST_CASE("a lost device during a resolve is fatal", "[unit][vulkan][draw]") {
@@ -1092,7 +1119,7 @@ TEST_CASE("a lost device during a resolve is fatal", "[unit][vulkan][draw]") {
 TEST_CASE("a lost device during a swap is fatal", "[unit][vulkan][draw]") {
   Fixture f;
   if (!f.ok) SKIP("no Vulkan ICD installed");
-  f.set(front_buffer_fetch());
+  f.set(front_buffer_fetch(kTextureBase, kSize, kSize));
   // Wait 0 is the front buffer upload, wait 1 the presenter's copy.
   const uint32_t failing = GENERATE(0u, 1u);
   INFO("failing wait " << failing);

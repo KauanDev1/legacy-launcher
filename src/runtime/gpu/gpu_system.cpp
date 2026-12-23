@@ -165,13 +165,13 @@ class GpuSystem::BackendProxy final : public Backend {
     auto f = [&](uint32_t r) { return std::bit_cast<float>(regs.read(r)); };
     std::fprintf(owner_.frame_log_,
                  "%s mode=%08X surf=%08X c0=%08X z=%08X mask=%04X zctl=%08X blend=%08X cc=%08X su=%08X vp=%g,%g,%g+%g,%g,%g "
-                 "sc=%08X-%08X vte=%X",
+                 "sc=%08X-%08X vte=%X st=%08X",
                  what, regs.read(RB_MODECONTROL), regs.read(RB_SURFACE_INFO), regs.read(RB_COLOR_INFO),
                  regs.read(RB_DEPTH_INFO), regs.read(RB_COLOR_MASK), regs.read(RB_DEPTHCONTROL),
                  regs.read(RB_BLENDCONTROL0), regs.read(RB_COLORCONTROL), regs.read(PA_SU_SC_MODE_CNTL),
                  f(PA_CL_VPORT_XSCALE), f(PA_CL_VPORT_YSCALE), f(PA_CL_VPORT_ZSCALE), f(PA_CL_VPORT_XOFFSET),
                  f(PA_CL_VPORT_YOFFSET), f(PA_CL_VPORT_ZOFFSET), regs.read(PA_SC_WINDOW_SCISSOR_TL),
-                 regs.read(PA_SC_WINDOW_SCISSOR_BR), regs.read(PA_CL_VTE_CNTL));
+                 regs.read(PA_SC_WINDOW_SCISSOR_BR), regs.read(PA_CL_VTE_CNTL), regs.read(RB_STENCILREFMASK));
   }
 
   // Marks the backend busy for the pacer; on exit records when it went idle.

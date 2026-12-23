@@ -463,6 +463,7 @@ struct DrawPath::Impl {
   std::map<std::array<uint64_t, kColorSlots + 4>, Framebuffer> framebuffers;
 
   uint64_t bound_generation = 0;  // the stream generation whose command buffer has our descriptor sets bound
+  uint64_t bound_transfers = 0;  // Edram::transfers() then: a transfer since has replaced our sets and pipeline
   VkPipeline bound_pipeline = VK_NULL_HANDLE;
   DrawStats stats;
   std::set<std::string> warned;
@@ -788,11 +789,12 @@ struct DrawPath::Impl {
     // Record.
     LR_TRY_ASSIGN(cmd, stream.begin_render_pass(pass, fb, extent));
     const VkPipelineLayout layout = pipelines->layout();
-    if (bound_generation != stream.generation()) {
+    if (bound_generation != stream.generation() || bound_transfers != edram.transfers()) {
       const std::array<VkDescriptorSet, 4> sets{textures.set(0), textures.set(1), textures.set(2), samplers.set()};
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, uint32_t(sets.size()), sets.data(), 0,
                               nullptr);
       bound_generation = stream.generation();
+      bound_transfers = edram.transfers();
       bound_pipeline = VK_NULL_HANDLE;
     }
     if (pipeline != bound_pipeline) {

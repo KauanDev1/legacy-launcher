@@ -158,6 +158,9 @@ class Edram {
   // Before every use of a bound target. `max_tiles`: only this many from its base (up to the next surface bound with
   // it, when the caller does not know how far a draw reaches).
   Result<void> own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles = edram::kTileCount);
+  // Transfers recorded so far. Each binds a graphics pipeline and descriptor sets of its own into the stream: a caller
+  // that remembers what it bound forgets it when this changes.
+  uint64_t transfers() const;
   // The clear half of RB_COPY_CONTROL: colour target copy_src_select when color_clear_enable (and copy_src_select is
   // a colour slot) to RB_COLOR_CLEAR(_LO), the depth target when depth_clear_enable to RB_DEPTH_CLEAR, both in
   // resolve_rect(regs, mem).

@@ -386,6 +386,8 @@ struct Edram::Impl {
   // The target holding each tile's contents, for colour [0] and depth [1]; null: nobody (still zero).
   std::array<std::array<RenderTarget*, edram::kTileCount>, 2> owners{};
 
+  uint64_t transfer_count = 0;
+
   std::vector<std::unique_ptr<RenderTarget>> targets;
   uint64_t uses = 0;
   std::set<std::string> warned;
@@ -643,6 +645,7 @@ struct Edram::Impl {
   // Draws `rects` (target pixels) of `target` from `source`. Recording, outside a render pass.
   Result<void> transfer(const RenderTarget& source, const RenderTarget& target, const std::vector<VkRect2D>& rects) {
     LR_TRY_ASSIGN(set, transfer_set(source));
+    ++transfer_count;
     const bool ms = source.samples != VK_SAMPLE_COUNT_1_BIT;
     struct Pass {
       VkPipeline pipeline;
@@ -1231,6 +1234,8 @@ Result<RenderTarget*> Edram::bind(const RegisterFile& regs, uint32_t slot) { ret
 Result<void> Edram::own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles) {
   return impl_->own(target, y0, y1, max_tiles);
 }
+
+uint64_t Edram::transfers() const { return impl_->transfer_count; }
 
 Result<void> Edram::clear(const RegisterFile& regs, const MemoryAccess* mem) {
   return impl_->clear(regs, resolve_rect(regs, mem));
