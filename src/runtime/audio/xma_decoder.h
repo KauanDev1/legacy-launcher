@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -73,7 +74,6 @@ class XmaDecoder {
     // The output ring as the last pass left it.
     bool wrote = false;
     uint32_t write_offset = 0, output_address = 0;
-    bool allocated = false;
   };
 
   void kick(uint32_t index);
@@ -89,8 +89,14 @@ class XmaDecoder {
   std::unique_ptr<DecoderBackend> backend_;
   uint32_t array_ = 0;
   std::array<State, kContexts> states_;
-  mutable std::mutex mutex_;  // allocation and stats
-  XmaStats stats_;
+  // Lock order: a context's mutex, then allocation_mutex_, never the other way round (a thread creating a context
+  // while another decodes one would deadlock). The counters take no lock.
+  std::mutex allocation_mutex_;
+  std::array<bool, kContexts> allocated_{};
+  struct Counters {
+    std::atomic<uint64_t> contexts{0}, peak_contexts{0}, kicks{0}, frames{0}, failed{0}, corrupt{0}, loops{0},
+        busy_us{0}, unsupported_writes{0};
+  } counters_;
 };
 
 }  // namespace lr::audio

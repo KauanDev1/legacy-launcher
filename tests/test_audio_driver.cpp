@@ -181,6 +181,40 @@ TEST_CASE("the render driver imports refuse bad arguments", "[unit][kernel][audi
   CHECK(static_cast<uint32_t>(f.call("XAudioRegisterRenderDriverClient", cb, out)) == X_E_FAIL);
 }
 
+// A title may unregister while holding a lock its callback is waiting for: the wait for a running callback is bounded.
+TEST_CASE("unregistering never waits forever for a callback", "[unit][kernel][audio]") {
+  KernelFixture f;
+  std::atomic<bool> entered{false}, release{false};
+  g_callback = [&](uint32_t) {
+    entered = true;
+    while (!release) std::this_thread::sleep_for(1ms);
+  };
+  const uint32_t h = register_client(f, 0);
+  REQUIRE(wait_until([&] { return entered.load(); }));
+  const auto start = std::chrono::steady_clock::now();
+  std::thread releaser([&] {  // so a driver that does wait fails this test instead of hanging it
+    std::this_thread::sleep_for(3s);
+    release = true;
+  });
+  CHECK(f.call("XAudioUnregisterRenderDriverClient", h) == 0);
+  CHECK(std::chrono::steady_clock::now() - start < 1s);
+  release = true;
+  releaser.join();
+}
+
+TEST_CASE("a disabled driver takes clients and never calls them", "[unit][kernel][audio]") {
+  KernelFixture f;
+  kernel().audio().set_enabled(false);
+  std::atomic<uint32_t> calls{0};
+  g_callback = [&](uint32_t) { ++calls; };
+  const uint32_t h = register_client(f, 0);
+  std::this_thread::sleep_for(50ms);
+  CHECK(calls == 0);
+  CHECK_FALSE(kernel().audio().has_pending_work({}));
+  CHECK(f.call("XAudioUnregisterRenderDriverClient", h) == 0);
+  CHECK(kernel().audio().finish().empty());
+}
+
 TEST_CASE("the audio thread is pending work unless it is blocked forever", "[unit][kernel][audio]") {
   KernelFixture f;
   CHECK_FALSE(kernel().audio().has_pending_work({}));

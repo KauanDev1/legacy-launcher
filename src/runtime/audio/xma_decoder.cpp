@@ -46,32 +46,35 @@ void XmaDecoder::set_context_array(uint32_t address, uint32_t physical) {
 }
 
 std::optional<uint32_t> XmaDecoder::allocate() {
-  std::lock_guard<std::mutex> lock(mutex_);
   if (array_ == 0) return std::nullopt;
-  for (uint32_t i = 0; i < kContexts; ++i) {
-    State& s = states_[i];
-    std::lock_guard<std::mutex> context(s.mutex);
-    if (s.allocated) continue;
-    s.allocated = true;
-    reset_locked(s);
-    std::memset(context_memory(i), 0, kXmaContextBytes);
-    stats_.peak_contexts = std::max(stats_.peak_contexts, ++stats_.contexts);
-    return array_ + i * kXmaContextBytes;
+  uint32_t i = 0;
+  {
+    std::lock_guard<std::mutex> lock(allocation_mutex_);
+    while (i < kContexts && allocated_[i]) ++i;
+    if (i == kContexts) return std::nullopt;
+    allocated_[i] = true;
+    const uint64_t now = ++counters_.contexts;
+    if (now > counters_.peak_contexts) counters_.peak_contexts = now;
   }
-  return std::nullopt;
+  State& s = states_[i];
+  std::lock_guard<std::mutex> context(s.mutex);
+  reset_locked(s);
+  std::memset(context_memory(i), 0, kXmaContextBytes);
+  return array_ + i * kXmaContextBytes;
 }
 
 bool XmaDecoder::release(uint32_t address) {
-  std::lock_guard<std::mutex> lock(mutex_);
   const uint32_t at = address - array_;
   if (array_ == 0 || at % kXmaContextBytes != 0 || at / kXmaContextBytes >= kContexts) return false;
-  State& s = states_[at / kXmaContextBytes];
+  const uint32_t i = at / kXmaContextBytes;
+  State& s = states_[i];
   std::lock_guard<std::mutex> context(s.mutex);
-  if (!s.allocated) return false;
-  s.allocated = false;
+  std::lock_guard<std::mutex> lock(allocation_mutex_);
+  if (!allocated_[i]) return false;
+  allocated_[i] = false;
+  --counters_.contexts;
   reset_locked(s);
-  std::memset(context_memory(at / kXmaContextBytes), 0, kXmaContextBytes);
-  --stats_.contexts;
+  std::memset(context_memory(i), 0, kXmaContextBytes);
   return true;
 }
 
@@ -92,14 +95,22 @@ void XmaDecoder::write_register(uint32_t offset, uint32_t value) {
   } else if (const auto first_cleared = bank(kRegClear)) {
     each(*first_cleared, [this](uint32_t i) { clear(i); });
   } else {
-    std::lock_guard<std::mutex> lock(mutex_);
-    ++stats_.unsupported_writes;
+    ++counters_.unsupported_writes;
   }
 }
 
 XmaStats XmaDecoder::stats() const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return stats_;
+  XmaStats s;
+  s.contexts = counters_.contexts;
+  s.peak_contexts = counters_.peak_contexts;
+  s.kicks = counters_.kicks;
+  s.frames = counters_.frames;
+  s.failed = counters_.failed;
+  s.corrupt = counters_.corrupt;
+  s.loops = counters_.loops;
+  s.busy_us = counters_.busy_us;
+  s.unsupported_writes = counters_.unsupported_writes;
+  return s;
 }
 
 void XmaDecoder::reset_locked(State& s) {
@@ -126,10 +137,7 @@ void XmaDecoder::clear(uint32_t index) {
 void XmaDecoder::kick(uint32_t index) {
   if (array_ == 0) return;
   State& s = states_[index];
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    ++stats_.kicks;
-  }
+  ++counters_.kicks;
   const auto before = std::chrono::steady_clock::now();
   {
     std::lock_guard<std::mutex> lock(s.mutex);
@@ -137,8 +145,7 @@ void XmaDecoder::kick(uint32_t index) {
     decode_locked(s, context_memory(index));
   }
   const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - before);
-  std::lock_guard<std::mutex> lock(mutex_);
-  stats_.busy_us += static_cast<uint64_t>(us.count());
+  counters_.busy_us += static_cast<uint64_t>(us.count());
 }
 
 const uint8_t* XmaDecoder::input_buffer(const XmaContext& c, int i) const {
@@ -171,8 +178,7 @@ bool XmaDecoder::next_frame_locked(State& s, XmaContext& c) {
   }
   if (read == XmaRead::Corrupt) {
     move_to(frame.next);
-    std::lock_guard<std::mutex> lock(mutex_);
-    ++stats_.corrupt;
+    ++counters_.corrupt;
     s.pcm = XmaPcm{};
     s.subframes = 0;
     return true;
@@ -193,10 +199,9 @@ bool XmaDecoder::next_frame_locked(State& s, XmaContext& c) {
   } else {
     move_to(frame.next);
   }
-  std::lock_guard<std::mutex> lock(mutex_);
-  ++stats_.frames;
-  if (!ok) ++stats_.failed;
-  if (loop) ++stats_.loops;
+  ++counters_.frames;
+  if (!ok) ++counters_.failed;
+  if (loop) ++counters_.loops;
   return true;
 }
 

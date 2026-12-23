@@ -25,6 +25,7 @@ constexpr uint32_t kStackSize = 0x40000;
 constexpr uint64_t kWavFlushPeriods = 188;       // about once a second
 constexpr uint64_t kMaxSilencePeriods = 188 * 10;  // a stall longer than 10 s is not written out in full
 constexpr uint32_t kLoggedStalls = 10;
+constexpr std::chrono::milliseconds kUnregisterWait{100};
 }  // namespace
 
 AudioDriver::AudioDriver(Kernel& k) : kernel_(k) {}
@@ -48,20 +49,27 @@ void AudioDriver::set_volume(float volume) {
   volume_ = volume;
 }
 
+void AudioDriver::set_enabled(bool enabled) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  enabled_ = enabled;
+}
+
 std::optional<uint32_t> AudioDriver::register_client(uint32_t callback, uint32_t argument) {
   const uint32_t word = kernel_.pool_alloc(4, 0x41554449 /* "AUDI" */);
   if (word == 0) return std::nullopt;
   *kernel_.memory().translate<runtime::be<uint32_t>>(word) = argument;
   std::lock_guard<std::mutex> lock(mutex_);
   const auto it = std::find_if(clients_.begin(), clients_.end(), [](const Client& c) { return !c.used; });
-  if (it == clients_.end() || !start_thread_locked()) {
+  if (it == clients_.end() || (enabled_ && !start_thread_locked())) {
     kernel_.pool_free(word);
     return std::nullopt;
   }
   *it = Client{true, callback, word, {}};
-  ever_registered_ = true;
-  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-  std::fprintf(stderr, "[audio] render driver client registered at %.3f\n", now);
+  if (enabled_) {
+    ever_registered_ = true;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "[audio] render driver client registered at %.3f\n", now);
+  }
   cv_.notify_all();
   return kHandleBase | static_cast<uint32_t>(it - clients_.begin());
 }
@@ -71,9 +79,11 @@ bool AudioDriver::unregister_client(uint32_t handle) {
   std::unique_lock<std::mutex> lock(mutex_);
   if (index >= kMaxClients || !clients_[index].used) return false;
   clients_[index].used = false;
-  if (current_thread() != guest_thread_.get())
-    idle_cv_.wait(lock, [&] { return running_callback_ != index; });
-  kernel_.pool_free(clients_[index].argument_word);
+  // Waits for a running callback, but not forever: the caller may hold a lock that callback is waiting for.
+  const bool idle = current_thread() == guest_thread_.get() ||
+                    idle_cv_.wait_for(lock, kUnregisterWait, [&] { return running_callback_ != index; });
+  // A callback still running may read its argument word: that word is then left allocated.
+  if (idle && current_thread() != guest_thread_.get()) kernel_.pool_free(clients_[index].argument_word);
   clients_[index] = Client{};
   return true;
 }
@@ -95,7 +105,8 @@ bool AudioDriver::submit(uint32_t handle, std::span<const std::byte> samples) {
 bool AudioDriver::has_pending_work(const std::vector<WaitInfo>& waits) const {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (std::none_of(clients_.begin(), clients_.end(), [](const Client& c) { return c.used; })) return false;
+    if (!started_ || std::none_of(clients_.begin(), clients_.end(), [](const Client& c) { return c.used; }))
+      return false;
   }
   const uint32_t token = token_.load();
   return std::none_of(waits.begin(), waits.end(), [token](const WaitInfo& w) {

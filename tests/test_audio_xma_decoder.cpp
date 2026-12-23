@@ -3,10 +3,15 @@
 // decoder that reads the frame's id back instead of decoding audio.
 #include <catch2/catch_test_macros.hpp>
 
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "runtime/audio/mix.h"
@@ -295,4 +300,37 @@ TEST_CASE("a refused frame is silence; without a backend everything is", "[unit]
   CHECK(r.sample(8, 0) == 0);
   CHECK(r.load().output_write_offset == 12);  // consumed all the same
   CHECK_FALSE(r.load().input_valid[0]);
+}
+
+// Contexts are created and released while others decode and while the statistics are read, from different guest
+// threads: none of these may wait for another in a circle. In a child process, so a deadlock fails instead of
+// hanging the run.
+TEST_CASE("allocating, decoding and reading statistics at once never deadlock", "[unit][audio][xma]") {
+  const pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(60);
+    Rig r;
+    const auto data = xma_packets(frames(1, 12));
+    std::atomic<bool> done{false};
+    std::thread allocator([&] {
+      while (!done) {
+        const auto a = r.xma.allocate();
+        if (a) (void)r.xma.release(*a);
+        (void)r.xma.stats();
+      }
+    });
+    for (int i = 0; i < 3000; ++i) {
+      r.prepare(data, 31);
+      r.kick();
+      r.write(XmaDecoder::kRegClear, r.index());
+    }
+    done = true;
+    allocator.join();
+    ::_exit(0);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFEXITED(status));
+  CHECK(WEXITSTATUS(status) == 0);
 }

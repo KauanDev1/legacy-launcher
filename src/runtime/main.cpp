@@ -8,7 +8,7 @@
 //        [--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>]
 //        [--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] [--dump-shaders]
 //        [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...
-//        [--answer <n>] [--remote <fifo>] [--audio sdl|null] [--audio-wav <wav>] [--volume <0-100>]
+//        [--answer <n>] [--remote <fifo>] [--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>]
 // --trace-imports logs every import call (runtime/kernel/trace.h) to --trace-file, or stderr without one; the
 // launcher always passes --trace-file, which alone does nothing. --trace-gpu logs the GPU's PM4 packets, draws,
 // swaps and per-second counters (runtime/gpu/gpu_system.h) to --gpu-trace-file, or stderr without one (capped at
@@ -42,8 +42,9 @@
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
 // thread and taken by one watcher thread (sigwait). The orderly exit is bounded: a second signal, or 5 s, ends the
 // process at once ("[game] shutdown timed out"). --gpu test-stall (tests only) hangs the GPU thread in its first swap.
-// --audio picks the sound output: sdl (the default with a window; runtime/audio/sdl_output.h) or null (the default
-// with --headless: no device, the guest still mixes at real time). Without a usable audio device the game runs
+// --audio picks the sound output: sdl (the default with a window; runtime/audio/sdl_output.h), null (the default
+// with --headless: no device, the guest still mixes at real time) or off (the guest's sound callback never runs, so
+// nothing is mixed or decoded). Without a usable audio device the game runs
 // silent after one warning. --audio-wav <wav> (a diagnostic) also writes the final mix, 48 kHz 16-bit stereo, to a
 // file; --volume <0-100> scales the mix (default 100). The exit report adds "[audio] ..." lines.
 // Exit codes: 0 ok (also: window closed by the user, SIGTERM/SIGINT/SIGHUP), 2 usage/load error (also: no usable
@@ -140,7 +141,7 @@ int usage(const char* msg) {
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
                "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>] "
-               "[--audio sdl|null] [--audio-wav <wav>] [--volume <0-100>]\n");
+               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>]\n");
   return kExitUsage;
 }
 
@@ -580,7 +581,7 @@ int main(int argc, char** argv) {
     } else if (a == "--audio") {
       if (i + 1 >= argc) return usage("missing value for --audio");
       opt.audio = argv[++i];
-      if (opt.audio != "sdl" && opt.audio != "null") return usage("--audio must be sdl or null");
+      if (opt.audio != "sdl" && opt.audio != "null" && opt.audio != "off") return usage("--audio must be sdl, null or off");
     } else if (a == "--volume") {
       if (i + 1 >= argc) return usage("missing value for --volume");
       const std::string v = argv[++i];
@@ -755,6 +756,7 @@ int main(int argc, char** argv) {
   }
   lr::kernel::AudioDriver& audio = lr::kernel::kernel().audio();
   audio.set_volume(static_cast<float>(opt.volume) / 100.0f);
+  audio.set_enabled(opt.audio != "off");
   if (!opt.audio_wav.empty()) {
     if (auto r = audio.open_wav(opt.audio_wav); !r) {
       std::fprintf(stderr, "error: %s\n", r.error().message.c_str());

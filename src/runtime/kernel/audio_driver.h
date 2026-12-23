@@ -61,12 +61,14 @@ class AudioDriver {
   void set_output(std::unique_ptr<audio::Output> output);
   Result<void> open_wav(const std::filesystem::path& path);
   void set_volume(float volume);
+  // false (--audio off): clients are accepted and never called, so the guest mixes and decodes nothing.
+  void set_enabled(bool enabled);
 
   // Starts calling callback(&argument) (r3 points at a guest word holding `argument`, as the console) and returns
   // the client's handle; nullopt when all kMaxClients are taken or guest memory is out.
   std::optional<uint32_t> register_client(uint32_t callback, uint32_t argument);
-  // Once it returns, the client's callback is not running (unless called from the callback itself) and is never
-  // called again. false for a handle that is not registered.
+  // Once it returns, the client's callback is never called again; a running one is waited for, up to 100 ms (the
+  // caller may hold a lock the callback wants). false for a handle that is not registered.
   bool unregister_client(uint32_t handle);
   // Queues one render frame (audio::kRenderFrameBytes of guest memory). false for a handle that is not registered.
   bool submit(uint32_t handle, std::span<const std::byte> samples);
@@ -104,6 +106,7 @@ class AudioDriver {
   std::unique_ptr<audio::Output> output_;
   std::optional<audio::WavWriter> wav_;
   float volume_ = 1.0f;
+  bool enabled_ = true;
   AudioStats stats_;
   bool ever_registered_ = false;
   bool output_primed_ = false;

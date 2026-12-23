@@ -1412,11 +1412,14 @@ o papel do driver de render do console (`runtime/kernel/audio_driver.h`, `export
   depois do outro. Vira estéreo na hora (ITU: centro e traseiros a -3 dB, LFE fora, saturação em ±1; NaN e infinito
   contam como silêncio, `runtime/audio/mix.h`) e entra na fila do cliente (no máximo 32 quadros). A cada período a
   thread soma um quadro de cada cliente e escreve na saída; sem quadro, silêncio.
-- `XAudioUnregisterRenderDriverClient`: só volta quando o callback não está rodando, e ele não é mais chamado.
+- `XAudioUnregisterRenderDriverClient`: o callback não é mais chamado; o que estiver rodando é esperado por até
+  100 ms (quem chama pode segurar um lock que o callback quer).
 - **Saída** (`runtime/audio/output.h`): com janela, um dispositivo SDL2 (48 kHz estéreo float, períodos de 512
   amostras, `runtime/audio/sdl_output.cpp`, compilado pelo template junto com o `main.cpp` porque o `lr_runtime_core`
   não liga o SDL). Sem janela não há dispositivo: o callback corre igual, em tempo real. `--audio sdl|null` escolhe;
-  sem dispositivo utilizável o jogo segue mudo com um aviso. `--volume 0-100` (100 por padrão: ganho unitário).
+  sem dispositivo utilizável o jogo segue mudo com um aviso. `--audio off` não chama o callback (nada é misturado nem
+  decodificado: o comportamento de antes, e a base para medir o custo). `--volume 0-100` (100 por padrão: ganho
+  unitário).
 - **Impasse**: a thread de áudio é um sinalizador do host, então conta como trabalho pendente enquanto há cliente e
   ela mesma não está numa espera infinita (`AudioDriver::has_pending_work`).
 - **Fim do processo**: ninguém espera a thread; o relatório de saída completa o WAV e imprime
