@@ -6,7 +6,8 @@
 // src/runtime/gpu/vk/edram.cpp; tests/support/xenos_tiling.h is an independent CPU reference of the tiling.
 //
 // One invocation per destination pixel (x, y) of the rectangle; source pixel = destination pixel (Direct3D 9 gives
-// one rectangle for both, Xenia xenos.h notes). Every write is bounds-checked against the staging range, which the
+// one rectangle for both, Xenia xenos.h notes). With an internal resolution scale the source has scale x scale host
+// pixels per pixel: colour is their average, depth and stencil one of them (the middle one). Every write is bounds-checked against the staging range, which the
 // host clamps to guest memory, so a guest-controlled base, pitch or size never writes outside it.
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -32,7 +33,7 @@ layout(set = 0, binding = 2, std430) buffer Destination { uint words[]; } u_dst;
 // Must match ResolvePush in edram.cpp.
 layout(push_constant) uniform Params {
   uvec4 rect;          // x0, y0, width, height of the rectangle, in pixels
-  uvec2 src_size;      // host image size; pixels past it are skipped
+  uvec2 src_size;      // source surface size in guest pixels; pixels past it are skipped
   uint dest_pitch;     // RB_COPY_DEST_PITCH.copy_dest_pitch rounded up to 32, in pixels
   uint pack;           // kPack* below
   uint endian;         // RB_COPY_DEST_INFO.copy_dest_endian (Endian128 0..4)
@@ -43,6 +44,7 @@ layout(push_constant) uniform Params {
   uint dst_lo;         // byte offset, from the destination base, of u_dst.words[0]
   uint dst_bytes;      // bytes of u_dst that mirror guest memory; writes past them are dropped
   uint depth_format;   // RB_DEPTH_INFO.depth_format: 0 D24S8 (unorm), 1 D24FS8 (20e4 float)
+  uint scale;          // host pixels per guest pixel on each side
 } u_p;
 
 // Destination packings (u_p.pack).
@@ -99,8 +101,9 @@ uint float_to_20e4(float f) {
   return min(v >> 3u, 0xFFFFFFu);
 }
 
-uvec2 source_words(ivec2 p) {
+uvec2 source_words(ivec2 pixel) {
   int s = int(u_p.samples & 0xFFu);
+  ivec2 p = pixel * int(u_p.scale) + int(u_p.scale / 2u);
 #if LR_RESOLVE_MS
   float d = texelFetch(u_depth, p, s).r;
   uint st = texelFetch(u_stencil, p, s).r;
@@ -112,7 +115,8 @@ uvec2 source_words(ivec2 p) {
   return uvec2((d24 << 8u) | (st & 0xFFu), 0u);
 }
 #else
-vec4 source_color(ivec2 p) {
+// One host pixel, its selected samples averaged.
+vec4 host_color(ivec2 p) {
 #if LR_RESOLVE_MS
   vec4 sum = vec4(0.0);
   uint n = clamp(u_p.sample_count, 1u, 4u);
@@ -121,6 +125,15 @@ vec4 source_color(ivec2 p) {
 #else
   return texelFetch(u_color, p, 0);
 #endif
+}
+
+vec4 source_color(ivec2 pixel) {
+  if (u_p.scale == 1u) return host_color(pixel);
+  ivec2 first = pixel * int(u_p.scale);
+  vec4 sum = vec4(0.0);
+  for (int y = 0; y < int(u_p.scale); ++y)
+    for (int x = 0; x < int(u_p.scale); ++x) sum += host_color(first + ivec2(x, y));
+  return sum / float(u_p.scale * u_p.scale);
 }
 
 uvec2 source_words(ivec2 p) {

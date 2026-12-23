@@ -434,3 +434,16 @@ Formato: o quê, por quê, custo se estiver errada.
 - Custo se errado: 1 MiB a mais; uma leitura concorrente com uma liberação vê a página como estava ou já liberada, como
   antes com o lock.
 
+### M25. Escala de resolução interna de 1 a 3 (2026-12-23)
+- O quê: os render targets do host podem ter 2× ou 3× o tamanho do convidado em cada lado (`resolution_scale`); o
+  convidado continua vendo 1280×720. O endereçamento da EDRAM, a posse de tiles, as limpezas e os retângulos de resolve
+  ficam em pixels do convidado; transferências preservam a posição de cada pixel do host; o resolve faz a média por
+  pixel (cor) ou toma um (profundidade e estêncil) antes de escrever na memória; só a imagem apresentada fica grande.
+- Só a imagem apresentada tem cópia em escala, e não as texturas que o convidado resolve para amostrar depois. Nos
+  quadros registrados do jogo (menus, mundo, inventário, pausa) o único resolve é o do front buffer; ao salvar há mais
+  quatro, da miniatura (o quadro inteiro e as reduções para 256, 128 e 64), que funcionam em 1x. Custo se errado: um
+  efeito que desenhe de volta uma textura de tela sairia certo, mas com a nitidez de 1x.
+- Imagens cortadas em 2048 linhas do convidado em escala, em vez de crescer sob demanda: o convidado não diz a altura
+  da superfície e crescer exigiria recriar imagem, framebuffer e descritores no meio do quadro. Custo se errado: um
+  desenho ou limpeza abaixo da linha 2048 de uma superfície estreita seria ignorado, só em escala 2 ou 3.
+

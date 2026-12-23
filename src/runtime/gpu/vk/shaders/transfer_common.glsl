@@ -8,6 +8,7 @@ layout(push_constant) uniform Transfer {
   uint tile_width;                     // samples per tile row: 80, or 40 for 64bpp
   uint stencil_bit;                    // transfer_depth_bits: the bit this pass writes; 8: none (depth and zero stencil)
   uint src_format, dst_format;         // colour: the guest formats
+  uint scale;                          // host pixels per guest pixel on each side (the internal resolution scale)
 } u;
 
 // Where the host keeps each guest sample (RenderTarget::host_sample).
@@ -15,7 +16,9 @@ const uint kMode1x = 0u, kMode2x = 1u, kMode2xOn4x = 2u, kMode4x = 3u;
 
 // The source pixel and host sample at the EDRAM address of this invocation's sample.
 void source_sample(out ivec2 pixel, out int host_sample) {
-  const uvec2 p = uvec2(gl_FragCoord.xy);
+  // The mapping is between guest pixels; a host pixel keeps its place inside them.
+  const uvec2 host = uvec2(gl_FragCoord.xy);
+  const uvec2 p = host / u.scale, sub = host % u.scale;
   const uint h = uint(gl_SampleID);
   uvec2 s = p;
   if (u.dst_mode == kMode2x) s.y = p.y * 2u + 1u - h;
@@ -38,5 +41,5 @@ void source_sample(out ivec2 pixel, out int host_sample) {
     host_sample = int((s.x & 1u) + (s.y & 1u) * 2u);
     s >>= 1;
   }
-  pixel = ivec2(s);
+  pixel = ivec2(s * u.scale + sub);
 }

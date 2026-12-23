@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -134,7 +135,7 @@ struct ColorCase {
 
 // Draws the whole target with one colour into the host samples of guest_mask (blit.vert + clear.frag).
 void draw_samples(const lr::gpu::vk::Device& dev, const RenderTarget& rt, uint32_t guest_mask,
-                  const std::array<float, 4>& color) {
+                  const std::array<float, 4>& color, std::optional<VkRect2D> only = std::nullopt) {
   const VkDevice d = dev.device();
   auto module = [&](const char* name) {
     for (std::size_t i = 0; i < lr::gpu::vk::shaders::kBuiltinShaderCount; ++i) {
@@ -172,8 +173,9 @@ void draw_samples(const lr::gpu::vk::Device& dev, const RenderTarget& rt, uint32
   VkPipelineInputAssemblyStateCreateInfo ia =
       make<VkPipelineInputAssemblyStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
   ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-  VkViewport viewport{0.0f, 0.0f, float(rt.width), float(rt.height), 0.0f, 1.0f};
-  VkRect2D scissor{{0, 0}, {rt.width, rt.height}};
+  VkViewport viewport{0.0f, 0.0f, float(rt.host_width()), float(rt.host_height()), 0.0f, 1.0f};
+  const VkRect2D whole{{0, 0}, {rt.host_width(), rt.host_height()}};
+  const VkRect2D scissor = only.value_or(whole);
   VkPipelineViewportStateCreateInfo vp =
       make<VkPipelineViewportStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO);
   vp.viewportCount = vp.scissorCount = 1;
@@ -224,7 +226,7 @@ void draw_samples(const lr::gpu::vk::Device& dev, const RenderTarget& rt, uint32
   VkRenderPassBeginInfo rpbi = make<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
   rpbi.renderPass = rt.render_pass;
   rpbi.framebuffer = rt.framebuffer;
-  rpbi.renderArea = scissor;
+  rpbi.renderArea = whole;
   vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
   vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, color.data());
@@ -813,6 +815,327 @@ TEST_CASE("surfaces of different pitch share tiles by their EDRAM address", "[un
     CHECK(px[239] == 0xAAu);
     CHECK(px[240] == 0xBBu);  // tile 3 is the fourth of the first row here
     CHECK(px[15 * 320 + 319] == 0xBBu);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+// --- internal resolution scale (ADR 0005 M25) ---------------------------------------------------------------------
+
+namespace {
+
+// The host pixels of a single-sampled render target, row-major, 4 bytes each (the image stays in GENERAL).
+std::vector<uint32_t> read_host(const lr::gpu::vk::Device& dev, const RenderTarget& rt) {
+  const VkDevice d = dev.device();
+  const VkDeviceSize bytes = VkDeviceSize{rt.host_width()} * rt.host_height() * 4;
+  VkBufferCreateInfo bci = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
+  bci.size = bytes;
+  bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  VkBuffer buffer = VK_NULL_HANDLE;
+  EDRAM_VK(vkCreateBuffer(d, &bci, nullptr, &buffer));
+  VkMemoryRequirements req{};
+  vkGetBufferMemoryRequirements(d, buffer, &req);
+  VkPhysicalDeviceMemoryProperties props{};
+  vkGetPhysicalDeviceMemoryProperties(dev.physical_device(), &props);
+  const VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  VkMemoryAllocateInfo mai = make<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+  mai.allocationSize = req.size;
+  for (uint32_t i = 0; i < props.memoryTypeCount; ++i)
+    if ((req.memoryTypeBits & (1u << i)) && (props.memoryTypes[i].propertyFlags & want) == want) {
+      mai.memoryTypeIndex = i;
+      break;
+    }
+  VkDeviceMemory memory = VK_NULL_HANDLE;
+  EDRAM_VK(vkAllocateMemory(d, &mai, nullptr, &memory));
+  EDRAM_VK(vkBindBufferMemory(d, buffer, memory, 0));
+  VkCommandPoolCreateInfo cpci = make<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+  cpci.queueFamilyIndex = dev.graphics_family();
+  VkCommandPool pool = VK_NULL_HANDLE;
+  EDRAM_VK(vkCreateCommandPool(d, &cpci, nullptr, &pool));
+  VkCommandBufferAllocateInfo cbai = make<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+  cbai.commandPool = pool;
+  cbai.commandBufferCount = 1;
+  VkCommandBuffer cmd = VK_NULL_HANDLE;
+  EDRAM_VK(vkAllocateCommandBuffers(d, &cbai, &cmd));
+  VkCommandBufferBeginInfo begin = make<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+  EDRAM_VK(vkBeginCommandBuffer(cmd, &begin));
+  VkBufferImageCopy copy{};
+  copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  copy.imageExtent = {rt.host_width(), rt.host_height(), 1};
+  vkCmdCopyImageToBuffer(cmd, rt.image, VK_IMAGE_LAYOUT_GENERAL, buffer, 1, &copy);
+  EDRAM_VK(vkEndCommandBuffer(cmd));
+  VkSubmitInfo si = make<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+  si.commandBufferCount = 1;
+  si.pCommandBuffers = &cmd;
+  EDRAM_VK(vkQueueSubmit(dev.graphics_queue(), 1, &si, VK_NULL_HANDLE));
+  EDRAM_VK(vkQueueWaitIdle(dev.graphics_queue()));
+  void* map = nullptr;
+  EDRAM_VK(vkMapMemory(d, memory, 0, bytes, 0, &map));
+  std::vector<uint32_t> out(bytes / 4);
+  std::memcpy(out.data(), map, bytes);
+  vkDestroyCommandPool(d, pool, nullptr);
+  vkDestroyBuffer(d, buffer, nullptr);
+  vkFreeMemory(d, memory, nullptr);
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a scaled surface keeps guest sizes and a taller one is cut", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    auto e = Edram::create(h.value().device(), nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    CHECK(e.value()->scale() == scale);
+    RegisterFile regs;
+    set_surface(regs, 160, edram::kMsaa1x);
+    auto rt = e.value()->bind(regs, 0);
+    REQUIRE(rt.ok());
+    CHECK(rt.value()->width == 160);
+    CHECK(rt.value()->scale == scale);
+    CHECK(rt.value()->host_width() == 160 * scale);
+    // The EDRAM holds 8192 rows at this pitch: an image that tall, times the scale, would not fit the device.
+    CHECK(rt.value()->height == edram::kScaledMaxHeight);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("a resolution scale outside 1 to 3 is refused", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  CHECK_FALSE(Edram::create(h.value().device(), nullptr, nullptr, 0).ok());
+  CHECK_FALSE(Edram::create(h.value().device(), nullptr, nullptr, 4).ok());
+}
+
+TEST_CASE("clears on a scaled surface resolve to the 1x guest bytes", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    INFO("scale " << scale);
+    auto e = Edram::create(h.value().device(), nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    Edram& edram_ = *e.value();
+    constexpr uint32_t kPitch = 64, kDestBase = 0x40000;
+    RegisterFile regs;
+    set_surface(regs, kPitch, edram::kMsaa1x);
+    regs.write(reg::RB_COLOR_INFO, 0x40);
+    Guest g(kGuestSize);
+    MemoryAccess mem = g.access();
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, true, false, 3));
+    regs.write(reg::RB_COLOR_CLEAR, 0x80FF4020u);
+    set_scissor(regs, 0, 0, kPitch, 64);
+    REQUIRE(edram_.clear(regs).ok());
+    regs.write(reg::RB_COLOR_CLEAR, 0x11223344u);
+    set_scissor(regs, 16, 8, 48, 40);
+    REQUIRE(edram_.clear(regs).ok());
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, false, false, 0));
+    set_scissor(regs, 8, 8, 56, 48);
+    set_dest(regs, kDestBase, kPitch, 64, edram::kDest_8_8_8_8, lr::gpu::pm4::kEndian8in32);
+    REQUIRE(edram_.resolve(regs, mem).ok());
+
+    std::vector<uint8_t> want(kGuestSize, kSentinel);
+    for (uint32_t y = 8; y < 48; ++y)
+      for (uint32_t x = 8; x < 56; ++x) {
+        const bool inner = x >= 16 && x < 48 && y < 40;
+        put_word(want, kDestBase + lr::testing::xenos_tiled_offset_2d(x, y, kPitch, 2),
+                 lr::gpu::pm4::gpu_swap(inner ? 0x11223344u : 0x80FF4020u, lr::gpu::pm4::kEndian8in32));
+      }
+    INFO("first difference: " << first_difference(g.bytes, want));
+    CHECK(g.bytes == want);
+    // The host image holds the same picture, `scale` times larger.
+    auto rt = edram_.bind(regs, 0);
+    REQUIRE(rt.ok());
+    const std::vector<uint32_t> host = read_host(h.value().device(), *rt.value());
+    const uint32_t w = rt.value()->host_width();
+    for (uint32_t gy : {0u, 8u, 39u, 40u, 63u})
+      for (uint32_t gx : {0u, 15u, 16u, 47u, 48u, 63u})
+        for (uint32_t sub = 0; sub < scale; ++sub) {
+          INFO(gx << "," << gy << " sub " << sub);
+          const bool inner = gx >= 16 && gx < 48 && gy >= 8 && gy < 40;
+          CHECK(host[(gy * scale + sub) * w + gx * scale + sub] == (inner ? 0x11223344u : 0x80FF4020u));
+        }
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("a resolve of a scaled surface averages the host pixels of each pixel", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    INFO("scale " << scale);
+    const auto& dev = h.value().device();
+    auto e = Edram::create(dev, nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    Edram& edram_ = *e.value();
+    constexpr uint32_t kPitch = 32, kDestBase = 0x20000;
+    RegisterFile regs;
+    set_surface(regs, kPitch, edram::kMsaa1x);
+    auto rt = edram_.bind(regs, 0);
+    REQUIRE(rt.ok());
+    // One host pixel of guest pixel (0, 0), and all of guest pixel (1, 0).
+    draw_samples(dev, *rt.value(), 1, {180.0f / 255.0f, 0, 0, 0}, VkRect2D{{0, 0}, {1, 1}});
+    draw_samples(dev, *rt.value(), 1, {180.0f / 255.0f, 0, 0, 0}, VkRect2D{{int32_t(scale), 0}, {scale, scale}});
+    Guest g(kGuestSize);
+    MemoryAccess mem = g.access();
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, false, false, 0));
+    set_scissor(regs, 0, 0, kPitch, 8);
+    set_dest(regs, kDestBase, kPitch, 32, edram::kDest_8_8_8_8, lr::gpu::pm4::kEndianNone);
+    REQUIRE(edram_.resolve(regs, mem).ok());
+    auto word = [&](uint32_t x, uint32_t y) {
+      uint32_t w = 0;
+      std::memcpy(&w, g.bytes.data() + kDestBase + lr::testing::xenos_tiled_offset_2d(x, y, kPitch, 2), 4);
+      return w;
+    };
+    CHECK(word(0, 0) == 180u / (scale * scale));
+    CHECK(word(1, 0) == 180u);
+    CHECK(word(2, 0) == 0u);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("a depth resolve of a scaled surface takes one value of each pixel", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    const uint32_t format = GENERATE(edram::kDepth_D24S8, edram::kDepth_D24FS8);
+    INFO("scale " << scale << ", depth format " << format);
+    auto e = Edram::create(h.value().device(), nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    constexpr uint32_t kPitch = 32, kDestBase = 0x20000;
+    RegisterFile regs;
+    set_surface(regs, kPitch, edram::kMsaa1x);
+    regs.write(reg::RB_DEPTH_INFO, 0x100 | (format << 16));
+    Guest g(kGuestSize);
+    MemoryAccess mem = g.access();
+    const uint32_t clear = format == edram::kDepth_D24S8 ? 0x8000005Au : 0xE000005Au;
+    regs.write(reg::RB_DEPTH_CLEAR, clear);
+    regs.write(reg::RB_COPY_CONTROL, copy_control(edram::kDepthSlot, 0, false, true, 3));
+    set_scissor(regs, 0, 0, kPitch, 32);
+    REQUIRE(e.value()->clear(regs).ok());
+    regs.write(reg::RB_COPY_CONTROL, copy_control(edram::kDepthSlot, 0, false, false, 0));
+    set_dest(regs, kDestBase, kPitch, 32, edram::kDest_8_8_8_8, lr::gpu::pm4::kEndianNone);
+    REQUIRE(e.value()->resolve(regs, mem).ok());
+    for (uint32_t y : {0u, 9u, 31u})
+      for (uint32_t x : {0u, 17u, 31u}) {
+        uint32_t w = 0;
+        std::memcpy(&w, g.bytes.data() + kDestBase + lr::testing::xenos_tiled_offset_2d(x, y, kPitch, 2), 4);
+        INFO(x << "," << y);
+        CHECK(w == clear);
+      }
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("transfers between scaled surfaces keep every host pixel in its place", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    INFO("scale " << scale);
+    const auto& dev = h.value().device();
+    auto e = Edram::create(dev, nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    Edram& edram_ = *e.value();
+    RegisterFile regs;
+    set_surface(regs, 160, edram::kMsaa1x);
+    auto a = edram_.bind(regs, 0);
+    REQUIRE(a.ok());
+    REQUIRE(edram_.own(*a.value(), 0, 16).ok());
+    // Guest pixel (81, 3) is tile 1 of the first row: a different colour in each of its host pixels.
+    for (uint32_t sy = 0; sy < scale; ++sy)
+      for (uint32_t sx = 0; sx < scale; ++sx)
+        draw_samples(dev, *a.value(), 1, {float(1 + sy * scale + sx) / 255.0f, 0, 0, 0},
+                     VkRect2D{{int32_t(81 * scale + sx), int32_t(3 * scale + sy)}, {1, 1}});
+    // At pitch 320 tile 1 of the first row is still pixels 80..159 of it; at pitch 80 it is the second row.
+    for (const uint32_t pitch : {320u, 80u}) {
+      INFO("pitch " << pitch);
+      set_surface(regs, pitch, edram::kMsaa1x);
+      auto b = edram_.bind(regs, 0);
+      REQUIRE(b.ok());
+      REQUIRE(edram_.own(*b.value(), 0, 32).ok());
+      const std::vector<uint32_t> px = read_host(dev, *b.value());
+      const uint32_t gx = pitch == 320 ? 81 : 1, gy = pitch == 320 ? 3 : 19;
+      for (uint32_t sy = 0; sy < scale; ++sy)
+        for (uint32_t sx = 0; sx < scale; ++sx) {
+          INFO("sub " << sx << "," << sy);
+          CHECK(px[(gy * scale + sy) * b.value()->host_width() + gx * scale + sx] == 1 + sy * scale + sx);
+        }
+    }
+    CHECK(edram_.transfers() >= 2);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("a clear through a 4x surface reaches the scaled 1x surface on its tiles", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    INFO("scale " << scale);
+    auto e = Edram::create(h.value().device(), nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    Surfaces s(*e.value());
+    s.use(160, edram::kMsaa1x);
+    s.clear(0, 0, 160, 64, 0x11223344, 0x12345678);
+    s.use(80, edram::kMsaa4x);
+    s.clear(0, 0, 80, 16, 0xAABBCCDD, 0xFFFFFF5A);
+    s.use(160, edram::kMsaa1x);
+    const auto color = s.read(160, 64, 0), depth = s.read(160, 64, 4);
+    for (uint32_t y : {0u, 15u, 31u, 32u, 63u})
+      for (uint32_t x : {0u, 1u, 79u, 80u, 159u}) {
+        INFO(x << "," << y);
+        CHECK(color[y * 160 + x] == (y < 32 ? 0xAABBCCDDu : 0x11223344u));
+        CHECK(depth[y * 160 + x] == (y < 32 ? 0xFFFFFF5Au : 0x12345678u));
+      }
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("a scaled MSAA surface maps each sample's host pixels to the 1x surface", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    const uint32_t msaa = GENERATE(edram::kMsaa2x, edram::kMsaa4x);
+    INFO("scale " << scale << ", msaa " << msaa);
+    const auto& dev = h.value().device();
+    auto e = Edram::create(dev, nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    Edram& edram_ = *e.value();
+    const uint32_t sx = msaa == edram::kMsaa4x ? 2 : 1, samples = msaa == edram::kMsaa4x ? 4 : 2;
+    RegisterFile regs;
+    set_surface(regs, 160 / sx, msaa);
+    auto rt = edram_.bind(regs, 0);
+    REQUIRE(rt.ok());
+    REQUIRE(edram_.own(*rt.value(), 0, 16).ok());
+    // One host pixel (the last of guest pixel (3, 2)) of each sample, a value per sample.
+    const VkRect2D one{{int32_t(3 * scale + scale - 1), int32_t(2 * scale + scale - 1)}, {1, 1}};
+    for (uint32_t g = 0; g < samples; ++g)
+      draw_samples(dev, *rt.value(), 1u << g, {float(g + 1) / 255.0f, 0, 0, 0}, one);
+    set_surface(regs, 160, edram::kMsaa1x);
+    auto flat = edram_.bind(regs, 0);
+    REQUIRE(flat.ok());
+    REQUIRE(edram_.own(*flat.value(), 0, 32).ok());
+    const std::vector<uint32_t> px = read_host(dev, *flat.value());
+    const uint32_t width = flat.value()->host_width();
+    for (uint32_t g = 0; g < samples; ++g) {
+      // Xenos order: 2x top, bottom; 4x top-left, bottom-left, top-right, bottom-right.
+      const uint32_t gx = msaa == edram::kMsaa4x ? 3 * 2 + g / 2 : 3, gy = 2 * 2 + g % 2;
+      INFO("sample " << g);
+      CHECK(px[(gy * scale + scale - 1) * width + gx * scale + scale - 1] == g + 1);
+      CHECK(px[gy * scale * width + gx * scale] == 0);  // the other host pixels of that pixel stay
+    }
   }
   CHECK(vk_errors.errors.empty());
 }

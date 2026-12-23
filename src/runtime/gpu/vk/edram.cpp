@@ -72,8 +72,9 @@ struct ResolvePush {
   uint32_t dst_lo;
   uint32_t dst_bytes;
   uint32_t depth_format;
+  uint32_t scale;
 };
-static_assert(sizeof(ResolvePush) == 64);
+static_assert(sizeof(ResolvePush) == 68);
 
 // Must match the push constant block of transfer_common.glsl.
 struct TransferPush {
@@ -82,8 +83,9 @@ struct TransferPush {
   uint32_t tile_width;
   uint32_t stencil_bit;
   uint32_t src_format, dst_format;
+  uint32_t scale;
 };
-static_assert(sizeof(TransferPush) == 40);
+static_assert(sizeof(TransferPush) == 44);
 
 // kMode* of transfer_common.glsl.
 uint32_t transfer_mode(const RenderTarget& t) {
@@ -361,6 +363,7 @@ uint32_t RenderTarget::host_sample_mask(uint32_t guest_mask) const {
 struct Edram::Impl {
   const Device& device;
   const std::atomic<bool>* stop;
+  uint32_t scale = 1;  // host pixels per guest pixel, on each side
   std::unique_ptr<CommandStream> own_stream;  // tests: no shared stream, flushed after every operation
   CommandStream* stream = nullptr;
   VkCommandBuffer cmd = VK_NULL_HANDLE;  // the stream's, while an operation records
@@ -656,7 +659,12 @@ struct Edram::Impl {
     return true;
   }
 
-  // Draws `rects` (target pixels) of `target` from `source`. Recording, outside a render pass.
+  // A rectangle of guest pixels in the host image's.
+  VkRect2D scaled(const VkRect2D& r) const {
+    return {{r.offset.x * int32_t(scale), r.offset.y * int32_t(scale)}, {r.extent.width * scale, r.extent.height * scale}};
+  }
+
+  // Draws `rects` (target guest pixels) of `target` from `source`. Recording, outside a render pass.
   Result<void> transfer(const RenderTarget& source, const RenderTarget& target, const std::vector<VkRect2D>& rects) {
     LR_TRY_ASSIGN(set, transfer_set(source));
     ++transfer_count;
@@ -681,15 +689,15 @@ struct Edram::Impl {
     TransferPush push{target.key.base_tiles, pitch_tiles(target.key), transfer_mode(target),
                       source.key.base_tiles, pitch_tiles(source.key), transfer_mode(source),
                       is_64bpp(target.key) ? edram::kTileWidthSamples / 2 : edram::kTileWidthSamples,
-                      8, source.key.format, target.key.format};
+                      8, source.key.format, target.key.format, scale};
     if (source.format == target.format) push.src_format = push.dst_format;  // the host values as they are
     VkRenderPassBeginInfo rpbi = make<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
     rpbi.renderPass = target.render_pass;
     rpbi.framebuffer = target.framebuffer;
-    rpbi.renderArea = {{0, 0}, {target.width, target.height}};
+    rpbi.renderArea = {{0, 0}, {target.host_width(), target.host_height()}};
     vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transfer_layout, 0, 1, &set, 0, nullptr);
-    const VkViewport viewport{0.0f, 0.0f, float(target.width), float(target.height), 0.0f, 1.0f};
+    const VkViewport viewport{0.0f, 0.0f, float(target.host_width()), float(target.host_height()), 0.0f, 1.0f};
     for (const Pass& pass : passes) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
       vkCmdSetViewport(cmd, 0, 1, &viewport);
@@ -701,7 +709,8 @@ struct Edram::Impl {
       push.stencil_bit = pass.stencil_bit;
       vkCmdPushConstants(cmd, transfer_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
       for (const VkRect2D& r : rects) {
-        vkCmdSetScissor(cmd, 0, 1, &r);
+        const VkRect2D host = scaled(r);
+        vkCmdSetScissor(cmd, 0, 1, &host);
         vkCmdDraw(cmd, 3, 1, 0, 0);
       }
     }
@@ -857,13 +866,17 @@ struct Edram::Impl {
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(device.physical_device(), &props);
     t->key = key;
-    t->width = std::min(key.pitch, props.limits.maxImageDimension2D);
-    t->height = std::min(surface_height(key), props.limits.maxImageDimension2D);
+    // In guest pixels. Scaled, a narrow surface would otherwise be taller than the device's images: it is cut at
+    // kScaledMaxHeight rows, past anything a Direct3D surface reaches.
+    const uint32_t side = props.limits.maxImageDimension2D / scale;
+    t->scale = scale;
+    t->width = std::min(key.pitch, side);
+    t->height = std::min({surface_height(key), side, scale == 1 ? edram::kMaxHeight : edram::kScaledMaxHeight});
 
     VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
     ici.imageType = VK_IMAGE_TYPE_2D;
     ici.format = t->format;
-    ici.extent = {t->width, t->height, 1};
+    ici.extent = {t->host_width(), t->host_height(), 1};
     ici.mipLevels = 1;
     ici.arrayLayers = 1;
     ici.samples = t->samples;
@@ -950,8 +963,8 @@ struct Edram::Impl {
     fbci.renderPass = t->render_pass;
     fbci.attachmentCount = 1;
     fbci.pAttachments = &t->attachment_view;
-    fbci.width = t->width;
-    fbci.height = t->height;
+    fbci.width = t->host_width();
+    fbci.height = t->host_height();
     fbci.layers = 1;
     if (VkResult r = vkCreateFramebuffer(d, &fbci, nullptr, &t->framebuffer); r != VK_SUCCESS)
       return vk_error("vkCreateFramebuffer", r);
@@ -1022,7 +1035,7 @@ struct Edram::Impl {
     VkRenderPassBeginInfo rpbi = make<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
     rpbi.renderPass = t.render_pass;
     rpbi.framebuffer = t.framebuffer;
-    rpbi.renderArea = {{0, 0}, {t.width, t.height}};
+    rpbi.renderArea = {{0, 0}, {t.host_width(), t.host_height()}};
     vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
     VkClearAttachment ca{};
     ca.aspectMask = t.key.depth ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
@@ -1030,7 +1043,7 @@ struct Edram::Impl {
     ca.colorAttachment = 0;
     ca.clearValue = value;
     VkClearRect cr{};
-    cr.rect = {{int32_t(rect.x0), int32_t(rect.y0)}, {x1 - rect.x0, y1 - rect.y0}};
+    cr.rect = scaled({{int32_t(rect.x0), int32_t(rect.y0)}, {x1 - rect.x0, y1 - rect.y0}});
     cr.baseArrayLayer = 0;
     cr.layerCount = 1;
     vkCmdClearAttachments(cmd, 1, &ca, 1, &cr);
@@ -1072,7 +1085,8 @@ struct Edram::Impl {
     if (pack != kPack8888 || rt.samples != VK_SAMPLE_COUNT_1_BIT || rt.format != VK_FORMAT_R8G8B8A8_UNORM || r.x0 != 0 ||
         r.y0 != 0 || exp_bias != 0 || dest_pitch < r.x1)
       return {};
-    if (picture.image_width != r.x1 || picture.image_height != r.y1) {
+    const uint32_t host_w = r.x1 * scale, host_h = r.y1 * scale;
+    if (picture.image_width != host_w || picture.image_height != host_h) {
       if (picture.image) {
         // A presentation submitted earlier may still copy it: it goes once what is being recorded completed.
         stream->defer([allocator = device.allocator(), image = picture.image, alloc = picture.alloc] {
@@ -1084,7 +1098,7 @@ struct Edram::Impl {
       VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
       ici.imageType = VK_IMAGE_TYPE_2D;
       ici.format = VK_FORMAT_R8G8B8A8_UNORM;
-      ici.extent = {r.x1, r.y1, 1};
+      ici.extent = {host_w, host_h, 1};
       ici.mipLevels = ici.arrayLayers = 1;
       ici.samples = VK_SAMPLE_COUNT_1_BIT;
       ici.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -1094,8 +1108,8 @@ struct Edram::Impl {
       if (VkResult vr = vmaCreateImage(device.allocator(), &ici, &aci, &picture.image, &picture.alloc, nullptr);
           vr != VK_SUCCESS)
         return vk_error("vmaCreateImage (resolved picture)", vr);
-      picture.image_width = r.x1;
-      picture.image_height = r.y1;
+      picture.image_width = host_w;
+      picture.image_height = host_h;
     }
     auto barrier = [&](VkImageLayout from, VkImageLayout to, VkAccessFlags src, VkAccessFlags dst) {
       VkImageMemoryBarrier b = make<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
@@ -1112,7 +1126,7 @@ struct Edram::Impl {
     barrier(VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
     VkImageCopy copy{};
     copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.extent = {r.x1, r.y1, 1};
+    copy.extent = {host_w, host_h, 1};
     vkCmdCopyImage(cmd, rt.image, VK_IMAGE_LAYOUT_GENERAL, picture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     barrier(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_ACCESS_TRANSFER_READ_BIT);
@@ -1305,6 +1319,7 @@ struct Edram::Impl {
     push.dst_lo = uint32_t(lo);
     push.dst_bytes = uint32_t(len);
     push.depth_format = depth ? rt->key.format : 0;
+    push.scale = scale;
 
     const uint32_t pipeline = (depth ? 2 : 0) + (rt->samples != VK_SAMPLE_COUNT_1_BIT ? 1 : 0);
     LR_TRY(begin());
@@ -1348,8 +1363,13 @@ struct Edram::Impl {
 };
 
 Result<std::unique_ptr<Edram>> Edram::create(const Device& device, const std::atomic<bool>* stop,
-                                             CommandStream* stream) {
+                                             CommandStream* stream, uint32_t scale) {
+  if (scale < 1 || scale > edram::kMaxScale)
+    return Error{ErrorCode::OutOfRange,
+                 "EDRAM: resolution scale " + std::to_string(scale) + " is not 1 to " + std::to_string(edram::kMaxScale),
+                 ""};
   auto impl = std::make_unique<Impl>(device, stop);
+  impl->scale = scale;
   if (stream) {
     impl->stream = stream;
   } else {
@@ -1384,6 +1404,8 @@ VkImage Edram::resolved_picture(const TextureFetch& fetch, uint32_t base, uint32
                                 const MemoryAccess& mem) const {
   return impl_->resolved_picture(fetch, base, w, h, mem);
 }
+
+uint32_t Edram::scale() const { return impl_->scale; }
 
 std::size_t Edram::render_target_count() const { return impl_->targets.size(); }
 

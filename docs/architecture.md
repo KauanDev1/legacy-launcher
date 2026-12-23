@@ -790,6 +790,23 @@ laços, saltos ou endereçamento relativo de temporários contam como "varia". O
 estêncil, blend, alpha test) age igual por amostra nos dois caminhos e não entra na condição. Os contadores estão em
 `DrawStats::redirected` e `DrawStats::transfers`.
 
+**Escala de resolução interna** (ADR 0005 M25). Com `Edram::create(..., scale)` em 2 ou 3, cada imagem do host tem
+`scale` × `scale` pixels por pixel do convidado (`RenderTarget::width`/`height` continuam em pixels do convidado,
+`host_width`/`host_height` são os da imagem). Retângulos, linhas e tiles seguem em pixels do convidado; só o que vai ao
+Vulkan é multiplicado. O que cada operação faz:
+
+- *limpeza*: o retângulo multiplicado;
+- *transferência de posse*: o mapeamento entre amostras continua o de pixels do convidado, e cada pixel do host mantém
+  a sua posição dentro do pixel (`transfer_common.glsl`), então nada perde detalhe ao passar de uma superfície a outra;
+- *resolve*: a memória do convidado recebe o mesmo tamanho e formato de 1x. A cor é a média dos `scale`² pixels do host
+  de cada pixel (além da média das amostras); profundidade e estêncil são um deles, o do meio (no 2x, o de baixo à
+  direita);
+- *imagem do resolve* (`resolved_picture`): copiada em tamanho `scale`×, que é o que vai para o apresentador. O caminho
+  que decodifica a memória do convidado continua 1x;
+- *altura*: em escala, uma superfície estreita (pitch 320 comporta 8192 linhas na EDRAM) não caberia numa imagem do
+  dispositivo. Ela para em `kScaledMaxHeight` (2048) linhas do convidado, e nunca passa de
+  `maxImageDimension2D / scale`. A superfície de 1280 pixels já tinha 2048.
+
 **Retângulo.** O Direct3D 9 desenha o resolve como três vértices `k_32_32_FLOAT` no vertex fetch constant 0.
 `resolve_rect` usa a caixa deles, com o meio pixel desfeito quando `PA_SU_VTX_CNTL.pix_center` é 0, a regra
 top-left em 1/256 de pixel e o `PA_SC_WINDOW_OFFSET` quando `PA_SU_SC_MODE_CNTL.vtx_window_offset_enable`. Sem esse

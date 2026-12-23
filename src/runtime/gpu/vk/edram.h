@@ -9,6 +9,11 @@
 // of half its size). Colour and depth have separate owners: a colour surface read as depth, or the other way round, is
 // not emulated, nor is a 32bpp surface read as 64bpp. There is no per-pixel interlock path.
 //
+// Internal resolution scale (ADR 0005 M25): with scale 2 or 3 every host image has that many pixels per guest pixel on
+// each side. Everything this class is told (rectangles, rows, tiles) stays in guest pixels; transfers keep each host
+// pixel's place inside its guest pixel, resolves write the guest bytes of a 1x run (the average of a pixel's host
+// pixels for colour, one of them for depth and stencil), and resolved_picture is the scaled one.
+//
 // Clears and resolves follow RB_COPY_CONTROL: a resolve (a draw in RB_MODECONTROL edram_mode 6, "copy") copies the
 // rectangle of the colour target copy_src_select (0-3) or the depth target (4) to guest memory at
 // RB_COPY_DEST_BASE, in the Xenos 2D tiled layout of RB_COPY_DEST_PITCH, RB_COPY_DEST_INFO's format and endian
@@ -55,6 +60,9 @@ inline constexpr uint32_t kResolveAlignment = 8;  // resolve rectangles are 8x8-
 inline constexpr uint32_t kDepthSlot = 4;  // bind() slot of the depth target = RB_COPY_CONTROL.copy_src_select 4
 inline constexpr uint32_t kMaxRenderTargets = 8;  // host images kept; the least recently used one goes first
 inline constexpr uint32_t kMaxHeight = 8192;      // host image rows, at most
+// Internal resolution scale (ADR 0005 M25): a host image is `scale` times the guest surface on each side.
+inline constexpr uint32_t kMaxScale = 3;
+inline constexpr uint32_t kScaledMaxHeight = 2048;  // guest rows of a host image at scale 2 and 3, at most
 
 // RB_SURFACE_INFO.msaa_samples
 inline constexpr uint32_t kMsaa1x = 0, kMsaa2x = 1, kMsaa4x = 2;
@@ -120,7 +128,10 @@ struct RenderTarget {
   RenderTargetKey key;
   VkFormat format = VK_FORMAT_UNDEFINED;
   VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;  // host samples (a guest 2x target may use 4)
-  uint32_t width = 0, height = 0;                         // pixels
+  uint32_t width = 0, height = 0;                         // guest pixels
+  uint32_t scale = 1;                                     // the image is width x scale by height x scale host pixels
+  uint32_t host_width() const { return width * scale; }
+  uint32_t host_height() const { return height * scale; }
   VkImage image = VK_NULL_HANDLE;
   VmaAllocation alloc = nullptr;
   VkImageView attachment_view = VK_NULL_HANDLE;  // every aspect
@@ -148,8 +159,9 @@ class Edram {
   // `stop` (may be null): raised, the fence waits give up (wait_fence) and the call fails with Cancelled.
   // `stream` (may be null): the command stream to record into (the VkBackend's, shared with the draws); it must
   // outlive the Edram. Null: the Edram owns a stream and flushes it after every operation.
+  // `scale`: the internal resolution scale, 1 to edram::kMaxScale.
   static Result<std::unique_ptr<Edram>> create(const Device& device, const std::atomic<bool>* stop = nullptr,
-                                               CommandStream* stream = nullptr);
+                                               CommandStream* stream = nullptr, uint32_t scale = 1);
   ~Edram();
   Edram(const Edram&) = delete;
   Edram& operator=(const Edram&) = delete;
@@ -184,9 +196,11 @@ class Edram {
   // The picture the last colour resolve wrote at physical `base`, still on the device, when showing it is the same as
   // decoding guest memory: a w x h k_8_8_8_8 surface resolved from its origin, a fetch constant that reads it back the
   // way it was written, and guest bytes nobody changed since (some hundred words are compared). An R8G8B8A8_UNORM image
-  // in TRANSFER_SRC_OPTIMAL whose alpha means nothing, valid until the next resolve; null: decode guest memory.
+  // of (w x scale()) by (h x scale()) pixels in TRANSFER_SRC_OPTIMAL whose alpha means nothing, valid until the next
+  // resolve; null: decode guest memory.
   VkImage resolved_picture(const TextureFetch& fetch, uint32_t base, uint32_t w, uint32_t h, const MemoryAccess& mem) const;
 
+  uint32_t scale() const;
   std::size_t render_target_count() const;
   // Called after a resolve wrote guest memory, with the physical range written (the texture cache invalidates the
   // textures it covers: a texture rendered by a resolve is sampled in the same frame).
