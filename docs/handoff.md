@@ -35,7 +35,7 @@ título". Falta, em ordem de valor:
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
 - defeitos visuais: o controle deslizante de dificuldade mais largo
-  que o painel, a miniatura preta dos saves;
+  que o painel;
 - experimentar um controle físico de verdade (o código existe, com vibração, mas nunca viu um aparelho).
 
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele

@@ -205,7 +205,7 @@ Result<Primitive> primitive(uint32_t prim_type) {
       return p;
     case prim::kRectangleList:
       p.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-      p.list = p.polygonal = p.rects = true;
+      p.list = p.rects = true;  // no front or back: the game draws rectangles wound against the culled side
       return p;
     case prim::kQuadList:
       p.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

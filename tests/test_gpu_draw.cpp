@@ -715,6 +715,25 @@ TEST_CASE("rect list expansion", "[unit][vulkan][draw]") {
   CHECK(vk_errors.errors().empty());
 }
 
+TEST_CASE("rectangles have no back face", "[unit][vulkan][draw]") {
+  // The game downsamples its save thumbnail with rectangles wound against the culled side.
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    const std::array<float, 4> red{1, 0, 0, 1};
+    f.vertices({vert(-0.5f, 0.5f, red), vert(0.5f, 0.5f, red), vert(-0.5f, -0.5f, red)});
+    for (const uint32_t cull : {1u, 2u}) {  // cull_front, cull_back
+      f.clear(0);
+      f.regs.write(gpu::PA_SU_SC_MODE_CNTL, cull);
+      f.draw(vk::prim::kRectangleList, 3, vs_position_color(), ps_interpolated());
+      REQUIRE(f.fatals.empty());
+      CHECK(channel(at(f.read(), 16, 16), 0) > 200);
+    }
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
 TEST_CASE("vertex k_16_16_FLOAT with 8in32 swap through the fetch table", "[unit][vulkan][draw]") {
   ValidationErrors vk_errors;
   {

@@ -52,7 +52,7 @@ inline constexpr uint32_t kNone = 0, kPointList = 1, kLineList = 2, kLineStrip =
 struct Primitive {
   uint32_t topology = 0;  // VkPrimitiveTopology
   bool list = false;      // a list topology (Vulkan 1.2 forbids primitive restart on those)
-  bool polygonal = false; // triangles: culling, polygon mode, back-face stencil apply
+  bool polygonal = false; // triangles and quads, not rectangles: culling, polygon mode, back-face stencil apply
   bool quads = false;     // quad list: indices expanded to two triangles per quad
   bool rects = false;     // rectangle list: the geometry stage adds the fourth corner
   const char* name = "";

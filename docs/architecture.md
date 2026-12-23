@@ -1099,7 +1099,8 @@ janela e o alvo cortam.
 
 **Estado** (`PipelineKey`: chaves dos dois shaders, formatos e MSAA dos alvos, máscara de amostras, topologia,
 reinício, retângulos, cull, sentido, modo de polígono, depth bias ligado, vértice provocante, profundidade, estêncil,
-blend por alvo e a constante de especialização do alpha test). Cull só em triângulos (`cull_front`/`cull_back`);
+blend por alvo e a constante de especialização do alpha test). Cull só em triângulos e quads (`cull_front`/`cull_back`), nunca em
+retângulos, que não têm verso (o jogo reduz a miniatura do save com retângulos no sentido descartado);
 `face` 1 é horário. Modo de polígono duplo (`poly_mode` 1): o tipo mais especial entre as faces não descartadas
 (pontos, linhas, triângulos), com `fillModeNonSolid`. Depth bias dinâmico (a face preferida do Xenia): os valores da
 frente quando o offset da frente está ligado, a frente não é descartada e a escala ou o offset dela não é zero; senão
