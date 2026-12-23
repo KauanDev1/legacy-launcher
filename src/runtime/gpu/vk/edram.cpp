@@ -8,8 +8,10 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -72,6 +74,26 @@ struct ResolvePush {
   uint32_t depth_format;
 };
 static_assert(sizeof(ResolvePush) == 64);
+
+// Must match the push constant block of transfer_common.glsl.
+struct TransferPush {
+  uint32_t dst_base, dst_pitch, dst_mode;
+  uint32_t src_base, src_pitch, src_mode;
+  uint32_t tile_width;
+  uint32_t stencil_bit;
+  uint32_t src_format, dst_format;
+};
+static_assert(sizeof(TransferPush) == 40);
+
+// kMode* of transfer_common.glsl.
+uint32_t transfer_mode(const RenderTarget& t) {
+  if (t.key.msaa == edram::kMsaa4x) return 3;
+  if (t.key.msaa == edram::kMsaa2x) return t.samples == VK_SAMPLE_COUNT_4_BIT ? 2 : 1;
+  return 0;
+}
+
+// The passes of a transfer; each is a pipeline per destination format and sample count.
+enum class TransferPass { Color, DepthStencil /* stencil export */, Depth /* and zero stencil */, StencilBit };
 
 std::optional<Pack> dest_pack(uint32_t dest_format) {
   switch (dest_format) {
@@ -355,6 +377,15 @@ struct Edram::Impl {
   void* staging_map = nullptr;
   VkDeviceSize staging_size = 0;
 
+  // Ownership transfers.
+  VkDescriptorSetLayout transfer_set_layout = VK_NULL_HANDLE;
+  VkPipelineLayout transfer_layout = VK_NULL_HANDLE;
+  VkDescriptorPool transfer_pool = VK_NULL_HANDLE;
+  std::map<const RenderTarget*, VkDescriptorSet> transfer_sets;  // a target as the source
+  std::map<std::tuple<TransferPass, bool, VkFormat, VkSampleCountFlagBits>, VkPipeline> transfer_pipelines;
+  // The target holding each tile's contents, for colour [0] and depth [1]; null: nobody (still zero).
+  std::array<std::array<RenderTarget*, edram::kTileCount>, 2> owners{};
+
   std::vector<std::unique_ptr<RenderTarget>> targets;
   uint64_t uses = 0;
   std::set<std::string> warned;
@@ -373,6 +404,10 @@ struct Edram::Impl {
     if (staging) vmaDestroyBuffer(device.allocator(), staging, staging_alloc);
     for (VkPipeline p : pipelines)
       if (p) vkDestroyPipeline(d, p, nullptr);
+    for (auto& [key, p] : transfer_pipelines) vkDestroyPipeline(d, p, nullptr);
+    if (transfer_pool) vkDestroyDescriptorPool(d, transfer_pool, nullptr);
+    if (transfer_layout) vkDestroyPipelineLayout(d, transfer_layout, nullptr);
+    if (transfer_set_layout) vkDestroyDescriptorSetLayout(d, transfer_set_layout, nullptr);
     if (descriptor_pool) vkDestroyDescriptorPool(d, descriptor_pool, nullptr);
     if (pipeline_layout) vkDestroyPipelineLayout(d, pipeline_layout, nullptr);
     if (set_layout) vkDestroyDescriptorSetLayout(d, set_layout, nullptr);
@@ -428,16 +463,7 @@ struct Edram::Impl {
     static constexpr const char* kNames[4] = {"resolve_color.comp", "resolve_color_ms.comp", "resolve_depth.comp",
                                               "resolve_depth_ms.comp"};
     for (uint32_t i = 0; i < 4; ++i) {
-      const shaders::BuiltinShader* s = nullptr;
-      for (std::size_t j = 0; j < shaders::kBuiltinShaderCount; ++j)
-        if (std::strcmp(shaders::kBuiltinShaders[j].name, kNames[i]) == 0) s = &shaders::kBuiltinShaders[j];
-      if (!s) return Error{ErrorCode::Internal, std::string("EDRAM: built-in shader ") + kNames[i] + " is missing", ""};
-      VkShaderModuleCreateInfo smci = make<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
-      smci.codeSize = s->word_count * sizeof(uint32_t);
-      smci.pCode = s->words;
-      VkShaderModule module = VK_NULL_HANDLE;
-      if (VkResult r = vkCreateShaderModule(d, &smci, nullptr, &module); r != VK_SUCCESS)
-        return vk_error("vkCreateShaderModule", r);
+      LR_TRY_ASSIGN(module, shader_module(kNames[i]));
       VkComputePipelineCreateInfo cpi = make<VkComputePipelineCreateInfo>(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
       cpi.stage = make<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
       cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -448,7 +474,268 @@ struct Edram::Impl {
       vkDestroyShaderModule(d, module, nullptr);
       if (r != VK_SUCCESS) return vk_error("vkCreateComputePipelines", r);
     }
+    return init_transfers();
+  }
+
+  Result<VkShaderModule> shader_module(const char* name) const {
+    const shaders::BuiltinShader* s = nullptr;
+    for (std::size_t j = 0; j < shaders::kBuiltinShaderCount; ++j)
+      if (std::strcmp(shaders::kBuiltinShaders[j].name, name) == 0) s = &shaders::kBuiltinShaders[j];
+    if (!s) return Error{ErrorCode::Internal, std::string("EDRAM: built-in shader ") + name + " is missing", ""};
+    VkShaderModuleCreateInfo smci = make<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
+    smci.codeSize = s->word_count * sizeof(uint32_t);
+    smci.pCode = s->words;
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (VkResult r = vkCreateShaderModule(device.device(), &smci, nullptr, &module); r != VK_SUCCESS)
+      return vk_error("vkCreateShaderModule", r);
+    return module;
+  }
+
+  // --- Ownership transfers ---
+
+  Result<void> init_transfers() {
+    const VkDevice d = device.device();
+    std::array<VkDescriptorSetLayoutBinding, 2> b{};  // colour or depth; stencil
+    for (uint32_t i = 0; i < 2; ++i)
+      b[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+    VkDescriptorSetLayoutCreateInfo dslci =
+        make<VkDescriptorSetLayoutCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
+    dslci.bindingCount = uint32_t(b.size());
+    dslci.pBindings = b.data();
+    if (VkResult r = vkCreateDescriptorSetLayout(d, &dslci, nullptr, &transfer_set_layout); r != VK_SUCCESS)
+      return vk_error("vkCreateDescriptorSetLayout (transfer)", r);
+    const VkPushConstantRange range{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(TransferPush)};
+    VkPipelineLayoutCreateInfo plci = make<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
+    plci.setLayoutCount = 1;
+    plci.pSetLayouts = &transfer_set_layout;
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges = &range;
+    if (VkResult r = vkCreatePipelineLayout(d, &plci, nullptr, &transfer_layout); r != VK_SUCCESS)
+      return vk_error("vkCreatePipelineLayout (transfer)", r);
+    // One set per target; evicted targets keep theirs until the stream's next flush.
+    constexpr uint32_t kSets = 64;
+    const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * kSets};
+    VkDescriptorPoolCreateInfo dpci = make<VkDescriptorPoolCreateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO);
+    dpci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    dpci.maxSets = kSets;
+    dpci.poolSizeCount = 1;
+    dpci.pPoolSizes = &size;
+    if (VkResult r = vkCreateDescriptorPool(d, &dpci, nullptr, &transfer_pool); r != VK_SUCCESS)
+      return vk_error("vkCreateDescriptorPool (transfer)", r);
     return {};
+  }
+
+  // `source` as the texture(s) of a transfer.
+  Result<VkDescriptorSet> transfer_set(const RenderTarget& source) {
+    if (const auto it = transfer_sets.find(&source); it != transfer_sets.end()) return it->second;
+    VkDescriptorSetAllocateInfo ai = make<VkDescriptorSetAllocateInfo>(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO);
+    ai.descriptorPool = transfer_pool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &transfer_set_layout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (VkResult r = vkAllocateDescriptorSets(device.device(), &ai, &set); r != VK_SUCCESS)
+      return vk_error("vkAllocateDescriptorSets (transfer)", r);
+    const std::array<VkDescriptorImageInfo, 2> images{{{sampler, source.sample_view, VK_IMAGE_LAYOUT_GENERAL},
+                                                       {sampler, source.stencil_view, VK_IMAGE_LAYOUT_GENERAL}}};
+    std::array<VkWriteDescriptorSet, 2> w{};
+    for (uint32_t i = 0; i < 2; ++i) {
+      w[i] = make<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
+      w[i].dstSet = set;
+      w[i].dstBinding = i;
+      w[i].descriptorCount = 1;
+      w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      w[i].pImageInfo = &images[i];
+    }
+    vkUpdateDescriptorSets(device.device(), source.key.depth ? 2 : 1, w.data(), 0, nullptr);
+    transfer_sets.emplace(&source, set);
+    return set;
+  }
+
+  Result<VkPipeline> transfer_pipeline(TransferPass pass, bool source_ms, const RenderTarget& target) {
+    const std::tuple key{pass, source_ms, target.format, target.samples};
+    if (const auto it = transfer_pipelines.find(key); it != transfer_pipelines.end()) return it->second;
+    const char* name = pass == TransferPass::Color          ? (source_ms ? "transfer_color_ms.frag" : "transfer_color.frag")
+                       : pass == TransferPass::DepthStencil ? (source_ms ? "transfer_depth_ms.frag" : "transfer_depth.frag")
+                                                            : (source_ms ? "transfer_depth_bits_ms.frag"
+                                                                         : "transfer_depth_bits.frag");
+    const VkDevice d = device.device();
+    LR_TRY_ASSIGN(vs, shader_module("blit.vert"));
+    auto fs = shader_module(name);
+    if (!fs) {
+      vkDestroyShaderModule(d, vs, nullptr);
+      return fs.error();
+    }
+    std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
+    for (auto& s : stages) {
+      s = make<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
+      s.pName = "main";
+    }
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vs;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fs.value();
+    const auto vi = make<VkPipelineVertexInputStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
+    auto ia = make<VkPipelineInputAssemblyStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO);
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    auto vp = make<VkPipelineViewportStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO);
+    vp.viewportCount = vp.scissorCount = 1;
+    auto rs = make<VkPipelineRasterizationStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO);
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.lineWidth = 1.0f;
+    auto ms = make<VkPipelineMultisampleStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO);
+    ms.rasterizationSamples = target.samples;
+    ms.sampleShadingEnable = target.samples != VK_SAMPLE_COUNT_1_BIT;
+    ms.minSampleShading = 1.0f;
+    auto ds = make<VkPipelineDepthStencilStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO);
+    ds.depthTestEnable = ds.depthWriteEnable = pass != TransferPass::StencilBit;
+    ds.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+    ds.stencilTestEnable = VK_TRUE;
+    ds.front = {VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS, 0xFF, 0xFF, 0};
+    ds.back = ds.front;
+    VkPipelineColorBlendAttachmentState blend{};
+    blend.colorWriteMask = 0xF;
+    auto cb = make<VkPipelineColorBlendStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO);
+    cb.attachmentCount = 1;
+    cb.pAttachments = &blend;
+    const std::array<VkDynamicState, 4> dynamic{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+                                                VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE};
+    auto dy = make<VkPipelineDynamicStateCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO);
+    dy.dynamicStateCount = target.key.depth ? 4 : 2;
+    dy.pDynamicStates = dynamic.data();
+    auto ci = make<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+    ci.stageCount = uint32_t(stages.size());
+    ci.pStages = stages.data();
+    ci.pVertexInputState = &vi;
+    ci.pInputAssemblyState = &ia;
+    ci.pViewportState = &vp;
+    ci.pRasterizationState = &rs;
+    ci.pMultisampleState = &ms;
+    ci.pDepthStencilState = target.key.depth ? &ds : nullptr;
+    ci.pColorBlendState = target.key.depth ? nullptr : &cb;
+    ci.pDynamicState = &dy;
+    ci.layout = transfer_layout;
+    ci.renderPass = target.render_pass;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    const VkResult r = vkCreateGraphicsPipelines(d, VK_NULL_HANDLE, 1, &ci, nullptr, &pipeline);
+    vkDestroyShaderModule(d, vs, nullptr);
+    vkDestroyShaderModule(d, fs.value(), nullptr);
+    if (r != VK_SUCCESS) return vk_error("vkCreateGraphicsPipelines (transfer)", r);
+    transfer_pipelines.emplace(key, pipeline);
+    return pipeline;
+  }
+
+  // Whether source's samples can become target's: the same sample size and, for depth, the same format.
+  bool transferable(const RenderTarget& source, const RenderTarget& target) {
+    if (target.samples != VK_SAMPLE_COUNT_1_BIT && !device.sample_rate_shading()) {
+      warn_once("a surface shares EDRAM with an MSAA one, but the device has no sampleRateShading: not transferred");
+      return false;
+    }
+    const bool wide = is_64bpp(source.key);
+    if (wide != is_64bpp(target.key) || ((wide || source.key.depth) && source.format != target.format)) {
+      warn_once("EDRAM reused with an incompatible format (" + std::to_string(source.key.format) + " as " +
+                std::to_string(target.key.format) + (source.key.depth ? ", depth" : ", colour") + "): not transferred");
+      return false;
+    }
+    return true;
+  }
+
+  // Draws `rects` (target pixels) of `target` from `source`. Recording, outside a render pass.
+  Result<void> transfer(const RenderTarget& source, const RenderTarget& target, const std::vector<VkRect2D>& rects) {
+    LR_TRY_ASSIGN(set, transfer_set(source));
+    const bool ms = source.samples != VK_SAMPLE_COUNT_1_BIT;
+    struct Pass {
+      VkPipeline pipeline;
+      uint32_t stencil_bit;
+    };
+    std::vector<Pass> passes;
+    if (!target.key.depth) {
+      LR_TRY_ASSIGN(p, transfer_pipeline(TransferPass::Color, ms, target));
+      passes.push_back({p, 8});
+    } else if (device.shader_stencil_export()) {
+      LR_TRY_ASSIGN(p, transfer_pipeline(TransferPass::DepthStencil, ms, target));
+      passes.push_back({p, 8});
+    } else {
+      LR_TRY_ASSIGN(p, transfer_pipeline(TransferPass::Depth, ms, target));
+      LR_TRY_ASSIGN(q, transfer_pipeline(TransferPass::StencilBit, ms, target));
+      passes.push_back({p, 8});
+      for (uint32_t b = 0; b < 8; ++b) passes.push_back({q, b});
+    }
+    TransferPush push{target.key.base_tiles, pitch_tiles(target.key), transfer_mode(target),
+                      source.key.base_tiles, pitch_tiles(source.key), transfer_mode(source),
+                      is_64bpp(target.key) ? edram::kTileWidthSamples / 2 : edram::kTileWidthSamples,
+                      8, source.key.format, target.key.format};
+    if (source.format == target.format) push.src_format = push.dst_format;  // the host values as they are
+    VkRenderPassBeginInfo rpbi = make<VkRenderPassBeginInfo>(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
+    rpbi.renderPass = target.render_pass;
+    rpbi.framebuffer = target.framebuffer;
+    rpbi.renderArea = {{0, 0}, {target.width, target.height}};
+    vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, transfer_layout, 0, 1, &set, 0, nullptr);
+    const VkViewport viewport{0.0f, 0.0f, float(target.width), float(target.height), 0.0f, 1.0f};
+    for (const Pass& pass : passes) {
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
+      vkCmdSetViewport(cmd, 0, 1, &viewport);
+      if (target.key.depth) {
+        const uint32_t bit = pass.stencil_bit < 8 ? 1u << pass.stencil_bit : 0;
+        vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, bit != 0 ? bit : 0xFFu);
+        vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, bit);
+      }
+      push.stencil_bit = pass.stencil_bit;
+      vkCmdPushConstants(cmd, transfer_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+      for (const VkRect2D& r : rects) {
+        vkCmdSetScissor(cmd, 0, 1, &r);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+      }
+    }
+    vkCmdEndRenderPass(cmd);
+    full_barrier();
+    return {};
+  }
+
+  Result<void> own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles) {
+    auto& owner = owners[target.key.depth ? 1 : 0];
+    const uint32_t samples_y = target.key.msaa >= edram::kMsaa2x ? 2 : 1;
+    const uint32_t samples_x = target.key.msaa >= edram::kMsaa4x ? 2 : 1;
+    const uint32_t tile_w = (is_64bpp(target.key) ? edram::kTileWidthSamples / 2 : edram::kTileWidthSamples) / samples_x;
+    const uint32_t tile_h = edram::kTileHeightSamples / samples_y;
+    const uint32_t pitch = pitch_tiles(target.key);
+    y1 = std::min(y1, target.height);
+    if (y0 >= y1 || pitch == 0) return {};
+    max_tiles = std::min(max_tiles, edram::kTileCount);
+
+    // What to copy: per source, runs of tiles of one row, merged with the same run of the row above.
+    std::map<RenderTarget*, std::vector<VkRect2D>> copies;
+    for (uint32_t row = y0 / tile_h; row <= (y1 - 1) / tile_h; ++row) {
+      for (uint32_t col = 0; col < pitch;) {
+        const uint32_t index = row * pitch + col;
+        if (index >= max_tiles) break;
+        RenderTarget* const source = owner[(target.key.base_tiles + index) % edram::kTileCount];
+        uint32_t end = col;
+        while (end < pitch && row * pitch + end < max_tiles) {
+          RenderTarget*& o = owner[(target.key.base_tiles + row * pitch + end) % edram::kTileCount];
+          if (o != source) break;
+          o = &target;
+          ++end;
+        }
+        const uint32_t x0 = col * tile_w, x1 = std::min(end * tile_w, target.width);
+        const uint32_t top = row * tile_h, bottom = std::min(top + tile_h, target.height);
+        col = end;
+        if (source == nullptr || source == &target || x0 >= x1 || top >= bottom) continue;
+        const VkRect2D rect{{int32_t(x0), int32_t(top)}, {x1 - x0, bottom - top}};
+        std::vector<VkRect2D>& rects = copies[source];
+        if (!rects.empty() && rects.back().offset.x == rect.offset.x && rects.back().extent.width == rect.extent.width &&
+            rects.back().offset.y + int32_t(rects.back().extent.height) == rect.offset.y)
+          rects.back().extent.height += rect.extent.height;
+        else
+          rects.push_back(rect);
+      }
+    }
+    std::erase_if(copies, [&](const auto& c) { return !transferable(*c.first, target); });
+    if (copies.empty()) return {};
+    LR_TRY(begin());
+    for (const auto& [source, rects] : copies) LR_TRY(transfer(*source, target, rects));
+    return done();
   }
 
   // --- Command recording: into the stream (the frame's command buffer, or the Edram's own) ---
@@ -487,6 +774,10 @@ struct Edram::Impl {
 
   void destroy_target(RenderTarget& t) {
     const VkDevice d = device.device();
+    if (const auto it = transfer_sets.find(&t); it != transfer_sets.end()) {
+      vkFreeDescriptorSets(d, transfer_pool, 1, &it->second);
+      transfer_sets.erase(it);
+    }
     if (t.framebuffer) vkDestroyFramebuffer(d, t.framebuffer, nullptr);
     if (t.render_pass) vkDestroyRenderPass(d, t.render_pass, nullptr);
     if (t.stencil_view) vkDestroyImageView(d, t.stencil_view, nullptr);
@@ -677,6 +968,7 @@ struct Edram::Impl {
       auto lru = std::min_element(targets.begin(), targets.end(),
                                   [](const auto& a, const auto& b) { return a->last_use < b->last_use; });
       if (on_evict) on_evict(**lru);
+      for (auto& owner : owners) std::replace(owner.begin(), owner.end(), lru->get(), static_cast<RenderTarget*>(nullptr));
       std::shared_ptr<RenderTarget> victim(std::move(*lru));
       targets.erase(lru);
       stream->defer([this, victim] { destroy_target(*victim); });
@@ -726,6 +1018,8 @@ struct Edram::Impl {
       LR_TRY_ASSIGN(t, bind(regs, edram::kDepthSlot));
       depth_rt = t;
     }
+    if (color_rt) LR_TRY(own(*color_rt, rect.y0, rect.y1, edram::kTileCount));
+    if (depth_rt) LR_TRY(own(*depth_rt, rect.y0, rect.y1, edram::kTileCount));
     LR_TRY(begin());
     if (color_rt)
       record_clear(*color_rt, rect, clear_value(color_rt->key, regs.read(RB_COLOR_CLEAR), regs.read(RB_COLOR_CLEAR_LO)));
@@ -761,6 +1055,7 @@ struct Edram::Impl {
     LR_TRY_ASSIGN(rt, bind(regs, depth ? edram::kDepthSlot : src));
     const ResolveRect r{rect.x0, rect.y0, std::min(rect.x1, rt->width), std::min(rect.y1, rt->height)};
     if (r.empty()) return {};
+    LR_TRY(own(*rt, r.y0, r.y1, edram::kTileCount));
 
     const uint32_t info = regs.read(RB_COPY_DEST_INFO);
     const uint32_t endian = bits(info, 0, 3);
@@ -932,6 +1227,10 @@ Edram::Edram(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Edram::~Edram() = default;
 
 Result<RenderTarget*> Edram::bind(const RegisterFile& regs, uint32_t slot) { return impl_->bind(regs, slot); }
+
+Result<void> Edram::own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles) {
+  return impl_->own(target, y0, y1, max_tiles);
+}
 
 Result<void> Edram::clear(const RegisterFile& regs, const MemoryAccess* mem) {
   return impl_->clear(regs, resolve_rect(regs, mem));

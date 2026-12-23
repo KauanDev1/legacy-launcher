@@ -3,8 +3,11 @@
 // 32-bit samples (5120 bytes). The guest places its colour and depth surfaces in it (RB_COLOR*_INFO / RB_DEPTH_INFO
 // base in tiles, RB_SURFACE_INFO pitch in pixels and MSAA mode); a 2x MSAA pixel is 1x2 samples, a 4x one 2x2, a
 // 64bpp surface takes twice the tiles of a 32bpp one. Here each surface is a host Vulkan image instead, keyed by
-// (EDRAM base, pitch, format, MSAA), and EDRAM contents are never shared between differently keyed images (no
-// ownership transfer and no per-pixel interlock path in M3: the spec defers both until an effect needs them).
+// (EDRAM base, pitch, format, MSAA). Surfaces that cover the same tiles share their contents by ownership: every tile
+// remembers the image that last held it, and own() copies the tiles another image holds, sample by sample at their
+// EDRAM address, before a draw, clear or resolve uses them (Direct3D's fast clear writes a 1x surface through a 4x one
+// of half its size). Colour and depth have separate owners: a colour surface read as depth, or the other way round, is
+// not emulated, nor is a 32bpp surface read as 64bpp. There is no per-pixel interlock path.
 //
 // Clears and resolves follow RB_COPY_CONTROL: a resolve (a draw in RB_MODECONTROL edram_mode 6, "copy") copies the
 // rectangle of the colour target copy_src_select (0-3) or the depth target (4) to guest memory at
@@ -151,6 +154,10 @@ class Edram {
   // is destroyed: callers never keep it across another bind() of a different key. InvalidFormat: a malformed key or
   // a format with no host equivalent.
   Result<RenderTarget*> bind(const RegisterFile& regs, uint32_t slot);
+  // Makes `target` the owner of the tiles under its pixel rows [y0, y1), copying in what other surfaces hold there.
+  // Before every use of a bound target. `max_tiles`: only this many from its base (up to the next surface bound with
+  // it, when the caller does not know how far a draw reaches).
+  Result<void> own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles = edram::kTileCount);
   // The clear half of RB_COPY_CONTROL: colour target copy_src_select when color_clear_enable (and copy_src_select is
   // a colour slot) to RB_COLOR_CLEAR(_LO), the depth target when depth_clear_enable to RB_DEPTH_CLEAR, both in
   // resolve_rect(regs, mem).

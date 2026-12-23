@@ -35,7 +35,8 @@
 // them); losing the focus releases every key. --press <swap>:<button> (repeatable; a diagnostic) connects the same
 // controller, headless too, and holds a button for 10 swaps from that swap on. --answer <n> (n >= 1; a diagnostic)
 // presses the n-th button of every message box instead of showing it. --remote <fifo> (a diagnostic) connects the
-// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "shot <png>", "quit".
+// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "shot <png>", "frame <file>"
+// (the next frame's draws and their state), "quit".
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
@@ -271,6 +272,9 @@ void start_remote(const std::string& path) {
           }
         } else if (verb == "shot" && !arg.empty() && g_vk_backend != nullptr) {
           g_vk_backend->request_shot(arg);
+          continue;
+        } else if (verb == "frame" && !arg.empty()) {
+          lr::kernel::kernel().gpu().request_frame_log(arg);
           continue;
         } else if (verb == "quit") {
           shutdown_and_exit(kExitOk);

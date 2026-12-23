@@ -702,6 +702,22 @@ struct DrawPath::Impl {
       return skip();
     }
 
+    // The targets take over the EDRAM rows the draw can reach, with what other surfaces left there. How far down a draw
+    // really goes is unknown (Direct3D's clears leave the scissor wide open), so a colour surface stops where the next
+    // one bound begins.
+    const float vp_bottom = std::clamp(std::ceil(vp.y + vp.height), 0.0f, float(extent.height));
+    const uint32_t row0 = uint32_t(scissor.y);
+    const uint32_t row1 = std::min(row0 + scissor.height, uint32_t(vp_bottom));
+    for (uint32_t i = 0; i < kColorSlots; ++i) {
+      if (!color[i]) continue;
+      uint32_t tiles = edram::kTileCount;
+      for (uint32_t j = 0; j < kColorSlots; ++j)
+        if (color[j] && color[j]->key.base_tiles != color[i]->key.base_tiles)
+          tiles = std::min(tiles, (color[j]->key.base_tiles - color[i]->key.base_tiles) % edram::kTileCount);
+      LR_TRY(edram.own(*color[i], row0, row1, tiles));
+    }
+    if (depth) LR_TRY(edram.own(*depth, row0, row1));
+
     LR_TRY_ASSIGN(indices, read_indices(info, regs, mem, p));
     if (info.indexed && info.index_count > info.index_words)
       warn_once("an index count above the index buffer size (VGT_DMA_SIZE) was cut to the buffer");

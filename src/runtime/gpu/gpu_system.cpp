@@ -4,6 +4,7 @@
 // and 1 (PM4 INTERRUPT). The design notes are in gpu_system.h.
 #include "runtime/gpu/gpu_system.h"
 
+#include <bit>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
@@ -114,12 +115,24 @@ class GpuSystem::BackendProxy final : public Backend {
     if (owner_.trace_) owner_.trace_->line("draw prim=%u count=%u\n", info.prim_type, info.index_count);
     Busy b(owner_);  // translation is GPU work too, for the vblank pacer
     const ActiveShaders shaders = owner_.prepare_draw(regs, info);
+    if (owner_.frame_log_) {
+      log_state("draw", regs);
+      std::fprintf(owner_.frame_log_, " prim=%u n=%u idx=%d vs=%016llX ps=%016llX\n", info.prim_type, info.index_count,
+                   info.indexed ? 1 : 0, static_cast<unsigned long long>(shaders.vs ? shaders.vs_key.microcode_hash : 0),
+                   static_cast<unsigned long long>(shaders.ps ? shaders.ps_key.microcode_hash : 0));
+    }
     if (owner_.shader_fatal_.load(std::memory_order_acquire)) return;
     inner_->draw(regs, info, shaders);
   }
   void resolve(const RegisterFile& regs) override {
     ++resolves;
     if (owner_.trace_) owner_.trace_->line("resolve\n");
+    if (owner_.frame_log_) {
+      log_state("resolve", regs);
+      std::fprintf(owner_.frame_log_, " copy_ctl=%08X dest=%08X pitch=%08X dest_info=%08X clear=%08X zclear=%08X\n",
+                   regs.read(RB_COPY_CONTROL), regs.read(RB_COPY_DEST_BASE), regs.read(RB_COPY_DEST_PITCH),
+                   regs.read(RB_COPY_DEST_INFO), regs.read(RB_COLOR_CLEAR), regs.read(RB_DEPTH_CLEAR));
+    }
     if (owner_.shader_fatal_.load(std::memory_order_acquire)) return;
     Busy b(owner_);
     inner_->resolve(regs);
@@ -134,6 +147,8 @@ class GpuSystem::BackendProxy final : public Backend {
       owner_.trace_->line("swap %llu fb=0x%08X %ux%u\n", static_cast<unsigned long long>(n), frontbuffer_phys, width,
                           height);
     }
+    if (owner_.frame_log_) std::fprintf(owner_.frame_log_, "swap fb=%08X %ux%u\n", frontbuffer_phys, width, height);
+    owner_.next_frame_log();
     owner_.on_swap(n);
   }
   void wait_idle() override {
@@ -146,6 +161,19 @@ class GpuSystem::BackendProxy final : public Backend {
   uint64_t draws = 0, resolves = 0;  // GPU thread only
 
  private:
+  void log_state(const char* what, const RegisterFile& regs) {
+    auto f = [&](uint32_t r) { return std::bit_cast<float>(regs.read(r)); };
+    std::fprintf(owner_.frame_log_,
+                 "%s mode=%08X surf=%08X c0=%08X z=%08X mask=%04X zctl=%08X blend=%08X cc=%08X su=%08X vp=%g,%g,%g+%g,%g,%g "
+                 "sc=%08X-%08X vte=%X",
+                 what, regs.read(RB_MODECONTROL), regs.read(RB_SURFACE_INFO), regs.read(RB_COLOR_INFO),
+                 regs.read(RB_DEPTH_INFO), regs.read(RB_COLOR_MASK), regs.read(RB_DEPTHCONTROL),
+                 regs.read(RB_BLENDCONTROL0), regs.read(RB_COLORCONTROL), regs.read(PA_SU_SC_MODE_CNTL),
+                 f(PA_CL_VPORT_XSCALE), f(PA_CL_VPORT_YSCALE), f(PA_CL_VPORT_ZSCALE), f(PA_CL_VPORT_XOFFSET),
+                 f(PA_CL_VPORT_YOFFSET), f(PA_CL_VPORT_ZOFFSET), regs.read(PA_SC_WINDOW_SCISSOR_TL),
+                 regs.read(PA_SC_WINDOW_SCISSOR_BR), regs.read(PA_CL_VTE_CNTL));
+  }
+
   // Marks the backend busy for the pacer; on exit records when it went idle.
   struct Busy {
     GpuSystem& o;
@@ -300,6 +328,25 @@ void GpuSystem::stop() {
   if (gpu_thread_.joinable()) gpu_thread_.join();
   if (vblank_thread_.joinable()) vblank_thread_.join();
   if (trace_) trace_->flush();
+}
+
+void GpuSystem::request_frame_log(std::string path) {
+  std::lock_guard<std::mutex> lock(frame_log_mutex_);
+  frame_log_path_ = std::move(path);
+}
+
+void GpuSystem::next_frame_log() {
+  if (frame_log_) {
+    std::fclose(frame_log_);
+    frame_log_ = nullptr;
+    std::fprintf(stderr, "[gpu] frame logged\n");
+  }
+  std::string path;
+  {
+    std::lock_guard<std::mutex> lock(frame_log_mutex_);
+    path.swap(frame_log_path_);
+  }
+  if (!path.empty()) frame_log_ = std::fopen(path.c_str(), "we");
 }
 
 void GpuSystem::flush_trace() {

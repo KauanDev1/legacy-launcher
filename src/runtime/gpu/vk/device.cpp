@@ -271,10 +271,13 @@ Result<Device> Device::create(const DeviceOptions& options) {
     vkEnumerateDeviceExtensionProperties(dev.physical_, nullptr, &n, nullptr);
     std::vector<VkExtensionProperties> ext(n);
     vkEnumerateDeviceExtensionProperties(dev.physical_, nullptr, &n, ext.data());
-    const bool has_provoking = std::any_of(ext.begin(), ext.end(), [](const VkExtensionProperties& p) {
-      return std::strcmp(p.extensionName, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME) == 0;
-    });
-    if (has_provoking) {
+    auto has = [&](const char* name) {
+      return std::any_of(ext.begin(), ext.end(),
+                         [&](const VkExtensionProperties& p) { return std::strcmp(p.extensionName, name) == 0; });
+    };
+    dev.sample_rate_shading_ = have2.features.sampleRateShading == VK_TRUE;
+    dev.shader_stencil_export_ = has(VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME);
+    if (has(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME)) {
       VkPhysicalDeviceProvokingVertexFeaturesEXT pv{};
       pv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT;
       VkPhysicalDeviceFeatures2 f2{};
@@ -299,6 +302,7 @@ Result<Device> Device::create(const DeviceOptions& options) {
   en2.features.samplerAnisotropy = dev.sampler_anisotropy_ ? VK_TRUE : VK_FALSE;
   en2.features.geometryShader = dev.geometry_shader_ ? VK_TRUE : VK_FALSE;  // rect lists (draw path)
   en2.features.fillModeNonSolid = dev.fill_mode_non_solid_ ? VK_TRUE : VK_FALSE;
+  en2.features.sampleRateShading = dev.sample_rate_shading_ ? VK_TRUE : VK_FALSE;
   en2.features.independentBlend = dev.independent_blend_ ? VK_TRUE : VK_FALSE;
   VkPhysicalDeviceProvokingVertexFeaturesEXT en_pv{};
   en_pv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT;
@@ -311,14 +315,16 @@ Result<Device> Device::create(const DeviceOptions& options) {
   qci.queueFamilyIndex = dev.family_;
   qci.queueCount = 1;
   qci.pQueuePriorities = &priority;
-  const char* dev_exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME};
+  std::vector<const char*> dev_exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+  if (dev.provoking_vertex_last_) dev_exts.push_back(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
+  if (dev.shader_stencil_export_) dev_exts.push_back(VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME);
   VkDeviceCreateInfo dci{};
   dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
   dci.pNext = &en2;
   dci.queueCreateInfoCount = 1;
   dci.pQueueCreateInfos = &qci;
-  dci.enabledExtensionCount = dev.provoking_vertex_last_ ? 2 : 1;
-  dci.ppEnabledExtensionNames = dev_exts;
+  dci.enabledExtensionCount = static_cast<std::uint32_t>(dev_exts.size());
+  dci.ppEnabledExtensionNames = dev_exts.data();
   const VkResult dr = vkCreateDevice(dev.physical_, &dci, nullptr, &dev.device_);
   if (dr != VK_SUCCESS)
     return Error{ErrorCode::ToolMissing, "vkCreateDevice failed (VkResult " + std::to_string(dr) + ")", ""};
@@ -363,6 +369,8 @@ Device& Device::operator=(Device&& o) noexcept {
     fill_mode_non_solid_ = o.fill_mode_non_solid_;
     independent_blend_ = o.independent_blend_;
     provoking_vertex_last_ = o.provoking_vertex_last_;
+    sample_rate_shading_ = o.sample_rate_shading_;
+    shader_stencil_export_ = o.shader_stencil_export_;
   }
   return *this;
 }

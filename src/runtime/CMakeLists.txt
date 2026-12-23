@@ -56,6 +56,12 @@ lr_compile_gpu_shaders(lr_vulkan
   ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/blit.frag
   ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/clear.frag
   ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/rect_list.geom
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/transfer_color.frag
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/transfer_color_ms.frag
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/transfer_depth.frag
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/transfer_depth_ms.frag
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/transfer_depth_bits.frag
+  ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/transfer_depth_bits_ms.frag
   ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/resolve_color.comp
   ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/resolve_color_ms.comp
   ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vk/shaders/resolve_depth.comp

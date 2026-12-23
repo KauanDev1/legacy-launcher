@@ -660,3 +660,126 @@ TEST_CASE("resolve never writes outside guest memory", "[unit][vulkan]") {
   }
   CHECK(vk_errors.errors.empty());
 }
+
+// --- ownership transfers: surfaces that share EDRAM tiles --------------------------------------------------------------
+
+namespace {
+
+// The EDRAM through different surfaces: clears a pixel rectangle, resolves one back.
+struct Surfaces {
+  explicit Surfaces(Edram& e) : edram(e) {}
+  Edram& edram;
+  RegisterFile regs;
+  Guest guest{kGuestSize};
+
+  void use(uint32_t pitch, uint32_t msaa) {
+    set_surface(regs, pitch, msaa);
+    regs.write(reg::RB_DEPTH_INFO, 512);  // depth at tile 512, colour at 0
+  }
+  void clear(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t color, uint32_t depth) {
+    set_scissor(regs, x0, y0, x1, y1);
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, true, true, 3));
+    regs.write(reg::RB_COLOR_CLEAR, color);
+    regs.write(reg::RB_DEPTH_CLEAR, depth);
+    auto r = edram.clear(regs);
+    REQUIRE(r.ok());
+  }
+  // The w x h pixels at the origin, row-major; `sample` for MSAA surfaces, source 4 = depth.
+  std::vector<uint32_t> read(uint32_t w, uint32_t h, uint32_t source, uint32_t sample = 0) {
+    set_scissor(regs, 0, 0, w, h);
+    regs.write(reg::RB_COPY_CONTROL, copy_control(source, sample, false, false, 0));
+    set_dest(regs, 0, w, h, edram::kDest_8_8_8_8, 0);
+    auto r = edram.resolve(regs, guest.access());
+    REQUIRE(r.ok());
+    std::vector<uint32_t> px(w * h);
+    for (uint32_t y = 0; y < h; ++y)
+      for (uint32_t x = 0; x < w; ++x)
+        std::memcpy(&px[y * w + x], guest.bytes.data() + lr::testing::xenos_tiled_offset_2d(x, y, (w + 31) / 32 * 32, 2), 4);
+    return px;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a clear through a 4x surface reaches the 1x surface on its tiles", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    auto e = Edram::create(h.value().device());
+    REQUIRE(e.ok());
+    Surfaces s(*e.value());
+    s.use(160, edram::kMsaa1x);
+    s.clear(0, 0, 160, 64, 0x11223344, 0x12345678);
+    s.use(80, edram::kMsaa4x);  // the same 2 tiles per row: Direct3D's fast clear
+    s.clear(0, 0, 80, 16, 0xAABBCCDD, 0xFFFFFF5A);
+    s.use(160, edram::kMsaa1x);
+    const auto color = s.read(160, 64, 0), depth = s.read(160, 64, 4);
+    for (uint32_t y : {0u, 15u, 31u, 32u, 63u})
+      for (uint32_t x : {0u, 1u, 79u, 80u, 159u}) {
+        INFO(x << "," << y << " " << hex(color[y * 160 + x]) << " " << hex(depth[y * 160 + x]));
+        CHECK(color[y * 160 + x] == (y < 32 ? 0xAABBCCDDu : 0x11223344u));
+        CHECK(depth[y * 160 + x] == (y < 32 ? 0xFFFFFF5Au : 0x12345678u));  // the stencil too
+      }
+    // And back: the 4x surface sees what the 1x one wrote since.
+    s.clear(0, 0, 160, 8, 0x01020304, 0x80000001);
+    s.use(80, edram::kMsaa4x);
+    const auto back = s.read(80, 16, 0), zback = s.read(80, 16, 4);
+    CHECK(back[0] == 0x01020304u);
+    CHECK(back[3 * 80 + 79] == 0x01020304u);
+    CHECK(back[4 * 80] == 0xAABBCCDDu);
+    CHECK(zback[0] == 0x80000001u);
+    CHECK(zback[4 * 80] == 0xFFFFFF5Au);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("each sample of an MSAA surface is a pixel of the 1x surface", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t msaa = GENERATE(edram::kMsaa2x, edram::kMsaa4x);
+    auto e = Edram::create(h.value().device());
+    REQUIRE(e.ok());
+    Surfaces s(*e.value());
+    const uint32_t sx = msaa == edram::kMsaa4x ? 2 : 1, samples = msaa == edram::kMsaa4x ? 4 : 2;
+    s.use(160 / sx, msaa);
+    auto rt = e.value()->bind(s.regs, 0);
+    REQUIRE(rt.ok());
+    REQUIRE(e.value()->own(*rt.value(), 0, 32).ok());
+    for (uint32_t g = 0; g < samples; ++g)
+      draw_samples(h.value().device(), *rt.value(), 1u << g, {float(g + 1) / 255.0f, 0, 0, 0});
+    s.use(160, edram::kMsaa1x);
+    const auto px = s.read(160, 64, 0);
+    for (uint32_t y : {0u, 1u, 17u, 62u})
+      for (uint32_t x : {0u, 1u, 81u, 158u}) {
+        // Xenos order: 2x top, bottom; 4x top-left, bottom-left, top-right, bottom-right.
+        const uint32_t want = msaa == edram::kMsaa4x ? (x & 1) * 2 + (y & 1) + 1 : (y & 1) + 1;
+        INFO("msaa " << msaa << " at " << x << "," << y);
+        CHECK(px[y * 160 + x] == want);
+      }
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("surfaces of different pitch share tiles by their EDRAM address", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    auto e = Edram::create(h.value().device());
+    REQUIRE(e.ok());
+    Surfaces s(*e.value());
+    s.use(160, edram::kMsaa1x);
+    s.clear(0, 0, 160, 32, 0x000000AA, 0);
+    s.clear(80, 16, 160, 32, 0x000000BB, 0);  // tile 3
+    s.use(320, edram::kMsaa1x);
+    const auto px = s.read(320, 16, 0);
+    CHECK(px[0] == 0xAAu);
+    CHECK(px[239] == 0xAAu);
+    CHECK(px[240] == 0xBBu);  // tile 3 is the fourth of the first row here
+    CHECK(px[15 * 320 + 319] == 0xBBu);
+  }
+  CHECK(vk_errors.errors.empty());
+}

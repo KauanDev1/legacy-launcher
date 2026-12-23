@@ -360,3 +360,12 @@ Formato: o quê, por quê, custo se estiver errada.
   máquina Linux do dono. O `docs/wslg.md` e o `tools/dev/wslg.sh` previstos não existem.
 - Por quê: o dono cancelou a versão WSLg em 2026-11-06 (disco quase cheio), e o desenvolvimento passou para o Linux.
 - Custo se errado: nenhum para o Linux; rodar pelo WSLg fica sem conferência.
+
+### M18. Transferência de posse na EDRAM (depois do M3, 2026-12-23)
+- O quê: superfícies de chaves diferentes que cobrem os mesmos tiles deixam de ser imagens independentes. O spec do M3
+  deixava isso "para quando um efeito precisar".
+- Por quê: o mundo precisa. O D3D limpa a superfície 1x de 1280 pixels por uma 4x de 640 na mesma base (os mesmos 16
+  tiles por linha). Sem transferência a limpeza nunca chegava à imagem do mundo: o teste de profundidade descartava os
+  1 700 desenhos do quadro, e só a interface aparecia, sobre a última tela do menu.
+- Custo se errado: até quatro passadas de tela cheia por quadro; uma superfície cuja altura real não se conhece pode
+  tomar tiles a mais, o que só custa cópias.

@@ -68,6 +68,10 @@ class Device {
   bool fill_mode_non_solid() const { return fill_mode_non_solid_; }
   bool independent_blend() const { return independent_blend_; }
   bool provoking_vertex_last() const { return provoking_vertex_last_; }
+  // Optional, for EDRAM ownership transfers: sampleRateShading (without it nothing is transferred into an MSAA target)
+  // and VK_EXT_shader_stencil_export (without it a depth transfer writes the stencil in eight more passes).
+  bool sample_rate_shading() const { return sample_rate_shading_; }
+  bool shader_stencil_export() const { return shader_stencil_export_; }
 
  private:
   Device() = default;
@@ -89,6 +93,8 @@ class Device {
   bool fill_mode_non_solid_ = false;
   bool independent_blend_ = false;
   bool provoking_vertex_last_ = false;
+  bool sample_rate_shading_ = false;
+  bool shader_stencil_export_ = false;
 };
 
 }  // namespace lr::gpu::vk

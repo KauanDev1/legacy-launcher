@@ -746,8 +746,11 @@ bytes por tile). O convidado põe nela as superfícies de cor e de profundidade:
 (`RenderTargetKey`, `render_target_key`). A largura é o pitch. A altura é a que a EDRAM inteira comporta nesse pitch,
 até 8192 linhas. A imagem nasce zerada e fica sempre em `VK_IMAGE_LAYOUT_GENERAL`; cada uma tem um render pass de um
 anexo (load/store) e um framebuffer, que a Tarefa 20 usa para desenhar. Ficam no máximo 8: a usada há mais tempo é
-destruída. Duas chaves diferentes nunca compartilham conteúdo, mesmo cobrindo os mesmos tiles: não há transferência
-de posse entre superfícies nem o caminho preciso por interlock (o spec deixa os dois para quando um efeito precisar).
+destruída. Duas chaves que cobrem os mesmos tiles compartilham o conteúdo por **posse** (ADR 0005 M18):
+cada tile guarda qual imagem o escreveu por último, e `Edram::own`, chamado antes de todo desenho, limpeza e resolve,
+copia para a imagem em uso os tiles que outra detém, amostra por amostra no endereço da EDRAM (`transfer_*.frag`). Cor e
+profundidade têm donos separados: ler uma como a outra, ou 32 bits como 64, não é emulado (um aviso). O estêncil vai
+junto com `VK_EXT_shader_stencil_export`, ou em oito passadas a mais sem ela. Não há o caminho preciso por interlock.
 
 | Formato do convidado | Imagem do host |
 | --- | --- |
