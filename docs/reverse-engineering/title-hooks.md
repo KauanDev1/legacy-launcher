@@ -10,6 +10,13 @@ observando o jogo rodando (comparação de memória entre telas e pontos de obse
 | `+0x64`, `+0x68`, `+0x6C`, `+0x70` | nesse objeto: x mínimo, x máximo, y mínimo e y máximo do ponteiro (float) | iguais aos limites vistos na tela |
 | `0x8257C788` | move um elemento da interface: `r3` = handle, `r4` = 3 floats | escreve a posição mestre |
 | `0x82381E1C` | endereço de retorno da chamada acima quando o elemento é o ponteiro | `lr` na chamada |
+| `0x82661170` | gira uma entidade: `r3` = entidade, `f1`/`f2` = guinada e inclinação (o jogo soma 0,15° por unidade) | pilha de quem grava o ângulo |
+| `0x82258A58` | endereço de retorno da chamada acima quando é a do jogador controlado (uma por tick, 20 por segundo) | `lr` na chamada |
+| `+0x88`, `+0x8C`, `+0x90`, `+0x94` | na entidade: guinada, inclinação, e as duas do tick anterior (float, graus) | os valores que mudaram ao virar |
+| `0x8224BE58` | desenha um quadro do mundo | na pilha de todos os leitores do ângulo |
+
+O jogo só vira a câmera a cada tick e desenha entre o anterior e o atual: pelo analógico o mouse atrasava uns 100 ms. Agora
+o movimento é somado aos dois ângulos logo antes de cada quadro.
 
 `sub_X` é um apelido fraco de `__imp__sub_X` no código do XenonRecomp: definir `sub_X` põe o nosso código na frente.
 

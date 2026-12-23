@@ -212,7 +212,7 @@ void Input::release_all() {
   keys_.clear();
   shift_ = false;
   mouse_.clear();
-  pointer_ = {};
+  pointer_ = view_ = {};
   refresh();
 }
 
@@ -225,6 +225,9 @@ void Input::mouse_move(int dx, int dy) {
     return;
   }
   mouse_.push_back({Clock::now(), dx, dy});
+  view_.dx += dx;
+  view_.dy += dy;
+  mouse_seen_ = Clock::now();
   if (mouse_.size() > 1024) mouse_.pop_front();  // a guest that never reads
 }
 
@@ -267,6 +270,23 @@ Input::PointerMotion Input::take_pointer_motion() {
   PointerMotion m = std::exchange(pointer_, {});
   m.stick = state_.lx != 0 || state_.ly != 0;
   return m;
+}
+
+Input::PointerMotion Input::take_view_motion() {
+  std::lock_guard lock(mutex_);
+  PointerMotion m = std::exchange(view_, {});
+  if (screen_locked() != PadScreen::World) return {};  // moved just before a menu opened
+  m.dx *= static_cast<double>(controls_.mouse_sensitivity);
+  m.dy *= static_cast<double>(controls_.mouse_sensitivity) * (controls_.invert_look ? -1 : 1);
+  m.stick = state_.rx != 0 || state_.ry != 0;
+  return m;
+}
+
+bool Input::mouse_turns_view() const {
+  // The guest reads the stick now and turns up to a tick (50 ms) later, for as long as the stick followed the mouse.
+  constexpr std::chrono::milliseconds kLinger = kMouseWindow + std::chrono::milliseconds(150);
+  std::lock_guard lock(mutex_);
+  return mouse_seen_ && Clock::now() - *mouse_seen_ < kLinger && state_.rx == 0 && state_.ry == 0;
 }
 
 MenuPointer::Point MenuPointer::move(uint32_t menu, Point game, Point min, Point max,

@@ -178,6 +178,10 @@ class Kernel {
   // Who answers message boxes; none (the default): the focused button is pressed. Set before the guest runs.
   void set_message_box_handler(MessageBoxHandler handler) { message_box_handler_ = std::move(handler); }
   const MessageBoxHandler& message_box_handler() const { return message_box_handler_; }
+  // How the title leaves (XamLoaderLaunchTitle: "Exit Game" goes back to the console's dashboard): `image` is what it wants
+  // to start instead, empty for the dashboard. Does not return. None (the default): a guest fatal.
+  void set_title_exit_handler(std::function<void(const std::string& image)> handler) { title_exit_handler_ = std::move(handler); }
+  const std::function<void(const std::string&)>& title_exit_handler() const { return title_exit_handler_; }
   // Who types into XamShowKeyboardUI; none (the default): the text it starts with is accepted.
   void set_text_prompt_handler(TextPromptHandler handler) { text_prompt_handler_ = std::move(handler); }
   const TextPromptHandler& text_prompt_handler() const { return text_prompt_handler_; }
@@ -203,6 +207,7 @@ class Kernel {
   ProfileSettings profile_;
   MessageBoxHandler message_box_handler_;
   TextPromptHandler text_prompt_handler_;
+  std::function<void(const std::string&)> title_exit_handler_;
   runtime::PageHeap heap4k_;
   runtime::PageHeap heap64k_;
   runtime::PhysicalHeap physical_;

@@ -338,3 +338,23 @@ TEST_CASE("the text dialog runs zenity, then kdialog", "[unit]") {
   REQUIRE(cancelled.ok());
   CHECK_FALSE(cancelled.value().has_value());
 }
+
+TEST_CASE("leaving the game reaches the title exit handler", "[unit][kernel][xam]") {
+  struct Left {
+    std::string image;
+  };
+  KernelFixture f;
+  kernel().set_title_exit_handler([](const std::string& image) { throw Left{image}; });
+  const auto leave = [&](uint32_t image) {
+    try {
+      f.call("XamLoaderLaunchTitle", image, 0u);
+    } catch (const Left& l) {
+      return l.image;
+    }
+    return std::string("stayed");
+  };
+  CHECK(leave(0).empty());  // the dashboard
+  const uint32_t name = f.alloc(32);
+  std::memcpy(f.mem.translate<char>(name), "default.xex", 12);
+  CHECK(leave(name) == "default.xex");
+}

@@ -369,3 +369,39 @@ TEST_CASE("the hints follow the device in use", "[unit][kernel][input]") {
   in.mouse_move(1, 0);
   CHECK(in.keyboard_active());
 }
+
+TEST_CASE("the mouse turns the view by itself, and the stick only tells the guest", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  bool menu = false;
+  in.set_menu_probe([&menu] { return menu; });
+  CHECK_FALSE(in.mouse_turns_view());
+  in.mouse_move(10, 4);
+  in.mouse_move(-3, 0);
+  CHECK(in.mouse_turns_view());
+  CHECK(state(f).rx != 0);
+  auto m = in.take_view_motion();
+  CHECK(m.dx == 7);
+  CHECK(m.dy == 4);
+  CHECK(in.take_view_motion().dx == 0);
+  // Keys that look around are the guest's to turn.
+  key(15, true);
+  CHECK_FALSE(in.mouse_turns_view());
+  CHECK(in.take_view_motion().stick);
+  key(15, false);
+  lr::controls::Controls c = lr::controls::defaults();
+  c.mouse_sensitivity = 2;
+  c.invert_look = true;
+  in.set_controls(c);
+  in.mouse_move(10, 4);
+  m = in.take_view_motion();
+  CHECK(m.dx == 20);
+  CHECK(m.dy == -8);
+  in.mouse_move(10, 4);
+  menu = true;
+  CHECK(in.take_view_motion().dx == 0);
+  menu = false;
+  CHECK(in.take_view_motion().dx == 0);
+  in.set_menu_probe(nullptr);
+}

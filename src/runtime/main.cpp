@@ -713,7 +713,7 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
       host.capture(false);
       boxes.show_pending(window);
     }
-    SDL_Delay(5);
+    SDL_WaitEventTimeout(nullptr, 5);  // until input: the mouse's motion must reach the next frame
   }
   if (closed && !done) {
     // The user closed the window while the guest is still running: report success and take the guest down with us.
@@ -1011,6 +1011,10 @@ int main(int argc, char** argv) {
       return p.text;
     });
   }
+  lr::kernel::kernel().set_title_exit_handler([](const std::string& image) {
+    std::fprintf(stderr, "[game] the game closed itself%s%s\n", image.empty() ? "" : ", to start ", image.c_str());
+    shutdown_and_exit(kExitOk);
+  });
   const int rc = opt.headless ? lr::kernel::run_main_thread(entry, stack_size)
                               : run_with_window(window, boxes, entry, stack_size);
   // The main guest thread has returned: end the process now (GPU stopped, Vulkan torn down), taking any other guest

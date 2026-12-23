@@ -140,8 +140,11 @@ uint32_t XamShowKeyboardUI(GuestCall& c, uint32_t /*user*/, uint32_t /*flags*/, 
   return finish_overlapped(overlapped, ERROR_SUCCESS);
 }
 
-// XamLoaderLaunchTitle(image*, flags): relaunching another title (or the dashboard) is not possible here.
-void XamLoaderLaunchTitle(uint32_t /*image*/, uint32_t /*flags*/) {
+// XamLoaderLaunchTitle(image*, flags): the title leaves, for another one or, without a name, for the dashboard.
+void XamLoaderLaunchTitle(GuestCall& c, uint32_t image, uint32_t /*flags*/) {
+  constexpr uint32_t kMaxPath = 260;
+  if (const auto& handler = kernel().title_exit_handler())
+    handler(image == 0 ? std::string() : read_guest_string(c.base, image, kMaxPath));
   guest_fatal("the game asked to relaunch itself (XamLoaderLaunchTitle)");
 }
 

@@ -101,6 +101,11 @@ class Input {
   // Called by whoever moves the guest's menu pointer, once per frame; while the calls keep coming the menu has one.
   PointerMotion take_pointer_motion();
   static constexpr std::chrono::milliseconds kPointerTimeout{250};
+  // The same for the view, in pixels since the last call: called once per frame by whoever can turn the guest's camera
+  // itself. The stick still follows the mouse, because the guest's tutorial waits for it; whoever turns the camera drops the
+  // turn the guest makes of it while mouse_turns_view().
+  PointerMotion take_view_motion();
+  bool mouse_turns_view() const;
 
   // The last input came from the keyboard or the mouse, not from a gamepad: the hints show keys.
   bool keyboard_active() const;
@@ -139,6 +144,8 @@ class Input {
   std::function<bool()> menu_probe_;
   PointerMotion pointer_;
   std::optional<Clock::time_point> pointer_seen_;
+  PointerMotion view_;
+  std::optional<Clock::time_point> mouse_seen_;  // it last moved in the world
   std::vector<ScriptedPress> script_;
   uint64_t swaps_ = 0;
   uint32_t scripted_ = 0;  // elements the script holds, one bit per PadElement
