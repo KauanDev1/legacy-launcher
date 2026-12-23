@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 include(Catch)
-add_executable(lr_tests test_result.cpp test_sha256.cpp test_paths.cpp test_data_root.cpp test_xdvdfs.cpp test_stfs.cpp test_xex2.cpp test_integration_formats.cpp test_runner.cpp test_game_config.cpp test_process.cpp test_doctor.cpp test_toolchain.cpp test_extract_verify.cpp test_recomp_config.cpp test_integration_pipeline.cpp test_switch_scan.cpp test_function_discovery.cpp test_runtime_core.cpp test_write_watch.cpp test_loader.cpp test_kernel_registry.cpp test_kernel_abi.cpp test_kernel_glue.cpp test_kernel_memory.cpp test_kernel_variables.cpp test_kernel_objects.cpp test_kernel_sync.cpp test_kernel_threads.cpp test_kernel_time.cpp test_kernel_critsec.cpp test_kernel_debug.cpp test_kernel_vfs.cpp test_kernel_files.cpp test_kernel_lzx.cpp test_kernel_rtl.cpp test_kernel_xex_config.cpp test_kernel_xam.cpp test_kernel_input.cpp test_kernel_content.cpp test_kernel_audio_ui.cpp test_sha1.cpp test_import_stubs.cpp test_guest_thread.cpp test_page_heap.cpp test_physical_heap.cpp test_fake_game.cpp test_build_stage.cpp test_integration_e2e.cpp test_integration_m3.cpp test_cli_args.cpp test_progress_bar.cpp test_queue_sink.cpp test_gui_model.cpp test_game_exit.cpp test_gpu_vk_device.cpp test_gpu_registers.cpp test_gpu_pm4.cpp test_gpu_memory.cpp test_gpu_system.cpp test_gpu_shader_cache.cpp test_gpu_shader_decode.cpp test_gpu_shader_builder.cpp test_gpu_shader_translate.cpp test_gpu_shader_cf.cpp test_gpu_shader_alu_vector.cpp test_gpu_shader_alu_scalar.cpp test_gpu_shader_vfetch.cpp test_gpu_shader_tfetch.cpp test_gpu_vk_blit.cpp test_gpu_edram.cpp test_gpu_textures.cpp test_gpu_draw.cpp test_audio_mix.cpp test_audio_driver.cpp support/vk_shader_harness.cpp)
+add_executable(lr_tests test_result.cpp test_sha256.cpp test_paths.cpp test_data_root.cpp test_xdvdfs.cpp test_stfs.cpp test_xex2.cpp test_integration_formats.cpp test_runner.cpp test_game_config.cpp test_process.cpp test_doctor.cpp test_toolchain.cpp test_extract_verify.cpp test_recomp_config.cpp test_integration_pipeline.cpp test_switch_scan.cpp test_function_discovery.cpp test_runtime_core.cpp test_write_watch.cpp test_loader.cpp test_kernel_registry.cpp test_kernel_abi.cpp test_kernel_glue.cpp test_kernel_memory.cpp test_kernel_variables.cpp test_kernel_objects.cpp test_kernel_sync.cpp test_kernel_threads.cpp test_kernel_time.cpp test_kernel_critsec.cpp test_kernel_debug.cpp test_kernel_vfs.cpp test_kernel_files.cpp test_kernel_lzx.cpp test_kernel_rtl.cpp test_kernel_xex_config.cpp test_kernel_xam.cpp test_kernel_input.cpp test_kernel_content.cpp test_kernel_audio_ui.cpp test_sha1.cpp test_import_stubs.cpp test_guest_thread.cpp test_page_heap.cpp test_physical_heap.cpp test_fake_game.cpp test_build_stage.cpp test_integration_e2e.cpp test_integration_m3.cpp test_cli_args.cpp test_progress_bar.cpp test_queue_sink.cpp test_gui_model.cpp test_game_exit.cpp test_gpu_vk_device.cpp test_gpu_registers.cpp test_gpu_pm4.cpp test_gpu_memory.cpp test_gpu_system.cpp test_gpu_shader_cache.cpp test_gpu_shader_decode.cpp test_gpu_shader_builder.cpp test_gpu_shader_translate.cpp test_gpu_shader_cf.cpp test_gpu_shader_alu_vector.cpp test_gpu_shader_alu_scalar.cpp test_gpu_shader_vfetch.cpp test_gpu_shader_tfetch.cpp test_gpu_vk_blit.cpp test_gpu_edram.cpp test_gpu_textures.cpp test_gpu_draw.cpp test_audio_mix.cpp test_audio_driver.cpp test_audio_xma_stream.cpp test_audio_ffmpeg.cpp test_audio_xma_decoder.cpp ${CMAKE_SOURCE_DIR}/src/runtime/audio/ffmpeg_decoder.cpp support/vk_shader_harness.cpp)
 target_include_directories(lr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/support)
 # stb_image (test-only PNG decoder, thirdparty/stb): system include, its warnings are not ours.
 target_include_directories(lr_tests SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/thirdparty/stb)
@@ -25,6 +25,7 @@ if(TARGET SDL2::SDL2)
     COMMAND lr_gen_import_stubs ${LR_FAKE_DIR}/ppc_recomp_shared.h ${LR_FAKE_STUBS}
     DEPENDS lr_gen_import_stubs ${LR_FAKE_DIR}/ppc_recomp_shared.h VERBATIM)
   add_executable(lr_fake_game ${CMAKE_SOURCE_DIR}/src/runtime/main.cpp ${CMAKE_SOURCE_DIR}/src/runtime/audio/sdl_output.cpp
+    ${CMAKE_SOURCE_DIR}/src/runtime/audio/ffmpeg_decoder.cpp
     ${LR_FAKE_DIR}/ppc_func_mapping.cpp
     ${LR_FAKE_DIR}/fake_recomp.cpp ${LR_FAKE_DIR}/fake_kernel.cpp ${LR_FAKE_STUBS})
   # tests/ too: the textured-quad guest (Task 21) builds its microcode with support/xenos_shader_builder.h and tiles
@@ -36,7 +37,7 @@ if(TARGET SDL2::SDL2)
   target_link_libraries(lr_fake_game PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,lr_runtime_core>" lr_vulkan XenonUtils
     SDL2::SDL2)
   # The same forced include as the game template, so the fake game exercises the real PPC_CALL_INDIRECT_FUNC.
-  target_compile_options(lr_fake_game PRIVATE -include runtime/indirect_call.h)
+  target_compile_options(lr_fake_game PRIVATE "SHELL:-include runtime/indirect_call.h" "SHELL:-include runtime/mmio_store.h")
   lr_configure_target(lr_fake_game)
   add_dependencies(lr_tests lr_fake_game)
   target_compile_definitions(lr_tests PRIVATE LR_FAKE_GAME_PATH="$<TARGET_FILE:lr_fake_game>")
@@ -54,13 +55,13 @@ if(TARGET SDL2::SDL2)
   endif()
   add_test(NAME template_compiles_with_staged_headers
     COMMAND ${CMAKE_COMMAND} "-DCXX=${CMAKE_CXX_COMPILER}"
-            "-DSOURCES=${LR_RESOURCES_DIR}/runtime/src/main.cpp|${LR_RESOURCES_DIR}/runtime/src/sdl_output.cpp|${LR_FAKE_STUBS}|${LR_FAKE_DIR}/fake_recomp.cpp"
+            "-DSOURCES=${LR_RESOURCES_DIR}/runtime/src/main.cpp|${LR_RESOURCES_DIR}/runtime/src/sdl_output.cpp|${LR_RESOURCES_DIR}/runtime/src/ffmpeg_decoder.cpp|${LR_FAKE_STUBS}|${LR_FAKE_DIR}/fake_recomp.cpp"
             "-DGENERATED=${LR_FAKE_DIR}" "-DPPC_CONTEXT_DIR=${LR_RESOURCES_DIR}/tools"
             "-DRUNTIME_INCLUDE=${LR_RESOURCES_DIR}/runtime/include"
             "-DEXTRA_INCLUDES=$<JOIN:$<TARGET_PROPERTY:SDL2::SDL2,INTERFACE_INCLUDE_DIRECTORIES>,|>|${CMAKE_CURRENT_SOURCE_DIR}"
             "-DMARCH=${_lr_x86}"
             "-DHEADERS=${_lr_vk_headers}"
-            "-DLINK_SOURCES=${LR_RESOURCES_DIR}/runtime/src/main.cpp|${LR_RESOURCES_DIR}/runtime/src/sdl_output.cpp|${LR_FAKE_STUBS}|${LR_FAKE_DIR}/fake_recomp.cpp|${LR_FAKE_DIR}/fake_kernel.cpp|${LR_FAKE_DIR}/ppc_func_mapping.cpp"
+            "-DLINK_SOURCES=${LR_RESOURCES_DIR}/runtime/src/main.cpp|${LR_RESOURCES_DIR}/runtime/src/sdl_output.cpp|${LR_RESOURCES_DIR}/runtime/src/ffmpeg_decoder.cpp|${LR_FAKE_STUBS}|${LR_FAKE_DIR}/fake_recomp.cpp|${LR_FAKE_DIR}/fake_kernel.cpp|${LR_FAKE_DIR}/ppc_func_mapping.cpp"
             "-DRUNTIME_LIB=${LR_RESOURCES_DIR}/runtime/lib" "-DSDL2_LIB=$<TARGET_LINKER_FILE:SDL2::SDL2>"
             "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/template_guard"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/support/check_template_compiles.cmake)

@@ -11,6 +11,7 @@
 #include <string>
 
 #include "runtime/guest_thread.h"
+#include "runtime/audio/xma_decoder.h"
 #include "runtime/gpu/gpu_system.h"
 #include "runtime/gpu/mmio.h"
 #include "runtime/gpu/pm4.h"
@@ -48,6 +49,7 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
       deadlock_(*this) {
   vfs_.mount_defaults(cfg_.game_dir, cfg_.user_dir);
   audio_ = std::make_unique<AudioDriver>(*this);
+  xma_ = std::make_unique<audio::XmaDecoder>(mem_.base());
   gpu::GpuHooks hooks;
   hooks.queue_interrupt = [this](uint32_t callback, uint32_t source, uint32_t user_data, uint32_t cpu,
                                  std::function<void()> done) {
@@ -101,6 +103,10 @@ Result<void> Kernel::setup_memory() {
   heap64k_.set_commit_hook(hook);
   stacks_.set_commit_hook(hook);
   LR_TRY(gpu::init_mmio_window(mem_));
+  auto array = physical_.allocate(audio::XmaDecoder::kArrayBytes, runtime::kPageReadWrite, 0, 0xFFFFFFFFu, 0);
+  if (!array) return array.error();
+  LR_TRY(mem_.zero(array.value(), audio::XmaDecoder::kArrayBytes));
+  xma_->set_context_array(array.value(), runtime::PhysicalHeap::physical_address(array.value()));
   return {};
 }
 

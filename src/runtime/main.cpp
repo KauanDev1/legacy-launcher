@@ -77,7 +77,9 @@
 
 #include "ppc_config.h"
 #include "ppc_context.h"
+#include "runtime/audio/ffmpeg_decoder.h"
 #include "runtime/audio/sdl_output.h"
+#include "runtime/audio/xma_decoder.h"
 #include "runtime/fault.h"
 #include "runtime/func_table.h"
 #include "runtime/gpu/gpu_system.h"
@@ -314,11 +316,19 @@ void print_shader_summary() {
   std::fflush(stderr);
 }
 
-// Completes the --audio-wav file and prints the render driver's summary.
+// Completes the --audio-wav file and prints the render driver's and the XMA decoder's summaries.
 void print_audio_summary() {
   const std::string line = lr::kernel::kernel().audio().finish();
-  if (line.empty()) return;
-  std::fprintf(stderr, "%s\n", line.c_str());
+  if (!line.empty()) std::fprintf(stderr, "%s\n", line.c_str());
+  const lr::audio::XmaStats x = lr::kernel::kernel().xma().stats();
+  if (x.kicks != 0)
+    std::fprintf(stderr,
+                 "[audio] xma: peak_contexts=%llu kicks=%llu frames=%llu failed=%llu corrupt=%llu loops=%llu "
+                 "unsupported_writes=%llu busy_ms=%.1f\n",
+                 static_cast<unsigned long long>(x.peak_contexts), static_cast<unsigned long long>(x.kicks),
+                 static_cast<unsigned long long>(x.frames), static_cast<unsigned long long>(x.failed),
+                 static_cast<unsigned long long>(x.corrupt), static_cast<unsigned long long>(x.loops),
+                 static_cast<unsigned long long>(x.unsupported_writes), static_cast<double>(x.busy_us) / 1000.0);
   std::fflush(stderr);
 }
 
@@ -737,7 +747,12 @@ int main(int argc, char** argv) {
   } else if (opt.stall_gpu) {
     lr::kernel::kernel().gpu().set_backend(std::make_unique<StallBackend>());
   }
-  // Sound: before the guest registers its render driver. A missing device is not fatal.
+  // Sound: before the guest registers its render driver. A missing device or decoder is not fatal.
+  if (auto decoder = lr::audio::make_ffmpeg_decoder_backend()) {
+    lr::kernel::kernel().xma().set_backend(std::move(decoder.value()));
+  } else {
+    std::fprintf(stderr, "warning: the game's compressed (XMA) sounds are silent: %s\n", decoder.error().message.c_str());
+  }
   lr::kernel::AudioDriver& audio = lr::kernel::kernel().audio();
   audio.set_volume(static_cast<float>(opt.volume) / 100.0f);
   if (!opt.audio_wav.empty()) {

@@ -22,7 +22,7 @@ string(REPLACE "|" ";" _sources "${SOURCES}")
 string(REPLACE "|" ";" _extra "${EXTRA_INCLUDES}")
 string(REPLACE "|" ";" _headers "${HEADERS}")
 string(REPLACE "|" ";" _link_sources "${LINK_SOURCES}")
-set(_flags -std=c++20 -fno-strict-aliasing -fexceptions -w -include runtime/indirect_call.h
+set(_flags -std=c++20 -fno-strict-aliasing -fexceptions -w -include runtime/indirect_call.h -include runtime/mmio_store.h
   "-I${GENERATED}" "-I${PPC_CONTEXT_DIR}" "-I${RUNTIME_INCLUDE}" "-I${RUNTIME_INCLUDE}/simde")
 foreach(_dir IN LISTS _extra)
   if(NOT _dir STREQUAL "")

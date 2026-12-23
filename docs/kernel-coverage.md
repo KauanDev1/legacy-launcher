@@ -295,12 +295,12 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | VdSetSystemCommandBufferGpuIdentifierAddress | function | stub |
 | VdShutdownEngines | function | stub |
 | VdSwap | function | implemented |
-| XAudioEnableDucker | function | missing |
-| XAudioGetDuckerAttackTime | function | missing |
-| XAudioGetDuckerHoldTime | function | missing |
-| XAudioGetDuckerLevel | function | missing |
-| XAudioGetDuckerReleaseTime | function | missing |
-| XAudioGetDuckerThreshold | function | missing |
+| XAudioEnableDucker | function | stub |
+| XAudioGetDuckerAttackTime | function | stub |
+| XAudioGetDuckerHoldTime | function | stub |
+| XAudioGetDuckerLevel | function | stub |
+| XAudioGetDuckerReleaseTime | function | stub |
+| XAudioGetDuckerThreshold | function | stub |
 | XAudioGetSpeakerConfig | function | stub |
 | XAudioGetVoiceCategoryVolume | function | stub |
 | XAudioRegisterRenderDriverClient | function | implemented |
@@ -311,8 +311,8 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XGetLanguage | function | implemented |
 | XGetVideoCapabilities | function | stub |
 | XGetVideoMode | function | stub |
-| XMACreateContext | function | stub |
-| XMAReleaseContext | function | stub |
+| XMACreateContext | function | implemented |
+| XMAReleaseContext | function | implemented |
 | XMsgCancelIORequest | function | stub |
 | XMsgCompleteIORequest | function | missing |
 | XMsgInProcessCall | function | implemented |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 201, stub 124, missing 134 / 459
+Functions: implemented 203, stub 128, missing 128 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

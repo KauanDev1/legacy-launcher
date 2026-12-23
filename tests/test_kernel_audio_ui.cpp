@@ -13,8 +13,10 @@
 #include <string>
 #include <vector>
 
+#include "runtime/audio/xma_registers.h"
 #include "runtime/be.h"
 #include "runtime/kernel/kernel.h"
+#include "runtime/kernel/registry.h"
 #include "runtime/kernel/status.h"
 #include "runtime/kernel/xam.h"
 #include "runtime/memory_map.h"
@@ -74,68 +76,59 @@ TEST_CASE("every voice category plays at full volume", "[unit][kernel][audio]") 
   CHECK(*f.mem.translate<be<float>>(vol) == 1.0f);
 }
 
-// The game creates XMA decoder contexts before its title screen. No decoder runs them (silent, M4): a context is a
-// zeroed block in physical memory the game fills itself, and releasing it frees the block.
-TEST_CASE("XMA contexts are zeroed physical blocks that are never decoded", "[unit][kernel][audio]") {
+TEST_CASE("the ducker answers leave the volume alone", "[unit][kernel][audio]") {
+  KernelFixture f;
+  CHECK(f.call("XAudioEnableDucker", 1u) == 0);
+  for (const char* name : {"XAudioGetDuckerLevel", "XAudioGetDuckerThreshold", "XAudioGetDuckerAttackTime",
+                           "XAudioGetDuckerHoldTime", "XAudioGetDuckerReleaseTime"}) {
+    const ImportEntry e = find_import(name);
+    REQUIRE(e.fn != nullptr);
+    GuestCall c;
+    c.base = f.mem.base();
+    e.fn(c);
+    CHECK(c.has_fpr_return);
+    CHECK(c.ret_fpr == 1.0);
+  }
+}
+
+// The decoder behind the contexts is tested in test_audio_xma_decoder.cpp; here the imports.
+TEST_CASE("XMACreateContext hands out zeroed entries of one array in physical memory", "[unit][kernel][audio]") {
   KernelFixture f;
   const uint32_t out1 = f.alloc(4), out2 = f.alloc(4);
   REQUIRE(f.call("XMACreateContext", out1) == 0);
   REQUIRE(f.call("XMACreateContext", out2) == 0);
   const uint32_t a = rd(f, out1), b = rd(f, out2);
   CHECK(a >= lr::runtime::kPhysicalViewA0);
-  CHECK(b >= lr::runtime::kPhysicalViewA0);
-  CHECK(a != b);
-  CHECK(a % 64 == 0);
-  CHECK(f.call("MmQueryAllocationSize", a) >= 64u);  // a real allocation, not a made-up address
-  for (uint32_t k = 0; k < 64; k += 4) CHECK(rd(f, a + k) == 0);
+  CHECK(b == a + 64);
+  CHECK(f.call("MmQueryAllocationSize", a) >= 320u * 64);
+  // The registers name the array's physical address, little-endian.
+  uint32_t array;
+  std::memcpy(&array, f.mem.base() + 0x7FEA1800, 4);
+  CHECK(array == f.call("MmGetPhysicalAddress", a));
 
-  // A released context is freed; a new one is zeroed again even where the game left data.
   for (uint32_t k = 0; k < 64; k += 4) wr32(f, a + k, 0xDEADBEEF);
   CHECK(f.call("XMAReleaseContext", a) == 0);
-  CHECK(f.call("MmQueryAllocationSize", a) == 0u);
-  REQUIRE(f.call("XMACreateContext", out1) == 0);
-  const uint32_t c = rd(f, out1);
-  for (uint32_t k = 0; k < 64; k += 4) CHECK(rd(f, c + k) == 0);
-
-  // Releasing something that is not a context is ignored; an unwritable output is an error.
+  CHECK(f.call("XMAReleaseContext", a) == 0);  // ignored, as is anything that is not a context
   CHECK(f.call("XMAReleaseContext", 0u) == 0);
   CHECK(f.call("XMAReleaseContext", b + 4) == 0);
-  CHECK(f.call("MmQueryAllocationSize", b) >= 64u);
+  REQUIRE(f.call("XMACreateContext", out1) == 0);
+  CHECK(rd(f, out1) == a);
+  for (uint32_t k = 0; k < 64; k += 4) CHECK(rd(f, a + k) == 0);
   CHECK(static_cast<uint32_t>(f.call("XMACreateContext", 0u)) == STATUS_INVALID_PARAMETER);
+  for (uint32_t n = 2; n < 320; ++n) REQUIRE(f.call("XMACreateContext", out1) == 0);
+  CHECK(static_cast<uint32_t>(f.call("XMACreateContext", out1)) == STATUS_NO_MEMORY);
 }
 
-// XMAReleaseContext only returns contexts XMACreateContext handed out: it never frees other physical memory.
-TEST_CASE("XMAReleaseContext frees each context once and nothing else", "[unit][kernel][audio]") {
+// A guest store into the decoder's registers (runtime/mmio_store.h) acts on the context it names.
+TEST_CASE("a store into the XMA registers reaches the decoder", "[unit][kernel][audio]") {
   KernelFixture f;
   const uint32_t out = f.alloc(4);
-  constexpr uint32_t kRW = 0x04;  // PAGE_READWRITE: 4 KiB pages, like a context
-
-  SECTION("a second release does not free the memory that reused the page") {
-    REQUIRE(f.call("XMACreateContext", out) == 0);
-    const uint32_t a = rd(f, out);
-    CHECK(f.call("XMAReleaseContext", a) == 0);
-    REQUIRE(f.call("MmQueryAllocationSize", a) == 0u);
-    const uint32_t m =
-        static_cast<uint32_t>(f.call("MmAllocatePhysicalMemoryEx", 0u, 0x1000u, kRW, 0u, 0xFFFFFFFFu, 0u));
-    REQUIRE(m != 0u);
-    CHECK(m == a);  // the top-down search hands the freed page out again
-    CHECK(f.call("XMAReleaseContext", a) == 0);  // stale
-    CHECK(f.call("MmQueryAllocationSize", m) == 0x1000u);
-  }
-
-  SECTION("the base of another physical allocation is not a context") {
-    const uint32_t m =
-        static_cast<uint32_t>(f.call("MmAllocatePhysicalMemoryEx", 0u, 0x1000u, kRW, 0u, 0xFFFFFFFFu, 0u));
-    REQUIRE(m != 0u);
-    CHECK(f.call("XMAReleaseContext", m) == 0);
-    CHECK(f.call("MmQueryAllocationSize", m) == 0x1000u);
-    // A real context next to it is still released.
-    REQUIRE(f.call("XMACreateContext", out) == 0);
-    const uint32_t a = rd(f, out);
-    CHECK(f.call("XMAReleaseContext", a) == 0);
-    CHECK(f.call("MmQueryAllocationSize", a) == 0u);
-    CHECK(f.call("MmQueryAllocationSize", m) == 0x1000u);
-  }
+  REQUIRE(f.call("XMACreateContext", out) == 0);
+  const uint32_t a = rd(f, out);
+  wr32(f, a + 4, 0x80000000u);  // output valid
+  // The guest writes its registers byte-reversed (stwbrx): the value PPC_STORE_U32 gets is swapped.
+  xma_register_write(0x7FEA0000u + 0x1A80, __builtin_bswap32(1u));  // clear context 0
+  CHECK(rd(f, a + 4) == 0);
 }
 
 TEST_CASE("XamShowMessageBoxUI reports to the terminal and presses the focused button", "[unit][kernel][xam]") {

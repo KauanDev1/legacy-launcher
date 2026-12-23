@@ -67,7 +67,8 @@ set(_lr_runtime_files "")
 foreach(_h IN LISTS _lr_runtime_headers)
   list(APPEND _lr_runtime_files "src/${_h}=include/${_h}")
 endforeach()
-list(APPEND _lr_runtime_files "src/runtime/main.cpp=src/main.cpp" "src/runtime/audio/sdl_output.cpp=src/sdl_output.cpp" "src/runtime/template/CMakeLists.txt=template/CMakeLists.txt")
+list(APPEND _lr_runtime_files "src/runtime/main.cpp=src/main.cpp" "src/runtime/audio/sdl_output.cpp=src/sdl_output.cpp"
+  "src/runtime/audio/ffmpeg_decoder.cpp=src/ffmpeg_decoder.cpp" "src/runtime/template/CMakeLists.txt=template/CMakeLists.txt")
 # SPIRV-Headers: runtime/gpu/shader/spirv_builder.h includes <spirv/unified1/spirv.hpp>; with its license.
 set(_lr_spirv "thirdparty/SPIRV-Headers")
 list(APPEND _lr_runtime_files "${_lr_spirv}/include/spirv/unified1/spirv.hpp=include/spirv/unified1/spirv.hpp"

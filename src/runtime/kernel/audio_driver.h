@@ -41,6 +41,8 @@ struct AudioStats {
   uint64_t silent = 0;     // periods with no submitted frame to play
   uint64_t skipped = 0;    // periods dropped after a stall
   uint64_t underruns = 0;  // times the output device had run dry
+  uint64_t callback_us = 0;      // time spent in guest callbacks
+  uint64_t max_callback_us = 0;  // the longest one
   audio::MixStats mix;
 };
 

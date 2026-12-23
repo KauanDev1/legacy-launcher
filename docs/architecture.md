@@ -520,11 +520,8 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   (`ERROR_DEVICE_NOT_CONNECTED`). `XamInputGetKeystrokeEx` entrega uma entrada por aperto e por soltura, sem repetição, e
   `ERROR_EMPTY` quando não há nada; a vibração é aceita e ignorada.
 - **Áudio e UI**: `exports/audio.cpp` — o driver de render está na seção "Áudio";
-  `XAudioGetVoiceCategoryVolume` escreve `1.0f`, `XMACreateContext` entrega um bloco zerado de 64 bytes em memória
-  física (uma página de 4 KiB só dele) que nenhum decodificador lê e `XMAReleaseContext` o libera, uma vez só: o
-  kernel guarda os contextos que entregou e ignora qualquer outro valor, como uma segunda liberação ou a base de
-  outra alocação física (Tarefa 22: o jogo
-  cria contextos XMA antes da tela de título); `exports/xam_ui.cpp` — `XamShowMessageBoxUI` imprime
+  `XAudioGetVoiceCategoryVolume` escreve `1.0f`, o ducker responde volume cheio (`XAudioEnableDucker` 0; nível,
+  limiar e tempos 1.0 em `f1`), `XMACreateContext` entrega uma entrada do vetor XMA (ver "Áudio"); `exports/xam_ui.cpp` — `XamShowMessageBoxUI` imprime
   `[game] message box: <título> — <texto> [<botões>]` no stderr e pergunta a `Kernel::message_box_handler`: com janela,
   um diálogo do SDL na thread principal (a thread do jogo espera; fechar sem responder dá `ERROR_CANCELLED`); sem janela,
   vale o botão em foco, ou o `n`-ésimo com `--answer <n>`. `XamShowSigninUI` dá sucesso (o perfil local já está
@@ -1424,10 +1421,61 @@ o papel do driver de render do console (`runtime/kernel/audio_driver.h`, `export
   ela mesma não está numa espera infinita (`AudioDriver::has_pending_work`).
 - **Fim do processo**: ninguém espera a thread; o relatório de saída completa o WAV e imprime
   `[audio] driver: periods= callbacks= submitted= silent= skipped= dropped= underruns= peak= clipped= invalid=
-  channel_peaks=`.
+  channel_peaks= callback_ms= max_callback_ms=`. Os primeiros atrasos que pulam períodos são impressos na hora.
+
+### XMA
+
+Os contextos de hardware são um vetor de 320 entradas de 64 bytes na memória física (`runtime/audio/xma_decoder.h`),
+alocado e publicado já no `init_kernel`: a biblioteca XMA do jogo lê o endereço do vetor no registrador uma vez, na
+própria inicialização, antes do primeiro `XMACreateContext` (fato, visto com `--watch-guest`; publicar depois dava
+índices errados). `XMACreateContext` entrega uma entrada zerada (320 ocupadas → `STATUS_NO_MEMORY`) e
+`XMAReleaseContext` a devolve.
+
+**Registradores** (bloco em `0x7FEA0000`, valores little-endian; o jogo os escreve com `stwbrx` + `eieio` e lê com
+`lwbrx`):
+
+| Endereço | Uso |
+|---|---|
+| `0x7FEA1800` | endereço físico do vetor (o jogo lê) |
+| `0x7FEA1804` | escrito pelo jogo (2 e 3) em volta de cada passada; sem efeito aqui |
+| `0x7FEA1818`, `0x7FEA181C` | contexto atual e próximo; publicados como 320 ("nenhum") |
+| `0x7FEA1940` + 4·n | kick: um bit por contexto (32·n + bit) |
+| `0x7FEA1A40` + 4·n | lock |
+| `0x7FEA1A80` + 4·n | clear |
+
+**Como as escritas chegam.** O XenonRecomp não emula MMIO, mas emite `PPC_MM_STORE_U32` para um `stw`/`stwbrx`
+seguido de `eieio`. `runtime/mmio_store.h`, incluído à força como o `indirect_call.h`, redefine essa macro: a escrita
+normal e, se o endereço é dos registradores XMA, uma chamada a `xma_register_write` na própria thread. Um kick
+decodifica ali mesmo até o anel de saída encher ou a entrada acabar, antes de o `stw` voltar: nenhum kick se perde e
+o lock só precisa esperar o mutex do contexto. A decodificação roda com o MXCSR padrão (o da thread do jogo é
+restaurado).
+
+**Contexto** (16 palavras big-endian, `xma_context.h`): dois buffers de entrada em pacotes de 2048 bytes (contagem,
+endereço físico, bit de válido, buffer atual, posição em bits), laço (contagem, 255 = sem fim; início e fim em
+bits), anel de saída (blocos de 256 bytes de PCM 16 bits big-endian, estéreo intercalado; offsets de escrita e
+leitura; bit de válido), `subframe_decode_count`, taxa (24/32/44,1/48 kHz) e estéreo. O decodificador só altera a
+posição, o buffer atual, os bits de válido dos buffers consumidos, a contagem do laço, o offset de escrita e o bit de
+válido da saída (zerado quando o anel enche).
+
+**Fluxo** (`xma_stream.h`): cabeçalho de 32 bits por pacote (quadros que começam nele, offset do primeiro, metadados,
+pacotes de outros fluxos a pular); quadros com o próprio tamanho em 15 bits, que podem atravessar pacotes e buffers.
+Ao sair de um buffer ele é invalidado e a posição passa ao outro. O jogo, em streaming, reenche o buffer 0 e aponta
+o contexto de volta para ele: o estado do decodificador continua (recriá-lo silenciava um quadro a cada 4 s). Só um
+clear, uma nova alocação, outra taxa ou canais, ou o offset/endereço de saída reescritos começam um fluxo novo.
+
+**Decodificador**: `frame_decoder.h`; o do jogo é o FFmpeg do sistema, um quadro XMA por pacote WMA Pro
+(ADR 0006). Sem ele os contextos andam igual, em silêncio.
+
+Não feito: os campos de subframe do laço (`loop_subframe_end`/`skip`), a interrupção de fim de contexto e o
+`error_status`. O jogo não mostrou usar nenhum (`loops=0` nas medições).
+
+Resumo de saída: `[audio] xma: peak_contexts= kicks= frames= failed= corrupt= loops= unsupported_writes= busy_ms=`
+(`unsupported_writes` são as escritas em `0x7FEA1804`).
 
 ## Diagnóstico
 
+- `LR_XMA_LOG=1`: uma linha `[xma] write 0x<offset> value 0x<valor>` por escrita nos registradores XMA (muito
+  volume; dezenas de milhares por minuto).
 - `--audio-wav <arquivo>`: grava a mistura final (48 kHz, 16 bits, estéreo) junto com a saída normal. O cabeçalho é
   atualizado uma vez por segundo e no fim, então o arquivo vale mesmo se o jogo morrer. É o jeito de julgar o som
   sem ouvir (`tools/wav_stats.py`). Os arquivos são dados do jogo: nunca entram no repositório.

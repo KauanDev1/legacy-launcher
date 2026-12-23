@@ -24,6 +24,7 @@ constexpr uint8_t kAudioCpu = 5;
 constexpr uint32_t kStackSize = 0x40000;
 constexpr uint64_t kWavFlushPeriods = 188;       // about once a second
 constexpr uint64_t kMaxSilencePeriods = 188 * 10;  // a stall longer than 10 s is not written out in full
+constexpr uint32_t kLoggedStalls = 10;
 }  // namespace
 
 AudioDriver::AudioDriver(Kernel& k) : kernel_(k) {}
@@ -155,6 +156,7 @@ void AudioDriver::write_period_locked() {
 
 void AudioDriver::loop() {
   std::optional<audio::FramePacer> pacer;
+  uint32_t stalls = 0;
   std::unique_lock<std::mutex> lock(mutex_);
   while (!stop_) {
     const bool idle = std::none_of(clients_.begin(), clients_.end(), [](const Client& c) { return c.used; });
@@ -173,8 +175,13 @@ void AudioDriver::loop() {
       running_callback_ = i;
       ++stats_.callbacks;
       lock.unlock();
+      const auto before = std::chrono::steady_clock::now();
       (void)call_guest(callback, args);
+      const auto us = static_cast<uint64_t>(
+          std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - before).count());
       lock.lock();
+      stats_.callback_us += us;
+      stats_.max_callback_us = std::max(stats_.max_callback_us, us);
       running_callback_ = kMaxClients;
       idle_cv_.notify_all();
     }
@@ -183,6 +190,9 @@ void AudioDriver::loop() {
     const std::optional<size_t> queued = output_ ? std::optional<size_t>(output_->queued()) : std::nullopt;
     const uint32_t skipped = pacer->advance(std::chrono::steady_clock::now(), queued);
     if (skipped != 0) {
+      if (++stalls <= kLoggedStalls)
+        std::fprintf(stderr, "[audio] the render driver stalled: %u periods skipped (longest callback %.1f ms)\n",
+                     skipped, static_cast<double>(stats_.max_callback_us) / 1000.0);
       stats_.skipped += skipped;
       stats_.periods += skipped;
       // The WAV file keeps the wall-clock timeline: the gap is silence, as it was on the device.
@@ -213,10 +223,11 @@ std::string AudioDriver::finish() {
   }
   if (!ever_registered_) return {};
   const AudioStats& s = stats_;
-  char line[512];
+  char line[640];
   std::snprintf(line, sizeof line,
                 "[audio] driver: periods=%llu callbacks=%llu submitted=%llu silent=%llu skipped=%llu dropped=%llu "
-                "underruns=%llu peak=%.3f clipped=%llu invalid=%llu channel_peaks=%.3f,%.3f,%.3f,%.3f,%.3f,%.3f",
+                "underruns=%llu peak=%.3f clipped=%llu invalid=%llu channel_peaks=%.3f,%.3f,%.3f,%.3f,%.3f,%.3f "
+                "callback_ms=%.1f max_callback_ms=%.1f",
                 static_cast<unsigned long long>(s.periods), static_cast<unsigned long long>(s.callbacks),
                 static_cast<unsigned long long>(s.submitted), static_cast<unsigned long long>(s.silent),
                 static_cast<unsigned long long>(s.skipped), static_cast<unsigned long long>(s.dropped),
@@ -224,7 +235,8 @@ std::string AudioDriver::finish() {
                 static_cast<unsigned long long>(s.mix.clipped), static_cast<unsigned long long>(s.mix.invalid),
                 static_cast<double>(s.mix.channel_peak[0]), static_cast<double>(s.mix.channel_peak[1]),
                 static_cast<double>(s.mix.channel_peak[2]), static_cast<double>(s.mix.channel_peak[3]),
-                static_cast<double>(s.mix.channel_peak[4]), static_cast<double>(s.mix.channel_peak[5]));
+                static_cast<double>(s.mix.channel_peak[4]), static_cast<double>(s.mix.channel_peak[5]),
+                static_cast<double>(s.callback_us) / 1000.0, static_cast<double>(s.max_callback_us) / 1000.0);
   return line;
 }
 
