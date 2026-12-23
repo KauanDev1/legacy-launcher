@@ -65,29 +65,50 @@ TEST_CASE("downmix keeps the front pair and folds centre and back into it", "[un
   CHECK(out[6] == Approx(0.5f * 0.7071f).margin(1e-4));
   CHECK(out[7] == 0.0f);
   CHECK(out[9] == Approx(0.5f * 0.7071f).margin(1e-4));
-  CHECK(stats.clipped == 0);
-  CHECK(stats.peak == Approx(0.5f));
   CHECK(stats.channel_peak[3] == Approx(0.9f));
 }
 
-TEST_CASE("downmix adds, applies the volume, clips and drops non-finite samples", "[unit][audio]") {
+TEST_CASE("downmix adds, applies the volume and drops non-finite samples", "[unit][audio]") {
   GuestFrame f;
   f.set(0, 0, 0.8f);
-  f.set(2, 0, 0.8f);  // 0.8 + 0.57 is over full scale
+  f.set(2, 0, 0.8f);  // 0.8 + 0.57 is over full scale: left for the limiter
   f.set(0, 1, std::numeric_limits<float>::quiet_NaN());
   f.set(1, 1, std::numeric_limits<float>::infinity());
   StereoFrame out{};
   MixStats stats;
   downmix_frame(f.bytes, 1.0f, out, stats);
-  CHECK(out[0] == 1.0f);
+  CHECK(out[0] == Approx(0.8f + 0.8f * 0.7071f).margin(1e-4));
   CHECK(out[2] == 0.0f);
   CHECK(out[3] == 0.0f);
-  CHECK(stats.clipped == 1);
   CHECK(stats.invalid == 2);
-
   StereoFrame half{};
   downmix_frame(f.bytes, 0.5f, half, stats);
   CHECK(half[0] == Approx((0.8f + 0.8f * 0.7071f) * 0.5f).margin(1e-4));
+}
+
+// The title mixes some sounds well over full scale (a hurt sound in the centre channel reaches 1.9): the sum is
+// rounded off above 0.8 instead of cut.
+TEST_CASE("the limiter leaves quiet samples alone and bends loud ones under full scale", "[unit][audio]") {
+  StereoFrame f{};
+  f[0] = 0.5f;
+  f[1] = -0.8f;
+  f[2] = 0.9f;
+  f[3] = -1.43f;
+  f[4] = 40.0f;
+  f[5] = 1.0f;
+  MixStats stats;
+  limit_frame(f, stats);
+  CHECK(f[0] == 0.5f);
+  CHECK(f[1] == -0.8f);
+  CHECK(f[2] > 0.88f);
+  CHECK(f[2] < 0.9f);
+  CHECK(f[3] < -0.99f);
+  CHECK(f[3] >= -1.0f);
+  CHECK(f[4] <= 1.0f);
+  CHECK(f[5] > f[2]);  // still louder stays louder
+  CHECK(f[5] < 1.0f);
+  CHECK(stats.clipped == 2);  // the two over full scale
+  CHECK(stats.peak == 40.0f);
 }
 
 TEST_CASE("the WAV writer keeps a valid file after every flush", "[unit][audio]") {

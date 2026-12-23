@@ -1409,9 +1409,11 @@ o papel do driver de render do console (`runtime/kernel/audio_driver.h`, `export
   período conforme a fila dele (abaixo de 1024 ou acima de 3072 amostras); atraso de mais de 8 períodos não é
   recuperado em rajada, é contado como pulado (e vira silêncio no WAV, para a linha do tempo continuar certa).
 - `XAudioSubmitRenderDriverFrame(driver, amostras)`: 6 canais (FL FR FC LFE BL BR) × 256 floats big-endian, um canal
-  depois do outro. Vira estéreo na hora (ITU: centro e traseiros a -3 dB, LFE fora, saturação em ±1; NaN e infinito
+  depois do outro. Vira estéreo na hora (ITU: centro e traseiros a -3 dB, LFE fora; NaN e infinito
   contam como silêncio, `runtime/audio/mix.h`) e entra na fila do cliente (no máximo 32 quadros). A cada período a
-  thread soma um quadro de cada cliente e escreve na saída; sem quadro, silêncio.
+  thread soma um quadro de cada cliente, passa por um limitador suave (até 0,8 nada muda; acima curva até 1, porque o
+  jogo mistura alguns sons bem acima do fundo de escala: o de dano no canal central chega a 1,9) e escreve na saída;
+  sem quadro, silêncio.
 - `XAudioUnregisterRenderDriverClient`: o callback não é mais chamado; o que estiver rodando é esperado por até
   100 ms (quem chama pode segurar um lock que o callback quer).
 - **Saída** (`runtime/audio/output.h`): com janela, um dispositivo SDL2 (48 kHz estéreo float, períodos de 512

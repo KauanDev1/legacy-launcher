@@ -9,6 +9,7 @@ namespace lr::audio {
 
 namespace {
 constexpr float kMinus3dB = 0.70710678f;
+constexpr float kKnee = 0.8f;  // of the limiter
 }
 
 void downmix_frame(std::span<const std::byte> samples, float volume, StereoFrame& out, MixStats& stats) {
@@ -31,12 +32,17 @@ void downmix_frame(std::span<const std::byte> samples, float volume, StereoFrame
     }
     const float mixed[2] = {(ch[0] + kMinus3dB * (ch[2] + ch[4])) * volume,
                             (ch[1] + kMinus3dB * (ch[2] + ch[5])) * volume};
-    for (uint32_t s = 0; s < 2; ++s) {
-      const float a = std::fabs(mixed[s]);
-      stats.peak = std::max(stats.peak, a);
-      if (a > 1.0f) ++stats.clipped;
-      out[i * 2 + s] = std::clamp(mixed[s], -1.0f, 1.0f);
-    }
+    out[i * 2] = mixed[0];
+    out[i * 2 + 1] = mixed[1];
+  }
+}
+
+void limit_frame(StereoFrame& frame, MixStats& stats) {
+  for (float& v : frame) {
+    const float a = std::fabs(v);
+    stats.peak = std::max(stats.peak, a);
+    if (a > 1.0f) ++stats.clipped;
+    if (a > kKnee) v = std::copysign(kKnee + (1.0f - kKnee) * std::tanh((a - kKnee) / (1.0f - kKnee)), v);
   }
 }
 
