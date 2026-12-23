@@ -178,6 +178,13 @@ Para a Tarefa 24:
 Para o M4: as respostas provisórias de hardware (armazenamento, controle, Kinect, voz, rede, privilégios) e o
 `XamContentCreateEnumerator` ignorando `device_id`. Tudo o que se sabe do M4 e do M5 está em `docs/handoff.md`.
 
+## Revisão geral (2026-12-22)
+
+Revisão do repositório inteiro antes da conferência visual, já no Linux nativo (branch `fix/review-findings`).
+Correções, cada uma com teste:
+- a instalação recusa uma raiz com `game/`, `work/generated/` ou `work/build/` de outra pessoa, em vez de apagar a
+  pasta (`claim_data_root`, `docs/pipeline.md`);
+
 ## Observações de processo
 
 - As sessões e o Docker Desktop caíram várias vezes, e o trabalho foi retomado de onde parou. Agora cada correção é

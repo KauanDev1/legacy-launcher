@@ -12,6 +12,7 @@
 #include <system_error>
 
 #include "common/paths.h"
+#include "pipeline/data_root.h"
 #include "pipeline/game_config.h"
 #include "pipeline/game_exit.h"
 #include "pipeline/runner.h"
@@ -56,6 +57,7 @@ Result<void> run(const Options& options, ProgressSink& sink) {
   if (ec) return Error{ErrorCode::IoError, "cannot create " + opts.root.string() + ": " + ec.message(), ""};
 
   StageContext ctx{opts, DataPaths::from_root(opts.root), resources, game, sink};
+  LR_TRY(claim_data_root(ctx.paths));  // before any stage writes to or deletes from the root
   LR_TRY_ASSIGN(state, StateStore::load(ctx.paths.state_file));
   ctx.state = &state;
   SystemDoctorProbe probe;

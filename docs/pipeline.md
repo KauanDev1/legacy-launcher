@@ -71,6 +71,7 @@ Precedência: `--root` > variável `LEGACYRECOMP_ROOT` > `$XDG_DATA_HOME/legacyr
 
 ```
 <root>/
+  .legacyrecomp          marca de que a pasta é do LegacyRecomp (ver abaixo)
   game/                  dados extraídos do jogo (pertence ao LegacyRecomp: é apagado a cada extract)
   user/                  dados do jogador (saves, cache:): o pipeline nunca apaga, nem no extract (ao contrário de game/)
   bin/legacyrecomp-game  executável compilado
@@ -83,6 +84,11 @@ Precedência: `--root` > variável `LEGACYRECOMP_ROOT` > `$XDG_DATA_HOME/legacyr
     generated/           C++ gerado pelo XenonRecomp
     build/               árvore de build do jogo
 ```
+
+O pipeline apaga `game/`, `work/generated/` e `work/build/` inteiras. Por isso, antes da primeira etapa,
+`claim_data_root` (`src/pipeline/data_root.h`) confere se a raiz é nossa: ela precisa ter a marca `.legacyrecomp`, ou
+`work/state.toml` ou `game/.extracted` (instalações anteriores à marca). Sem nenhum deles, se uma dessas três pastas
+já existir com conteúdo, a instalação para com `IoError` sem tocar em nada; senão, a marca é gravada.
 
 **Não use um tmpfs (disco em RAM, como `/tmp` em várias distros) como pasta de dados.** O código gerado e a
 compilação ocupam vários GiB; num tmpfs isso consome a mesma RAM de que o compilador precisa e a
@@ -159,7 +165,7 @@ que antecederam a parada.
 | `InvalidFormat` | ISO não é XDVDFS, pacote STFS ou XEX inválido, `state.toml` corrompido | Confira a ISO; apague `work/state.toml` para recomeçar |
 | `UnsupportedVersion` | Hash diferente do esperado (outra região, disco modificado, TU diferente); a mensagem nomeia o arquivo e o hash achado | Use a ISO XGD2 do Minecraft: Xbox 360 Edition com o TU1; `legacyrecomp inspect --iso` mostra o que há no disco |
 | `ToolFailed` | XenonRecomp, XenonAnalyse ou compilador saíram com erro | Veja `work/logs/`; para falta de memória reduza `--jobs` |
-| `IoError` | Falha ao ler ou escrever (permissão, disco cheio) | Confira permissões e espaço; não use tmpfs como pasta de dados |
+| `IoError` | Falha ao ler ou escrever (permissão, disco cheio), ou a raiz já tem uma pasta `game/`, `work/generated/` ou `work/build/` que não é do LegacyRecomp | Confira permissões e espaço; não use tmpfs como pasta de dados; escolha outra pasta com `--root` |
 | `Cancelled` | Ctrl+C ou botão Cancelar | Rode o comando de novo |
 | `UnimplementedImport` | O jogo chamou uma importação do kernel sem implementação (saída 3) | Veja o relatório em stderr, `docs/kernel-coverage.md` e `docs/roadmap.md`; `legacyrecomp run -- --trace-imports` grava as chamadas anteriores em `work/logs/game-trace.log` |
 | `Internal` | Bug | Abra uma issue com o log de `work/logs/` |
