@@ -322,8 +322,17 @@ Palette palette(int block) {
   const Colour material = looks()[i].word.middle[0], accent = kAccents[i];
   // Neutral greys, each pulled a little towards the material: enough to belong, not to compete with the text.
   const auto tinted = [&](Colour grey) { return mix(grey, material, .07); };
-  return {tinted(0x0E0F11), tinted(0x16181B), tinted(0x1F2226), tinted(0x282B30), tinted(0x30343A), tinted(0x2B2E33),
+  return {tinted(0x0E0F11), tinted(0x181A1E), tinted(0x1F2226), tinted(0x282B30), tinted(0x30343A), tinted(0x2B2E33),
           tinted(0x3E4249), accent, mix(accent, 0, .14), mix(accent, 0, .28), mix(accent, 0, .87)};
+}
+
+Palette blend(const Palette& from, const Palette& to, double t) {
+  Palette p;
+  for (uint32_t Palette::*c : {&Palette::background, &Palette::surface, &Palette::raised, &Palette::raised_hover, &Palette::raised_pressed,
+                               &Palette::border, &Palette::border_hover, &Palette::accent, &Palette::accent_hover,
+                               &Palette::accent_pressed, &Palette::on_accent})
+    p.*c = mix(from.*c, to.*c, t);
+  return p;
 }
 
 double contrast(uint32_t a, uint32_t b) {

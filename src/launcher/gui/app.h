@@ -90,7 +90,16 @@ class App {
   Settings settings_;
   int block_ = brand::kDefaultBlock;
   std::map<int, ImTextureID> block_textures_, wordmark_textures_;  // made when first drawn
-  bool open_customize_ = false;
+  // A dialog fades and rises in; closing plays it backwards before the popup goes.
+  struct Dialog {
+    bool open = false;
+    Tween tween;
+  };
+  bool begin_dialog(const char* title, Dialog& dialog, float width);  // true: draw it, then end_dialog()
+  void end_dialog(Dialog& dialog);
+  Dialog customize_;
+  Tween log_tween_, palette_tween_;
+  brand::Palette palette_from_, palette_to_;
   std::string brand_status_;
   bool brand_failed_ = false;
   std::array<char, 1024> iso_buf_{};

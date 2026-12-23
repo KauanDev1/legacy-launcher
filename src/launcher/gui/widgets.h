@@ -21,6 +21,9 @@ ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon = ButtonIcon
 // A disabled button is drawn muted (not faded accent) and never reports a click. Returns true when clicked.
 bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled = true, ButtonIcon icon = ButtonIcon::None,
             ImFont* font = nullptr);
+// Whether a button is still fading between its states (since the last begin_frame): draw another frame.
+bool moving();
+void begin_frame();
 // Tooltip on the last item, also when it is disabled.
 void tooltip_for_last_item(const char* text);
 
@@ -45,8 +48,8 @@ bool drop_zone(const char* id, ImVec2 size, std::string_view primary, std::strin
 // surface colour at the bottom-right.
 void gradient_rect(ImVec2 a, ImVec2 b, float rounding, uint32_t tint, float strength);
 
-// Disclosure chevron (right when closed, down when open) centred at `c`.
-void chevron(ImDrawList* dl, ImVec2 c, float size, bool open, ImU32 col);
+// Disclosure chevron centred at `c`, turning from right (`open` 0) to down (1).
+void chevron(ImDrawList* dl, ImVec2 c, float size, float open, ImU32 col);
 
 // Dashed rounded rectangle outline.
 void dashed_rect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float rounding, float thickness, float dash, float gap);

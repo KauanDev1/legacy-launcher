@@ -262,7 +262,7 @@ int main(int argc, char** argv) {
                              (lr::gui::theme::colors().background >> 8) & 0xFF, lr::gui::theme::colors().background & 0xFF, 255);
       SDL_RenderClear(renderer);
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
-      if (screenshot && !app.installing() && ++settled_frames > 10) {
+      if (screenshot && !app.installing() && !app.animating() && ++settled_frames > 10) {
         if (!save_screenshot(renderer, screenshot)) {
           std::fprintf(stderr, "screenshot failed: %s\n", SDL_GetError());
           rc = 1;

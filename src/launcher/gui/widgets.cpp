@@ -168,6 +168,17 @@ ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon) {
   return ImVec2(std::round(w), std::round(font_size(font) + px(10) * 2.0f));
 }
 
+namespace {
+bool g_moving = false;
+
+ImU32 lerp_color(ImU32 a, ImU32 b, float t) {
+  return ImGui::ColorConvertFloat4ToU32(ImLerp(ImGui::ColorConvertU32ToFloat4(a), ImGui::ColorConvertU32ToFloat4(b), t));
+}
+}  // namespace
+
+void begin_frame() { g_moving = false; }
+bool moving() { return g_moving; }
+
 bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, ButtonIcon icon, ImFont* font) {
   font = font ? font : theme::fonts().strong;
   const ImVec2 natural = button_size(label, font, icon);
@@ -186,20 +197,26 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const bool held = enabled && ImGui::IsItemActive();
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
+  // The hover fades in and out; a press is immediate.
+  float& fade = *ImGui::GetStateStorage()->GetFloatRef(ImGui::GetItemID(), 0.0f);
+  const float step = std::min(ImGui::GetIO().DeltaTime, 1.0f / 30.0f) / 0.12f;
+  fade = hovered ? std::min(1.0f, fade + step) : std::max(0.0f, fade - step);
+  g_moving = g_moving || fade != (hovered ? 1.0f : 0.0f);
+
+  const auto& c = theme::colors();
   ImU32 bg = 0, border = 0, fg = rgb(theme::kText);
   if (!enabled) {
-    bg = kind == ButtonKind::Ghost ? 0 : rgb(theme::colors().raised, 140);
-    border = kind == ButtonKind::Ghost ? 0 : rgb(theme::colors().border);
+    bg = kind == ButtonKind::Ghost ? 0 : rgb(c.raised, 140);
     fg = rgb(theme::kMuted, kind == ButtonKind::Ghost ? 110 : 170);
   } else if (kind == ButtonKind::Primary) {
-    bg = rgb(held ? theme::colors().accent_pressed : hovered ? theme::colors().accent_hover : theme::colors().accent);
-    fg = rgb(theme::colors().on_accent);
+    bg = held ? rgb(c.accent_pressed) : lerp_color(rgb(c.accent), rgb(c.accent_hover), fade);
+    fg = rgb(c.on_accent);
   } else if (kind == ButtonKind::Secondary) {
-    bg = rgb(held ? theme::colors().raised_pressed : hovered ? theme::colors().raised_hover : theme::colors().raised);
-    border = rgb(hovered ? theme::colors().border_hover : theme::colors().border);
+    bg = held ? rgb(c.raised_pressed) : lerp_color(rgb(c.raised), rgb(c.raised_hover), fade);
+    border = lerp_color(rgb(c.border), rgb(c.border_hover), fade);
   } else {
-    bg = held ? rgb(theme::colors().raised_pressed) : hovered ? rgb(theme::colors().raised) : 0;
-    fg = rgb(hovered ? theme::kText : theme::kMuted);
+    bg = held ? rgb(c.raised_pressed) : lerp_color(rgb(c.raised, 0), rgb(c.raised), fade);
+    fg = lerp_color(rgb(theme::kMuted), rgb(theme::kText), fade);
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 end = pos + sz;
@@ -238,14 +255,12 @@ void tooltip_for_last_item(const char* text_) {
 void begin_card(const char* id, ImVec2 size, bool auto_height, ImVec2 padding) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(padding.x), px(padding.y)));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(12));
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(theme::colors().surface));
-  ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::colors().border));
-  ImGuiChildFlags flags = ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding;
+  ImGuiChildFlags flags = ImGuiChildFlags_AlwaysUseWindowPadding;
   if (auto_height) flags |= ImGuiChildFlags_AutoResizeY;
   ImGui::BeginChild(id, size, flags);
-  ImGui::PopStyleColor(2);
-  ImGui::PopStyleVar(3);
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(2);
 }
 
 void end_card() { ImGui::EndChild(); }
@@ -330,17 +345,11 @@ void gradient_rect(ImVec2 a, ImVec2 b, float rounding, uint32_t tint, float stre
                                                 mix(theme::colors().surface, tint, strength), rgb(theme::colors().surface));
 }
 
-void chevron(ImDrawList* dl, ImVec2 c, float size, bool open, ImU32 col) {
-  const float h = size * 0.5f;
-  if (open) {
-    const ImVec2 pts[3] = {ImVec2(c.x - h, c.y - h * 0.5f), ImVec2(c.x, c.y + h * 0.5f),
-                           ImVec2(c.x + h, c.y - h * 0.5f)};
-    dl->AddPolyline(pts, 3, col, ImDrawFlags_None, px(1.75f));
-  } else {
-    const ImVec2 pts[3] = {ImVec2(c.x - h * 0.5f, c.y - h), ImVec2(c.x + h * 0.5f, c.y),
-                           ImVec2(c.x - h * 0.5f, c.y + h)};
-    dl->AddPolyline(pts, 3, col, ImDrawFlags_None, px(1.75f));
-  }
+void chevron(ImDrawList* dl, ImVec2 c, float size, float open, ImU32 col) {
+  const float h = size * 0.5f, angle = open * 1.5707963f, cs = std::cos(angle), sn = std::sin(angle);
+  ImVec2 pts[3] = {ImVec2(-h * 0.5f, -h), ImVec2(h * 0.5f, 0), ImVec2(-h * 0.5f, h)};
+  for (ImVec2& p : pts) p = ImVec2(c.x + p.x * cs - p.y * sn, c.y + p.x * sn + p.y * cs);
+  dl->AddPolyline(pts, 3, col, ImDrawFlags_None, px(1.75f));
 }
 
 void dashed_rect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 col, float rounding, float thickness, float dash,
@@ -441,7 +450,6 @@ void error_alert(const char* id, const char* title, const std::string& message, 
   const auto& f = theme::fonts();
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(16), px(12)));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(10));
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(px(8), px(6)));
   ImGui::PushStyleColor(ImGuiCol_ChildBg, mix(theme::colors().surface, theme::kError, 0.08f));
   ImGui::PushStyleColor(ImGuiCol_Border, rgb(theme::kError, 150));

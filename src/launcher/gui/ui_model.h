@@ -37,6 +37,15 @@ std::string abbreviate_home(const std::filesystem::path& path, const char* home)
 // within half a percent). Moving backwards (a new run) snaps immediately.
 float approach_progress(float displayed, float target, float dt_seconds, float rate = 10.0f);
 
+// A short transition between closed (0) and open (1).
+struct Tween {
+  float position = 0.0f;  // linear
+  // Moves towards `open` for `dt_seconds` of a transition that lasts `duration`.
+  void step(bool open, float dt_seconds, float duration = 0.18f);
+  float eased() const;  // slow at both ends
+  bool moving() const { return position > 0.0f && position < 1.0f; }
+};
+
 // Environment the UI scale may come from (getenv() results; null/empty = unset).
 struct ScaleEnv {
   const char* override_scale = nullptr;   // LEGACYRECOMP_UI_SCALE, a float in [0.5, 4]

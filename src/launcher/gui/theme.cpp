@@ -119,8 +119,8 @@ void apply_style(float s) {
   st.GrabRounding = 8;
   st.TabRounding = 8;
   st.WindowBorderSize = 0;
-  st.ChildBorderSize = 1;
-  st.PopupBorderSize = 1;
+  st.ChildBorderSize = 0;
+  st.PopupBorderSize = 0;
   st.FrameBorderSize = 1;
   st.DisabledAlpha = 0.45f;
   st.ScaleAllSizes(s);

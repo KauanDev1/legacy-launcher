@@ -111,6 +111,14 @@ std::string abbreviate_home(const std::filesystem::path& path, const char* home)
   return p;
 }
 
+void Tween::step(bool open, float dt_seconds, float duration) {
+  // A long frame (the window was idle) starts the transition instead of skipping it.
+  const float step = std::min(std::max(dt_seconds, 0.0f), 1.0f / 30.0f) / duration;
+  position = open ? std::min(1.0f, position + step) : std::max(0.0f, position - step);
+}
+
+float Tween::eased() const { return position * position * (3.0f - 2.0f * position); }
+
 float approach_progress(float displayed, float target, float dt_seconds, float rate) {
   if (target <= displayed) return target;
   const float next = displayed + (target - displayed) * (1.0f - std::exp(-rate * std::max(dt_seconds, 0.0f)));

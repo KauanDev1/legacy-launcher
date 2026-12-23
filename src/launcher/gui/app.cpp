@@ -39,6 +39,9 @@ std::string trim(std::string s) {
 
 std::string home_relative(const std::filesystem::path& p) { return abbreviate_home(p, std::getenv("HOME")); }
 
+// `color` times the opacity of the dialog being drawn.
+ImU32 faded(ImU32 color) { return ImGui::GetColorU32(color, 1.0f); }
+
 // Vertical gap between the window's regions (bigger than ItemSpacing, which applies inside cards).
 float region_gap() { return px(16); }
 
@@ -59,9 +62,10 @@ App::App(Settings settings) : settings_(std::move(settings)) {
     log_queue_.on_log(line);
   });
   block_ = brand::load_block(settings_.brand_file);
-  theme::set_palette(brand::palette(block_));
+  palette_from_ = palette_to_ = brand::palette(block_);
+  theme::set_palette(palette_to_);
   if (settings_.set_icon) settings_.set_icon(brand::block_image(block_));
-  open_customize_ = settings_.customize;
+  customize_.open = settings_.customize;
   refresh_from_disk();
 }
 
@@ -74,7 +78,9 @@ App::~App() {
 }
 
 bool App::animating() const {
-  if (installing() || ImGui::GetIO().WantTextInput) return true;
+  if (installing() || ImGui::GetIO().WantTextInput || widgets::moving() || log_tween_.moving() || palette_tween_.moving() ||
+      customize_.tween.moving() || customize_.open != (customize_.tween.position == 1.0f))
+    return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
   });
@@ -263,7 +269,10 @@ void App::play() {
 void App::choose(int block) {
   if (block == block_) return;
   block_ = block;
-  theme::set_palette(brand::palette(block_));
+  palette_from_ = theme::colors();
+  palette_to_ = brand::palette(block_);
+  palette_tween_ = {};
+  palette_tween_.step(true, 0.001f);
   brand_status_.clear();
   brand_failed_ = false;
   if (settings_.set_icon) settings_.set_icon(brand::block_image(block_));
@@ -283,7 +292,7 @@ void App::draw_block(ImDrawList* dl, int block, ImVec2 p, float size, ImU32 tint
   if (it == block_textures_.end())
     it = block_textures_.emplace(block, settings_.make_texture(brand::block_image(block))).first;
   p = ImVec2(std::round(p.x), std::round(p.y));
-  dl->AddImage(it->second, p, ImVec2(p.x + size, p.y + size), ImVec2(0, 0), ImVec2(1, 1), tint);
+  dl->AddImage(it->second, p, ImVec2(p.x + size, p.y + size), ImVec2(0, 0), ImVec2(1, 1), faded(tint));
 }
 
 void App::draw_wordmark(ImDrawList* dl, int block, bool on_dark, ImVec2 p, float height) {
@@ -293,26 +302,43 @@ void App::draw_wordmark(ImDrawList* dl, int block, bool on_dark, ImVec2 p, float
   if (it == wordmark_textures_.end())
     it = wordmark_textures_.emplace(key, settings_.make_texture(brand::wordmark_image(block, on_dark))).first;
   p = ImVec2(std::round(p.x), std::round(p.y));
-  dl->AddImage(it->second, p, ImVec2(p.x + height * brand::kWordmarkWidth / brand::kWordmarkHeight, p.y + height));
+  dl->AddImage(it->second, p, ImVec2(p.x + height * brand::kWordmarkWidth / brand::kWordmarkHeight, p.y + height),
+               ImVec2(0, 0), ImVec2(1, 1), faded(IM_COL32_WHITE));
 }
 
-void App::draw_customize() {
-  constexpr const char* kTitle = "Personalizar##customize";
-  if (open_customize_) {
-    ImGui::OpenPopup(kTitle);
-    open_customize_ = false;
-  }
+bool App::begin_dialog(const char* title, Dialog& d, float width) {
+  if (d.open && d.tween.position == 0.0f) ImGui::OpenPopup(title);
+  d.tween.step(d.open, ImGui::GetIO().DeltaTime);
   const ImGuiViewport* vp = ImGui::GetMainViewport();
-  const float width = std::min(px(820), vp->WorkSize.x - px(40));
-  ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+  width = std::min(width, vp->WorkSize.x - px(40));
+  const float t = d.tween.eased();
+  ImVec2 center = vp->GetCenter();
+  center.y += px(14) * (1.0f - t);
+  ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
   ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, vp->WorkSize.y - px(24)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(20), px(18)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, px(12));
-  ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, px(12));
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(t, 0.01f));
   ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::vec(theme::colors().surface));
-  bool open = true;
-  if (ImGui::BeginPopupModal(kTitle, &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                                ImGuiWindowFlags_AlwaysAutoResize)) {
+  if (ImGui::BeginPopupModal(title, nullptr,
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_AlwaysAutoResize))
+    return true;
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(3);
+  return false;
+}
+
+void App::end_dialog(Dialog& d) {
+  if (!d.open && d.tween.position == 0.0f) ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar(3);
+}
+
+void App::draw_customize() {
+  if (!begin_dialog("Personalizar##customize", customize_, px(820))) return;
+  {
     const auto& f = theme::fonts();
     const auto blocks = brand::blocks();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -373,11 +399,9 @@ void App::draw_customize() {
     }
     ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + px(20) + inner - close_w, row_y));
     if (widgets::button("Concluir", ImVec2(0, 0), widgets::ButtonKind::Primary) || ImGui::IsKeyPressed(ImGuiKey_Escape))
-      ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
+      customize_.open = false;
   }
-  ImGui::PopStyleColor();
-  ImGui::PopStyleVar(3);
+  end_dialog(customize_);
 }
 
 void App::draw_header() {
@@ -403,7 +427,7 @@ void App::draw_header() {
   const ImVec2 bs = widgets::button_size("Personalizar", f.label);
   ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - px(12), top.y + (header_h - bs.y) * 0.5f));
   if (widgets::button("Personalizar", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
-    open_customize_ = true;
+    customize_.open = true;
   widgets::tooltip_for_last_item("Escolher o bloco do logo, do ícone e das cores");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
@@ -552,7 +576,7 @@ void App::draw_play_card(float height) {
     const ImVec2 b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
     const bool failed = (install_error_ && install_error_->code != ErrorCode::Cancelled) || game_error_;
     const uint32_t tint = failed ? theme::kError : build_ready_ ? theme::colors().accent : theme::kInfo;
-    widgets::gradient_rect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), px(11), tint,
+    widgets::gradient_rect(a, b, px(12), tint,
                            build_ready_ && !failed ? 0.12f : 0.07f);
   }
   const bool has_error = (install_error_ && install_error_->code != ErrorCode::Cancelled) || game_error_;
@@ -627,7 +651,7 @@ void App::draw_log_panel(float height) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const float cy = row.y + copy_size.y * 0.5f;
   const ImU32 head_col = rgb(hovered ? theme::kText : theme::kSoftText);
-  widgets::chevron(dl, ImVec2(row.x + px(8), cy), px(8), log_open_, head_col);
+  widgets::chevron(dl, ImVec2(row.x + px(8), cy), px(8), log_tween_.eased(), head_col);
   const float fs = f.strong->FontSize * ImGui::GetIO().FontGlobalScale;
   dl->AddText(f.strong, fs, ImVec2(row.x + px(22), std::round(cy - fs * 0.5f)), head_col, "Registro");
   const float label_w = f.strong->CalcTextSizeA(fs, FLT_MAX, 0.0f, "Registro").x;
@@ -645,7 +669,7 @@ void App::draw_log_panel(float height) {
   }
   widgets::tooltip_for_last_item("Copiar o registro completo para a área de transferência");
 
-  if (log_open_) {
+  if (log_tween_.position > 0.0f) {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - px(2));
     const ImVec2 sep = ImGui::GetCursorScreenPos();
     dl->AddLine(ImVec2(sep.x - px(16), sep.y), ImVec2(sep.x + width + px(16), sep.y), rgb(theme::colors().border));
@@ -679,7 +703,12 @@ void App::draw_log_panel(float height) {
 }
 
 void App::frame() {
+  widgets::begin_frame();
   pump_events();
+  if (palette_tween_.moving()) {
+    palette_tween_.step(true, ImGui::GetIO().DeltaTime, 0.25f);
+    theme::set_palette(brand::blend(palette_from_, palette_to_, palette_tween_.eased()));
+  }
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(vp->WorkPos);
   ImGui::SetNextWindowSize(vp->WorkSize);
@@ -693,7 +722,9 @@ void App::frame() {
   const float gap = region_gap();
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float log_collapsed = widgets::button_size("Copiar", theme::fonts().label).y + px(8) * 2.0f + 2.0f;
-  const float log_h = log_open_ ? std::max(px(150), std::floor(avail.y * 0.30f)) : log_collapsed;
+  log_tween_.step(log_open_, ImGui::GetIO().DeltaTime);
+  const float log_opened = std::max(px(150), std::floor(avail.y * 0.30f));
+  const float log_h = std::round(log_collapsed + (log_opened - log_collapsed) * log_tween_.eased());
   const float columns_h = std::max(px(200), avail.y - log_h - gap);
   const float left_w = std::floor((avail.x - gap) * 0.43f);
 

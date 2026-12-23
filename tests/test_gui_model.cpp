@@ -123,3 +123,16 @@ TEST_CASE("stage_message never passes unknown English through", "[unit]") {
   CHECK(stage_message(StageId::Build, "") == "Em andamento…");
   CHECK(stage_message(StageId::Build, "wrote x import thunks") == "Em andamento…");
 }
+
+TEST_CASE("a tween opens and closes in its duration, whatever the frame rate", "[unit][gui]") {
+  lr::gui::Tween t;
+  CHECK_FALSE(t.moving());
+  t.step(true, 5.0f, 0.2f);  // the window slept: the transition still plays
+  CHECK(t.moving());
+  CHECK(t.eased() < t.position);
+  for (int i = 0; i < 20; ++i) t.step(true, 0.01f, 0.2f);
+  CHECK(t.position == 1.0f);
+  CHECK(t.eased() == 1.0f);
+  for (int i = 0; i < 21; ++i) t.step(false, 0.01f, 0.2f);
+  CHECK(t.position == 0.0f);
+}

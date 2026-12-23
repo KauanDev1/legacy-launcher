@@ -10,8 +10,9 @@
 // Visual theme of the GUI launcher: palette, fonts and ImGui style.
 namespace lr::gui::theme {
 
-constexpr ImU32 rgb(uint32_t hex, uint8_t alpha = 255) {
-  return IM_COL32((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF, alpha);
+// A colour to draw with, times the opacity of the dialog being drawn (ImGuiStyle::Alpha).
+inline ImU32 rgb(uint32_t hex, uint8_t alpha = 255) {
+  return ImGui::GetColorU32(IM_COL32((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF, alpha));
 }
 
 // The colours that follow the logo (brand.h): surfaces and accent. set_palette() may be called at any time.

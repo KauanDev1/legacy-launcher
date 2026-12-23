@@ -33,6 +33,7 @@ struct Palette {
   bool operator==(const Palette&) const = default;
 };
 Palette palette(int block);
+Palette blend(const Palette& from, const Palette& to, double t);
 // WCAG contrast ratio of two colours, 1 to 21.
 double contrast(uint32_t a, uint32_t b);
 
