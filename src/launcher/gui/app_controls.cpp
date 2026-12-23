@@ -83,7 +83,7 @@ void App::cleared(Action action) {
 }
 
 void App::show_controls(bool gamepad) {
-  controls_dialog_.open = true;
+  show_settings(SettingsTab::Controls);
   controls_gamepad_ = gamepad;
   page_tween_.position = 1.0f;
   controls_status_.clear();
@@ -171,10 +171,8 @@ void App::raw_axis_moved(int axis, bool positive, bool from_end) {
   raw_input_pressed(from_end ? name : (positive ? "+" : "-") + name);
 }
 
-void App::draw_controls() {
-  if (!begin_dialog("Controles##controls", controls_dialog_, px(760))) return;
+void App::draw_controls(float footer, float room) {
   const auto& f = theme::fonts();
-  const float inner = ImGui::GetContentRegionAvail().x;
 
   // The two pages.
   for (const bool gamepad : {false, true}) {
@@ -189,16 +187,13 @@ void App::draw_controls() {
       page_tween_.step(true, 0.001f);
     }
   }
-  if (page_tween_.moving()) page_tween_.step(true, ImGui::GetIO().DeltaTime);
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));
 
-  const float height = std::min(px(430), ImGui::GetMainViewport()->WorkSize.y - px(190));
-  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (0.2f + 0.8f * page_tween_.eased()));
+  const float height = std::max(px(80), footer - px(10) - ImGui::GetCursorPosY());
   if (controls_gamepad_) draw_gamepad_page(height);
   else draw_keyboard_page(height);
-  ImGui::PopStyleVar();
 
-  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(2));
+  ImGui::SetCursorPosY(footer);
   if (widgets::button("Restaurar padrão##controls", ImVec2(0, 0), widgets::ButtonKind::Ghost)) {
     // Only this page's: the other device keeps what was chosen for it.
     const controls::Controls& fresh = controls::defaults();
@@ -214,23 +209,14 @@ void App::draw_controls() {
     controls_status_ = "De volta ao padrão.";
     save_controls();
   }
-  const float close_w = widgets::button_size("Concluir", nullptr).x, row_y = ImGui::GetItemRectMin().y;
   std::string status = controls_status_;
   if (status.empty() && game_running_) status = "Vale da próxima vez que o jogo abrir.";
   if (!status.empty()) {
     ImGui::SameLine(0.0f, px(12));
-    const float room = inner - (ImGui::GetCursorScreenPos().x - ImGui::GetWindowPos().x - px(20)) - close_w - px(12);
+    room -= ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x;
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(9));
     widgets::text(f.small, rgb(controls_failed_ ? theme::kError : theme::kMuted), widgets::fit_text(f.small, status, room, false));
   }
-  ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + px(20) + inner - close_w, row_y));
-  const bool esc = !listening_ && setup_step_ < 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-  if (widgets::button("Concluir##controls", ImVec2(0, 0), widgets::ButtonKind::Primary) || esc) {
-    controls_dialog_.open = false;
-    setup_step_ = -1;
-    stop_listening();
-  }
-  end_dialog(controls_dialog_);
 }
 
 void App::draw_keyboard_page(float height) {
@@ -328,8 +314,7 @@ void App::draw_gamepad_page(float height) {
     return;
   }
   // Whose names to show: the gamepad's own, unless the player prefers others.
-  constexpr std::pair<PadStyle, const char*> kStyles[] = {
-      {PadStyle::Xbox, "Xbox"}, {PadStyle::PlayStation, "PlayStation"}, {PadStyle::Generic, "Genérico"}};
+  constexpr std::pair<PadStyle, const char*> kStyles[] = {{PadStyle::Xbox, "Xbox"}, {PadStyle::PlayStation, "PlayStation"}};
   for (const auto& [style, name] : kStyles) {
     if (style != PadStyle::Xbox) ImGui::SameLine();
     const auto kind = style == shown_style_ ? widgets::ButtonKind::Primary : widgets::ButtonKind::Secondary;

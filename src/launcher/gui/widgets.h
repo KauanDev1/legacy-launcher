@@ -22,6 +22,8 @@ ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon = ButtonIcon
 // A disabled button is drawn muted (not faded accent) and never reports a click. Returns true when clicked.
 bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled = true, ButtonIcon icon = ButtonIcon::None,
             ImFont* font = nullptr);
+// One of a row of tabs, `width` wide; the one shown has a line under it. True when clicked.
+bool tab(const char* name, float width, bool shown);
 // A button that shows what is chosen and a chevron; a click opens the menu `id`, right below (begin_menu).
 bool dropdown(const char* id, const char* chosen, float width);
 // The menu opened by ImGui::OpenPopup(id), `width` wide (scaled), below the item `a`..`b` and lined up with its right or

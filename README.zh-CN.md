@@ -157,7 +157,7 @@ build/release/bin/legacyrecomp-gui
 
 ## 个性化
 
-**Personalizar** 可以更换标志上的方块：从草方块到黑曜石共 18 种。启动器的颜色和图标会随之改变。在同一界面还可以把 LegacyRecomp 添加到应用程序菜单。
+**Personalização** 可以更换标志上的方块：从草方块到黑曜石共 18 种。启动器的颜色和图标会随之改变。在同一界面还可以把 LegacyRecomp 添加到应用程序菜单。
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="更换标志的界面" width="700">

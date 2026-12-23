@@ -14,7 +14,7 @@ ISO do jogo, clique em **Instalar** e, quando todas as etapas estiverem concluí
 
 ## Personalizar o logo
 
-O logo é um bloco com boca de fogo e o nome cortado nos mesmos materiais; o padrão é a grama. **Personalizar**, na engrenagem do topo,
+O logo é um bloco com boca de fogo e o nome cortado nos mesmos materiais; o padrão é a grama. **Personalização**, na engrenagem do topo,
 troca o bloco (18). A escolha vale na hora para o launcher, com as cores
 dele (fundo e destaque saem do bloco, `brand::palette`), o ícone da janela, o ícone do jogo (da
 próxima vez que ele abrir pelo launcher) e o atalho, e fica em `~/.config/legacyrecomp/launcher.toml`.
@@ -27,6 +27,9 @@ Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo
 `legacyrecomp-gui --export-brand <pasta>` gera `packaging/appimage/legacyrecomp.png` e `docs/assets/banner.svg`.
 
 ## Controles
+
+A engrenagem abre as **Configurações**: uma tela só, com as abas **Gráficos**, **Controles** e **Personalização** no topo. Ela volta
+na aba em que ficou; Esc ou **Concluir** fecha.
 
 **Controles**, na engrenagem do topo, troca o que cada tecla, botão do mouse e botão do controle faz. Cada mudança é gravada na hora em
 `~/.config/legacyrecomp/controls.toml` (ou no arquivo de `LEGACYRECOMP_CONTROLS`), que o jogo lê ao abrir.

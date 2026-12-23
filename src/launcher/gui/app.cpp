@@ -78,11 +78,11 @@ App::App(Settings settings) : settings_(std::move(settings)) {
   palette_from_ = palette_to_ = brand::palette(block_);
   theme::set_palette(palette_to_);
   if (settings_.set_icon) settings_.set_icon(brand::block_image(block_));
-  customize_.open = settings_.customize;
+  if (settings_.customize) show_settings(SettingsTab::Customize);
   controls_ = controls::load(settings_.controls_file);
   if (settings_.edit_controls) show_controls(false);
   graphics_ = graphics::load(settings_.graphics_file);
-  graphics_dialog_.open = settings_.edit_graphics;
+  if (settings_.edit_graphics) show_settings(SettingsTab::Graphics);
   refresh_from_disk();
 }
 
@@ -96,9 +96,8 @@ App::~App() {
 
 bool App::animating() const {
   if (installing() || ImGui::GetIO().WantTextInput || widgets::moving() || log_tween_.moving() || palette_tween_.moving() ||
-      page_tween_.moving() || customize_.tween.moving() || customize_.open != (customize_.tween.position == 1.0f) ||
-      graphics_dialog_.tween.moving() || graphics_dialog_.open != (graphics_dialog_.tween.position == 1.0f) ||
-      controls_dialog_.tween.moving() || controls_dialog_.open != (controls_dialog_.tween.position == 1.0f))
+      page_tween_.moving() || settings_dialog_.tween.moving() ||
+      settings_dialog_.open != (settings_dialog_.tween.position == 1.0f))
     return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
@@ -335,16 +334,17 @@ void App::draw_wordmark(ImDrawList* dl, int block, bool on_dark, ImVec2 p, float
                ImVec2(0, 0), ImVec2(1, 1), faded(IM_COL32_WHITE));
 }
 
-bool App::begin_dialog(const char* title, Dialog& d, float width) {
+bool App::begin_dialog(const char* title, Dialog& d, float width, float height) {
   if (d.open && d.tween.position == 0.0f) ImGui::OpenPopup(title);
   d.tween.step(d.open, ImGui::GetIO().DeltaTime);
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   width = std::min(width, vp->WorkSize.x - px(40));
+  height = std::min(height, vp->WorkSize.y - px(24));
   const float t = d.tween.eased();
   ImVec2 center = vp->GetCenter();
   center.y += px(14) * (1.0f - t);
   ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, vp->WorkSize.y - px(24)));
+  ImGui::SetNextWindowSizeConstraints(ImVec2(width, height), ImVec2(width, height));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(20), px(18)));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, px(12));
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(t, 0.01f));
@@ -365,8 +365,62 @@ void App::end_dialog(Dialog& d) {
   ImGui::PopStyleVar(3);
 }
 
-void App::draw_customize() {
-  if (!begin_dialog("Personalizar##customize", customize_, px(820))) return;
+void App::show_settings(SettingsTab tab) {
+  settings_dialog_.open = true;
+  if (tab == settings_tab_) return;
+  settings_tab_ = tab;
+  if (tab == SettingsTab::Controls) controls_gamepad_ = pad_.has_value();
+  setup_step_ = -1;
+  stop_listening();
+  controls_status_.clear();
+  page_tween_ = {};
+  page_tween_.step(true, 0.001f);
+}
+
+void App::draw_settings() {
+  if (!begin_dialog("Configurações##settings", settings_dialog_, px(820), px(630))) return;
+  const float inner = ImGui::GetContentRegionAvail().x, left = ImGui::GetCursorStartPos().x;
+  // Esc closes the menu, or leaves the key or the gamepad being set up, before the dialog.
+  const bool esc = !ImGui::IsPopupOpen("presets") && !listening_ && setup_step_ < 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+
+  // The tabs, in the middle.
+  constexpr std::pair<SettingsTab, const char*> kTabs[] = {
+      {SettingsTab::Graphics, "Gráficos"}, {SettingsTab::Controls, "Controles"}, {SettingsTab::Customize, "Personalização"}};
+  const float tab_w = std::min(px(170), inner / 3), top = ImGui::GetCursorPosY();
+  float x = left + (inner - tab_w * 3) * 0.5f;
+  for (const auto& [tab, name] : kTabs) {
+    ImGui::SetCursorPos(ImVec2(x, top));
+    if (widgets::tab(name, tab_w, tab == settings_tab_)) show_settings(tab);
+    x += tab_w;
+  }
+  const ImVec2 line(std::round(ImGui::GetWindowPos().x + left), std::round(ImGui::GetItemRectMax().y));
+  ImGui::GetWindowDrawList()->AddRectFilled(line, ImVec2(line.x + inner, line.y + std::max(1.0f, px(1))),
+                                            faded(rgb(theme::colors().border_hover)));
+  ImGui::SetCursorPosX(left);
+  vertical_gap(px(14));
+
+  const ImVec2 close = widgets::button_size("Concluir", nullptr);
+  const float footer = ImGui::GetWindowHeight() - px(18) - close.y, room = inner - close.x - px(12);
+  if (page_tween_.moving()) page_tween_.step(true, ImGui::GetIO().DeltaTime);
+  const float shown = page_tween_.position == 0.0f ? 1.0f : page_tween_.eased();
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (0.2f + 0.8f * shown));
+  switch (settings_tab_) {
+    case SettingsTab::Graphics: draw_graphics(footer, room); break;
+    case SettingsTab::Controls: draw_controls(footer, room); break;
+    case SettingsTab::Customize: draw_customize(footer, room); break;
+  }
+  ImGui::PopStyleVar();
+
+  ImGui::SetCursorPos(ImVec2(left + inner - close.x, footer));
+  if (widgets::button("Concluir##settings", ImVec2(0, 0), widgets::ButtonKind::Primary) || esc) {
+    settings_dialog_.open = false;
+    setup_step_ = -1;
+    stop_listening();
+  }
+  end_dialog(settings_dialog_);
+}
+
+void App::draw_customize(float footer, float room) {
   {
     const auto& f = theme::fonts();
     const auto blocks = brand::blocks();
@@ -411,7 +465,7 @@ void App::draw_customize() {
       if (name != blocks[i].name) widgets::tooltip_for_last_item(blocks[i].name);
     }
 
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(6));
+    ImGui::SetCursorPosY(footer);
     const bool installed = brand::shortcut_installed(settings_.data_home);
     if (widgets::button(installed ? "Atualizar atalho no menu##shortcut" : "Criar atalho no menu##shortcut", ImVec2(0, 0),
                         widgets::ButtonKind::Secondary)) {
@@ -419,18 +473,13 @@ void App::draw_customize() {
       brand_failed_ = !r;
       brand_status_ = r ? "O LegacyRecomp está no menu de aplicativos." : "Não foi possível criar o atalho: " + r.error().message;
     }
-    const float close_w = widgets::button_size("Concluir", nullptr).x, row_y = ImGui::GetItemRectMin().y;
     if (!brand_status_.empty()) {
       ImGui::SameLine(0.0f, px(12));
-      const float room = inner - (ImGui::GetCursorScreenPos().x - ImGui::GetWindowPos().x - px(20)) - close_w - px(12);
+      room -= ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x;
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(9));
       widgets::text(f.small, rgb(brand_failed_ ? theme::kError : theme::colors().accent), widgets::fit_text(f.small, brand_status_, room, false));
     }
-    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + px(20) + inner - close_w, row_y));
-    if (widgets::button("Concluir", ImVec2(0, 0), widgets::ButtonKind::Primary) || ImGui::IsKeyPressed(ImGuiKey_Escape))
-      customize_.open = false;
   }
-  end_dialog(customize_);
 }
 
 void App::draw_header() {
@@ -453,19 +502,12 @@ void App::draw_header() {
                     build_ready_);
   const ImVec2 ps = widgets::status_pill_size(pill);
   widgets::status_pill(pill, ImVec2(top.x + width - ps.x, top.y + (header_h - ps.y) * 0.5f));
-  // The gear, square, and the menu of every settings screen.
+  // The gear, square: the settings, where they were left.
   const float side = widgets::button_size("X", f.strong).y;
   ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - side - px(12), top.y + (header_h - side) * 0.5f));
   if (widgets::button("##options", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Gear))
-    ImGui::OpenPopup("options");
-  const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-  widgets::tooltip_for_last_item("Opções");
-  if (widgets::begin_menu("options", a, b, px(330), true)) {
-    if (widgets::menu_item("Gráficos", "Imagem, FPS e o que mostrar na tela", false)) graphics_dialog_.open = true;
-    if (widgets::menu_item("Controles", "Teclas, mouse e botões do controle", false)) show_controls(pad_.has_value());
-    if (widgets::menu_item("Personalizar", "O bloco do logo, do ícone e das cores", false)) customize_.open = true;
-    widgets::end_menu();
-  }
+    show_settings(settings_tab_);
+  widgets::tooltip_for_last_item("Configurações");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -786,9 +828,7 @@ void App::frame() {
 
   vertical_gap(gap);
   draw_log_panel(log_h);
-  draw_customize();
-  draw_controls();
-  draw_graphics();
+  draw_settings();
   ImGui::End();
 }
 

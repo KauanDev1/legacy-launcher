@@ -155,7 +155,7 @@ O jogo pode mostrar no canto superior esquerdo o FPS e o uso de memória, proces
 
 ## Deixe com a sua cara
 
-**Personalizar** troca o bloco do logo: são 18, da grama à obsidiana. As cores do launcher e o ícone acompanham. Na mesma tela dá para pôr o LegacyRecomp no menu de aplicativos.
+**Personalização** troca o bloco do logo: são 18, da grama à obsidiana. As cores do launcher e o ícone acompanham. Na mesma tela dá para pôr o LegacyRecomp no menu de aplicativos.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="A tela que troca o logo" width="700">

@@ -157,7 +157,7 @@ The game can show its FPS, memory, processor and graphics card use in the top le
 
 ## Make it yours
 
-**Personalizar** changes the block of the logo: there are 18, from grass to obsidian. The colours of the launcher and the icon follow. The same screen adds LegacyRecomp to your applications menu.
+**Personalização** changes the block of the logo: there are 18, from grass to obsidian. The colours of the launcher and the icon follow. The same screen adds LegacyRecomp to your applications menu.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="The screen that changes the logo" width="700">

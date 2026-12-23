@@ -157,7 +157,7 @@ Das Spiel kann oben links die FPS und die Auslastung von Speicher, Prozessor und
 
 ## Nach deinem Geschmack
 
-**Personalizar** ändert den Block im Logo: Es gibt 18, von Gras bis Obsidian. Die Farben des Launchers und das Symbol passen sich an. Dort kannst du LegacyRecomp auch ins Anwendungsmenü aufnehmen.
+**Personalização** ändert den Block im Logo: Es gibt 18, von Gras bis Obsidian. Die Farben des Launchers und das Symbol passen sich an. Dort kannst du LegacyRecomp auch ins Anwendungsmenü aufnehmen.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="Hier wird das Logo geändert" width="700">

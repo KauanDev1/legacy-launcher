@@ -157,7 +157,7 @@ Le jeu peut afficher en haut à gauche les FPS et l'utilisation de la mémoire, 
 
 ## À votre goût
 
-**Personalizar** change le bloc du logo : il y en a 18, de l'herbe à l'obsidienne. Les couleurs du launcher et l'icône suivent. Le même écran ajoute LegacyRecomp au menu des applications.
+**Personalização** change le bloc du logo : il y en a 18, de l'herbe à l'obsidienne. Les couleurs du launcher et l'icône suivent. Le même écran ajoute LegacyRecomp au menu des applications.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="L'écran qui change le logo" width="700">

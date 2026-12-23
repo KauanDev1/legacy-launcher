@@ -34,7 +34,7 @@ título". Falta, em ordem de valor:
   CPU na thread da GPU, cerca de 15 ms para 1 900 desenhos (cópia de 17 MiB de vértices por quadro, gravação no driver,
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
-- launcher: o logo é um bloco com rosto, escolhido em **Personalizar** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
+- launcher: o logo é um bloco com rosto, escolhido em **Personalização** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
   troca teclas e botões (`src/common/controls.*`); falta o volume nas opções;
 - no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
 - experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),

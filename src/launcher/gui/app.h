@@ -66,7 +66,7 @@ class App {
   void pad_pressed(controls::PadInput input);
   void raw_input_pressed(const std::string& input);
   void raw_axis_moved(int axis, bool positive, bool from_end);
-  void show_controls(bool gamepad);  // opens the dialog on one of its pages
+  void show_controls(bool gamepad);  // opens the settings there, on one of the devices
 
   bool installing() const { return worker_.joinable() && !install_done_; }
   // True while something on screen moves (install running, progress easing, text cursor): the main loop then
@@ -105,9 +105,14 @@ class App {
   void draw_install_card(float height);
   void draw_play_card(float height);
   void draw_log_panel(float height);
-  void draw_customize();  // the "Personalizar" dialog
-  void draw_controls();   // the "Controles" dialog
-  void draw_graphics();   // the "Gráficos" dialog
+  // The settings dialog: a tab for each page, all of one size.
+  enum class SettingsTab : uint8_t { Graphics, Controls, Customize };
+  void show_settings(SettingsTab tab);
+  void draw_settings();
+  // The pages. `footer`: where the bottom row starts, in window coordinates; `room`: how wide its left side may be.
+  void draw_customize(float footer, float room);
+  void draw_controls(float footer, float room);
+  void draw_graphics(float footer, float room);
   void save_graphics();
   void draw_keyboard_page(float height);
   void draw_gamepad_page(float height);
@@ -130,21 +135,20 @@ class App {
     bool open = false;
     Tween tween;
   };
-  bool begin_dialog(const char* title, Dialog& dialog, float width);  // true: draw it, then end_dialog()
+  bool begin_dialog(const char* title, Dialog& dialog, float width, float height);  // true: draw it, then end_dialog()
   void end_dialog(Dialog& dialog);
-  Dialog customize_;
+  Dialog settings_dialog_;
+  SettingsTab settings_tab_ = SettingsTab::Graphics;
   Tween log_tween_, palette_tween_;
 
   // The picture.
   graphics::Graphics graphics_;
-  Dialog graphics_dialog_;
   std::string graphics_error_;
 
   // The controls.
   controls::Controls controls_;
-  Dialog controls_dialog_;
-  bool controls_gamepad_ = false;  // the page shown
-  Tween page_tween_;               // the page fading in
+  bool controls_gamepad_ = false;  // which device is shown
+  Tween page_tween_;               // what a tab or a device shows, fading in
   bool listening_ = false;         // for what `listen_action_` (and its `listen_slot_`, on the keyboard) will be
   controls::Action listen_action_{};
   int listen_slot_ = 0;

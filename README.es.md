@@ -157,7 +157,7 @@ El juego puede mostrar en la esquina superior izquierda los FPS y el uso de memo
 
 ## Ponlo a tu gusto
 
-**Personalizar** cambia el bloque del logo: hay 18, de la hierba a la obsidiana. Los colores del launcher y el icono lo siguen. En la misma pantalla puedes añadir LegacyRecomp al menú de aplicaciones.
+**Personalização** cambia el bloque del logo: hay 18, de la hierba a la obsidiana. Los colores del launcher y el icono lo siguen. En la misma pantalla puedes añadir LegacyRecomp al menú de aplicaciones.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="La pantalla que cambia el logo" width="700">

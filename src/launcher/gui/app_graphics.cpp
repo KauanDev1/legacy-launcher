@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// App's "Gráficos" dialog: the game's picture and its performance display (common/graphics.h). Every change is saved at once;
+// The "Gráficos" page of App's settings: the game's picture and its performance display (common/graphics.h). Every change is saved at once;
 // the game reads the file when it starts.
 #include <algorithm>
 #include <string>
@@ -66,15 +66,12 @@ void App::save_graphics() {
   graphics_error_ = r ? std::string() : "Não foi possível salvar: " + r.error().message;
 }
 
-void App::draw_graphics() {
-  if (!begin_dialog("Gráficos##graphics", graphics_dialog_, px(760))) return;
+void App::draw_graphics(float footer, float room) {
   const auto& f = theme::fonts();
-  const float inner = ImGui::GetContentRegionAvail().x;
   bool changed = false;
 
   // The presets, in a menu.
   const Preset current = graphics_.preset();
-  const bool menu_open = ImGui::IsPopupOpen("presets");  // Esc closes it first
   row("Pré-definição", widgets::button_size("X", nullptr).y);
   widgets::dropdown("presets", graphics::name(current), controls_width());
   const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -92,7 +89,7 @@ void App::draw_graphics() {
   widgets::text(f.small, rgb(theme::kMuted), graphics::description(current));
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(2));
 
-  const float height = std::min(px(410), ImGui::GetMainViewport()->WorkSize.y - px(210));
+  const float height = std::max(px(80), footer - px(10) - ImGui::GetCursorPosY());
   ImGui::BeginChild("settings", ImVec2(0, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
   widgets::text(f.strong, rgb(theme::kText), "Desempenho");
   changed |= pick("Quadros por segundo", {{60, "60 fps"}, {120, "120 fps"}}, graphics_.fps);
@@ -132,20 +129,14 @@ void App::draw_graphics() {
   ImGui::EndChild();
 
   if (changed) save_graphics();
-  const float close_w = widgets::button_size("Concluir", nullptr).x, y = ImGui::GetCursorPosY() + px(2);
   const std::string status = !graphics_error_.empty() ? graphics_error_
                              : game_running_          ? "Vale da próxima vez que o jogo abrir."
                                                       : "";
   if (!status.empty()) {
-    ImGui::SetCursorPosY(y + px(9));
+    ImGui::SetCursorPosY(footer + px(9));
     widgets::text(f.small, rgb(graphics_error_.empty() ? theme::kMuted : theme::kError),
-                  widgets::fit_text(f.small, status, inner - close_w - px(12), false));
+                  widgets::fit_text(f.small, status, room, false));
   }
-  ImGui::SetCursorPos(ImVec2(ImGui::GetCursorStartPos().x + inner - close_w, y));
-  if (widgets::button("Concluir##graphics", ImVec2(0, 0), widgets::ButtonKind::Primary) ||
-      (!menu_open && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-    graphics_dialog_.open = false;
-  end_dialog(graphics_dialog_);
 }
 
 }  // namespace lr::gui

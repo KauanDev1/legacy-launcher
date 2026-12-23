@@ -246,7 +246,7 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const ImVec2 end = pos + sz;
   const float rounding = px(8);
   if (bg) dl->AddRectFilled(pos, end, bg, rounding);
-  if (border) dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
+  if (border && icon != ButtonIcon::Gear) dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
 
   const std::string_view text_label = visible_label(label);
   const ImVec2 ts = measure(font, text_label);
@@ -274,6 +274,22 @@ bool dropdown(const char* id, const char* chosen, float width) {
   draw_text(dl, font, ImVec2(a.x + px(14), (a.y + b.y - font_size(font)) * 0.5f), rgb(theme::kText), chosen);
   chevron(dl, ImVec2(b.x - px(18), (a.y + b.y) * 0.5f), px(9), 1.0f, rgb(theme::kMuted));
   if (clicked) ImGui::OpenPopup(id);
+  return clicked;
+}
+
+bool tab(const char* name, float width, bool shown) {
+  ImFont* f = theme::fonts().strong;
+  const ImVec2 pos = ImGui::GetCursorScreenPos(), size(width, px(40));
+  const bool clicked = ImGui::InvisibleButton(name, size);
+  const bool hovered = ImGui::IsItemHovered();
+  if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  const auto& c = theme::colors();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float fs = font_size(f), w = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, name).x;
+  if (hovered && !shown) dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y - px(5)), rgb(c.raised), px(7));
+  draw_text(dl, f, ImVec2(std::round(pos.x + (size.x - w) * 0.5f), std::round(pos.y + (size.y - px(5) - fs) * 0.5f)),
+            shown ? rgb(c.accent) : rgb(hovered ? theme::kText : theme::kMuted), name);
+  if (shown) dl->AddRectFilled(ImVec2(pos.x, pos.y + size.y - px(3)), ImVec2(pos.x + size.x, pos.y + size.y), rgb(c.accent), px(2));
   return clicked;
 }
 
@@ -392,7 +408,6 @@ void status_pill(StatusPill pill, ImVec2 top_left) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 end = top_left + sz;
   dl->AddRectFilled(top_left, end, rgb(col, 26), sz.y * 0.5f);
-  dl->AddRect(top_left, end, rgb(col, 80), sz.y * 0.5f, ImDrawFlags_None, px(1));
   const ImVec2 dot(top_left.x + px(12) + px(4), top_left.y + sz.y * 0.5f);
   float dot_alpha = 1.0f;
   if (pill == StatusPill::Installing)
