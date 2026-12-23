@@ -83,6 +83,12 @@ std::optional<PadElement> pad_element_for_key(uint32_t scancode) {
   }
 }
 
+std::optional<PadElement> pad_element_by_name(std::string_view name) {
+  for (size_t i = 0; i < std::size(kElements); ++i)
+    if (name == kElements[i].name) return static_cast<PadElement>(i);
+  return std::nullopt;
+}
+
 Result<ScriptedPress> parse_press(std::string_view text) {
   const Error bad{ErrorCode::InvalidFormat, "--press needs <swap>:<button>, for example 300:start", ""};
   const size_t colon = text.find(':');
@@ -91,13 +97,10 @@ Result<ScriptedPress> parse_press(std::string_view text) {
   const char* end = text.data() + colon;
   const auto [ptr, ec] = std::from_chars(text.data(), end, p.swap);
   if (ec != std::errc() || ptr != end || p.swap == 0) return bad;
-  const std::string_view name = text.substr(colon + 1);
-  for (size_t i = 0; i < std::size(kElements); ++i) {
-    if (name != kElements[i].name) continue;
-    p.element = static_cast<PadElement>(i);
-    return p;
-  }
-  return bad;
+  const auto element = pad_element_by_name(text.substr(colon + 1));
+  if (!element) return bad;
+  p.element = *element;
+  return p;
 }
 
 void Input::connect() {
@@ -130,12 +133,19 @@ void Input::set_script(std::vector<ScriptedPress> script) {
   connected_ = true;
 }
 
+void Input::press_next(PadElement element, uint64_t swaps) {
+  std::lock_guard lock(mutex_);
+  script_.push_back({swaps_ + 1, element, swaps});
+  connected_ = true;
+}
+
 void Input::on_swap(uint64_t swaps) {
   std::lock_guard lock(mutex_);
+  swaps_ = swaps;
   if (script_.empty()) return;
   scripted_ = 0;
   for (const ScriptedPress& p : script_)
-    if (swaps >= p.swap && swaps - p.swap < kPressSwaps) scripted_ |= bit(p.element);
+    if (swaps >= p.swap && swaps - p.swap < p.duration) scripted_ |= bit(p.element);
   refresh();
 }
 

@@ -29,12 +29,14 @@ inline constexpr const char* kKeyboardHelp =
 // The element a key presses, or nullopt for a key with no meaning.
 std::optional<PadElement> pad_element_for_key(uint32_t scancode);
 
-struct ScriptedPress {
-  uint64_t swap = 0;  // held for swaps [swap, swap + kPressSwaps)
-  PadElement element = PadElement::A;
-};
 inline constexpr uint64_t kPressSwaps = 10;
+struct ScriptedPress {
+  uint64_t swap = 0;  // held for swaps [swap, swap + duration)
+  PadElement element = PadElement::A;
+  uint64_t duration = kPressSwaps;
+};
 
+std::optional<PadElement> pad_element_by_name(std::string_view name);
 // "<swap>:<button>": swap > 0 in decimal; buttons up, down, left, right, start, back, ls, rs, lb, rb, a, b, x, y, lt,
 // rt, and the sticks lup, ldown, lleft, lright, rup, rdown, rleft, rright.
 Result<ScriptedPress> parse_press(std::string_view text);
@@ -60,6 +62,8 @@ class Input {
   void key(uint32_t scancode, bool down);  // unmapped keys and the host's key repeat change nothing
   void release_all();                      // every key (the window lost the focus); not the script
   void set_script(std::vector<ScriptedPress> script);  // connects the controller
+  // Adds a press of `element` that starts at the next swap and lasts `swaps` of them (--remote).
+  void press_next(PadElement element, uint64_t swaps);
   void on_swap(uint64_t swaps);
 
   PadState state() const;
@@ -75,6 +79,7 @@ class Input {
   bool connected_ = false;
   std::set<uint32_t> keys_;  // held, mapped keys
   std::vector<ScriptedPress> script_;
+  uint64_t swaps_ = 0;
   uint32_t scripted_ = 0;  // elements the script holds, one bit per PadElement
   uint32_t elements_ = 0;  // elements pressed as of the last refresh
   PadState state_;

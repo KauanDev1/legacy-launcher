@@ -19,6 +19,7 @@
 #include "runtime/kernel/dispatcher.h"
 #include "runtime/kernel/input.h"
 #include "runtime/kernel/objects.h"
+#include "runtime/kernel/profile.h"
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/timers.h"
 #include "runtime/kernel/vfs.h"
@@ -152,6 +153,9 @@ class Kernel {
   // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
   Input& input() { return input_; }
 
+  // The local user's stored settings (runtime/kernel/profile.h).
+  ProfileSettings& profile() { return profile_; }
+
   // Who answers message boxes; none (the default): the focused button is pressed. Set before the guest runs.
   void set_message_box_handler(MessageBoxHandler handler) { message_box_handler_ = std::move(handler); }
   const MessageBoxHandler& message_box_handler() const { return message_box_handler_; }
@@ -181,6 +185,7 @@ class Kernel {
   std::mutex modules_mutex_;
   std::map<std::string, uint32_t, std::less<>> system_modules_;
   Input input_;
+  ProfileSettings profile_;
   MessageBoxHandler message_box_handler_;
   std::mutex xma_mutex_;
   std::set<uint32_t> xma_contexts_;

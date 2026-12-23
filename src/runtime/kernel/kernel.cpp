@@ -37,6 +37,7 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
     : mem_(mem),
       cfg_(std::move(cfg)),
       data_next_(runtime::kKernelDataBase),
+      profile_(cfg_.user_dir.empty() ? std::filesystem::path() : cfg_.user_dir / "profile.bin"),
       heap4k_(runtime::kHeap4kBase, runtime::kHeap4kEnd, 0x1000),
       heap64k_(runtime::kHeap64kBase, runtime::kHeap64kEnd, 0x10000),
       stacks_(runtime::kStacksBase, runtime::kStacksEnd, 0x1000),

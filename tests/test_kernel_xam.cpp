@@ -464,3 +464,65 @@ TEST_CASE("XMsg requests to the XAM app (0xFE) complete at once", "[unit][kernel
   CHECK(static_cast<uint32_t>(f.call("XMsgInProcessCall", 0x42u, 0x00021012u, 0u, 0u)) == kXNotFound);
   CHECK(f.call("XMsgSystemProcessCall", kXamApp, 0x00022005u, buf, 8u) == 0u);
 }
+
+TEST_CASE("sockets fail with the network down, session keys work", "[unit][kernel][xam][net]") {
+  KernelFixture f;
+  CHECK(static_cast<uint32_t>(f.call("NetDll_socket", 1u, 2u, 2u, 0u)) == 0xFFFFFFFFu);
+  CHECK(f.call("NetDll_WSAGetLastError", 1u) == 10050);
+  f.call("NetDll_WSASetLastError", 1u, 7u);
+  CHECK(f.call("NetDll_WSAGetLastError", 1u) == 7);
+  f.call("NetDll_WSASetLastError", 1u, 10050u);
+  const uint32_t id = f.alloc(8), key = f.alloc(16);
+  CHECK(f.call("NetDll_XNetCreateKey", 1u, id, key) == 0);
+  CHECK((*f.mem.translate<uint8_t>(id) & 0xF0) == 0);
+  CHECK(f.call("NetDll_XNetRegisterKey", 1u, id, key) == 0);
+  const uint32_t text = f.alloc(16);
+  std::memcpy(f.mem.translate<char>(text), "192.168.0.10", 13);
+  CHECK(static_cast<uint32_t>(f.call("NetDll_inet_addr", 1u, text)) == 0xC0A8000Au);
+  const uint32_t voice = f.alloc(4);
+  CHECK(f.call("XamVoiceCreate", 0u, 0u, voice) == 5);
+}
+
+TEST_CASE("profile settings are stored and survive a restart", "[unit][kernel][xam]") {
+  constexpr uint32_t kBlob = 0x63E83FFF;   // XPROFILE_TITLE_SPECIFIC1: binary, up to 1000 bytes
+  constexpr uint32_t kInvert = 0x10040002;  // XPROFILE_GAMER_YAXIS_INVERSION: int32
+  lr::testing::TempDir user("lr_profile");
+  KernelConfig cfg;
+  cfg.user_dir = user.path;
+  auto read = [](KernelFixture& f, uint32_t& blob_from, std::string& blob, uint32_t& invert) {
+    const uint32_t ids = f.alloc(8), size = f.alloc(4), buf = f.alloc(0x800);
+    f.mem.translate<be<uint32_t>>(ids)[0] = kBlob;
+    f.mem.translate<be<uint32_t>>(ids)[1] = kInvert;
+    *f.mem.translate<be<uint32_t>>(size) = 0x800;
+    f.put_stack_arg(8, 0);
+    REQUIRE(f.call("XamUserReadProfileSettings", 0u, 0u, 0u, 0u, 2u, ids, size, buf) == ERROR_SUCCESS);
+    const uint32_t s = rd(f, buf + 4);
+    blob_from = rd(f, s);
+    blob.assign(f.mem.translate<char>(rd(f, s + 0x24)), blob_from == 0 ? 0 : rd(f, s + 0x20));
+    invert = rd(f, s + 0x28 + 0x20);
+  };
+  uint32_t from = 9, invert = 9;
+  std::string blob;
+  {
+    KernelFixture f(cfg);
+    read(f, from, blob, invert);
+    CHECK(from == 0);
+    CHECK(invert == 0);
+    const uint32_t s = f.alloc(0x50), data = f.alloc(16);
+    std::memcpy(f.mem.translate<char>(data), "options", 7);
+    auto put = [&](uint32_t at, uint32_t v) { *f.mem.translate<be<uint32_t>>(s + at) = v; };
+    put(0x10, kBlob);
+    put(0x20, 7);
+    put(0x24, data);
+    put(0x28 + 0x10, kInvert);
+    put(0x28 + 0x20, 1);
+    CHECK(f.call("XamUserWriteProfileSettings", 0u, 0u, 2u, s, 0u) == ERROR_SUCCESS);
+    put(0x20, 2000);  // more than the setting can hold
+    CHECK(f.call("XamUserWriteProfileSettings", 0u, 0u, 1u, s, 0u) == ERROR_INVALID_PARAMETER);
+  }
+  KernelFixture f(cfg);
+  read(f, from, blob, invert);
+  CHECK(from == 2);
+  CHECK(blob == "options");
+  CHECK(invert == 1);
+}

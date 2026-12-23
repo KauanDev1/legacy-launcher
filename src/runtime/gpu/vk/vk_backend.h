@@ -69,6 +69,9 @@ class VkBackend final : public Backend {
   // Any thread, any time: the per-frame fence waits (100 ms slices) give up and swap() stops submitting, so the GPU
   // thread leaves a frame in flight instead of hanging; the orderly exit calls it before GpuSystem::stop().
   void request_stop();
+  // Any thread: the next frame presented is also written to `path` (PNG); the game goes on. One request at a time: a
+  // newer one replaces one not served yet. The result goes to stderr ("[gpu] shot <path>" or the error).
+  void request_shot(std::string path);
   // Waits for the device to be idle and destroys every Vulkan object (orderly exit, after GpuSystem::stop()), then
   // prints "[gpu] vulkan: shut down" on stderr; later calls do nothing. Not thread-safe against the other calls.
   void shutdown();

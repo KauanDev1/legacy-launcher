@@ -73,6 +73,7 @@ uint32_t XMsgSystemProcessCall(GuestCall& c, uint32_t app, uint32_t message, uin
 
 LR_KERNEL(XMsgStartIORequest);
 LR_KERNEL(XMsgInProcessCall);
+LR_KERNEL_STUB(XMsgCancelIORequest, 0);  // (overlapped*, wait): every request completed at once, nothing to cancel
 LR_KERNEL(XMsgSystemProcessCall);
 
 }  // namespace lr::kernel

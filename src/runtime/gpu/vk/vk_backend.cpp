@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -66,6 +67,8 @@ struct VkBackend::Impl {
   bool frame_written = false;
 
   uint64_t swaps = 0;
+  std::mutex shot_mutex;
+  std::string shot_path;  // request_shot, not served yet
   bool warned_size = false;
   std::set<std::string> front_buffer_errors;
   std::function<void(const std::string&)> fatal;  // GpuSystem's (Backend::set_fatal_handler)
@@ -221,6 +224,15 @@ struct VkBackend::Impl {
     present_front_buffer(regs, phys, w, h);
     if (failed) return;
     if (textures) textures->begin_frame();
+    std::string shot;
+    {
+      std::lock_guard<std::mutex> lock(shot_mutex);
+      shot.swap(shot_path);
+    }
+    if (!shot.empty()) {
+      const Result<void> written = presenter->capture_png(shot);
+      std::fprintf(stderr, "[gpu] shot %s%s\n", shot.c_str(), written ? "" : (": " + written.error().message).c_str());
+    }
     if (options.screenshot_after != 0 && n == options.screenshot_after && !stopping.load(std::memory_order_acquire)) {
       Result<void> written = presenter->capture_png(options.screenshot_path);
       if (options.on_screenshot) options.on_screenshot(n, written);
@@ -330,6 +342,12 @@ void VkBackend::wait_idle() {
 
 void VkBackend::request_stop() {
   if (impl_) impl_->stopping.store(true, std::memory_order_release);
+}
+
+void VkBackend::request_shot(std::string path) {
+  if (!impl_) return;
+  std::lock_guard<std::mutex> lock(impl_->shot_mutex);
+  impl_->shot_path = std::move(path);
 }
 
 void VkBackend::shutdown() {

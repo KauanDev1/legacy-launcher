@@ -8,7 +8,7 @@
 //        [--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>]
 //        [--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] [--dump-shaders]
 //        [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...
-//        [--answer <n>]
+//        [--answer <n>] [--remote <fifo>]
 // --trace-imports logs every import call (runtime/kernel/trace.h) to --trace-file, or stderr without one; the
 // launcher always passes --trace-file, which alone does nothing. --trace-gpu logs the GPU's PM4 packets, draws,
 // swaps and per-second counters (runtime/gpu/gpu_system.h) to --gpu-trace-file, or stderr without one (capped at
@@ -34,7 +34,8 @@
 // In a window the keyboard is a controller for user 0 (runtime/kernel/input.h has the keys; a line on stderr lists
 // them); losing the focus releases every key. --press <swap>:<button> (repeatable; a diagnostic) connects the same
 // controller, headless too, and holds a button for 10 swaps from that swap on. --answer <n> (n >= 1; a diagnostic)
-// presses the n-th button of every message box instead of showing it.
+// presses the n-th button of every message box instead of showing it. --remote <fifo> (a diagnostic) connects the
+// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "shot <png>", "quit".
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
@@ -64,6 +65,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -115,6 +117,7 @@ struct Options {
   std::string screenshot_path;
   std::vector<WatchRange> watches;  // --watch-guest
   std::vector<lr::kernel::ScriptedPress> presses;  // --press
+  std::string remote;   // --remote: empty: off
   uint64_t answer = 0;  // --answer: 1-based button of every message box; 0: ask the player (headless: the focus)
 };
 
@@ -124,7 +127,7 @@ int usage(const char* msg) {
                "usage: game --image <xex> [--data <dir>] [--user <dir>] [--headless] [--gpu vulkan|null] [--coverage] "
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
-               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>]\n");
+               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>]\n");
   return kExitUsage;
 }
 
@@ -241,6 +244,40 @@ void start_signal_watcher() {
     }
     std::fprintf(stderr, "[game] signal %d: exiting\n", sig);
     shutdown_and_exit(kExitOk);
+  }).detach();
+}
+
+// --remote: obeys the lines of the named pipe `path` until the process ends. A writer closing the pipe ends nothing:
+// it is opened again for the next one.
+void start_remote(const std::string& path) {
+  lr::kernel::kernel().input().connect();
+  std::thread([path] {
+    for (;;) {
+      std::ifstream in(path);
+      if (!in) {
+        std::fprintf(stderr, "error: --remote cannot open %s\n", path.c_str());
+        return;
+      }
+      for (std::string line; std::getline(in, line);) {
+        std::istringstream words(line);
+        std::string verb, arg;
+        words >> verb >> arg;
+        if (verb == "press") {
+          uint64_t swaps = lr::kernel::kPressSwaps;
+          words >> swaps;
+          if (const auto e = lr::kernel::pad_element_by_name(arg)) {
+            lr::kernel::kernel().input().press_next(*e, words.fail() ? lr::kernel::kPressSwaps : swaps);
+            continue;
+          }
+        } else if (verb == "shot" && !arg.empty() && g_vk_backend != nullptr) {
+          g_vk_backend->request_shot(arg);
+          continue;
+        } else if (verb == "quit") {
+          shutdown_and_exit(kExitOk);
+        }
+        std::fprintf(stderr, "[game] remote: cannot do \"%s\"\n", line.c_str());
+      }
+    }
   }).detach();
 }
 
@@ -509,13 +546,14 @@ int main(int argc, char** argv) {
       opt.null_gpu = v == "null" || v == "test-stall";
       opt.stall_gpu = v == "test-stall";
     } else if (a == "--image" || a == "--data" || a == "--user" || a == "--trace-file" || a == "--gpu-trace-file" ||
-               a == "--shader-cache-dir") {
+               a == "--shader-cache-dir" || a == "--remote") {
       if (i + 1 >= argc) return usage(("missing value for " + a).c_str());
       (a == "--image"            ? opt.image
        : a == "--data"           ? opt.data
        : a == "--user"           ? opt.user
        : a == "--trace-file"     ? opt.trace_file
        : a == "--gpu-trace-file" ? opt.gpu_trace_file
+       : a == "--remote"         ? opt.remote
                                  : opt.shader_cache_dir) = argv[++i];
     } else {
       return usage(("unknown argument " + a).c_str());
@@ -661,6 +699,7 @@ int main(int argc, char** argv) {
     lr::kernel::kernel().gpu().set_backend(std::make_unique<StallBackend>());
   }
   start_signal_watcher();
+  if (!opt.remote.empty()) start_remote(opt.remote);
 
   if (auto r = install_fault_handlers(mem.value()); !r) {
     std::fprintf(stderr, "error: %s\n", r.error().message.c_str());

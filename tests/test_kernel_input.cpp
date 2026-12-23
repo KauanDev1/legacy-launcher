@@ -151,6 +151,21 @@ TEST_CASE("only user 0 has the controller", "[unit][kernel][input]") {
   CHECK((caps.gamepad.buttons & 0xF3FF) == 0xF3FF);
 }
 
+TEST_CASE("a remote press starts at the next swap", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.on_swap(50);
+  in.press_next(*pad_element_by_name("rt"), 3);
+  CHECK(state(f).rt == 0);
+  in.on_swap(51);
+  CHECK(state(f).rt == 0xFF);
+  in.on_swap(53);
+  CHECK(state(f).rt == 0xFF);
+  in.on_swap(54);
+  CHECK(state(f).rt == 0);
+  CHECK_FALSE(pad_element_by_name("nope"));
+}
+
 TEST_CASE("scripted presses follow the swap count", "[unit][kernel][input]") {
   auto press = parse_press("300:start");
   REQUIRE(press);

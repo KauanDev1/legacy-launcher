@@ -19,8 +19,10 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -157,6 +159,8 @@ constexpr uint32_t kSettingInt32 = 1, kSettingWString = 4, kSettingFloat = 5, kS
 
 uint32_t setting_type(uint32_t id) { return id >> 28; }
 uint32_t setting_size(uint32_t id) { return (id >> 16) & 0xFFF; }
+// The value is {size, pointer} to that many bytes elsewhere.
+bool is_blob(uint32_t id) { return setting_type(id) == kSettingWString || setting_type(id) == kSettingBinary; }
 
 // Xenia's UserProfile defaults (int32/float settings; strings and binaries stay unset here).
 struct DefaultSetting {
@@ -415,10 +419,9 @@ uint32_t XamUserGetSigninInfo(GuestCall& c, uint32_t user_index, uint32_t /*flag
 }
 
 // XamUserReadProfileSettings(title_id, user_index, xuid_count, xuids*, setting_count, setting_ids*, buffer_size*,
-// buffer, overlapped*). There is no stored profile: Xenia's defaults (from = 1) or unset (from = 0). Size protocol:
+// buffer, overlapped*). Stored settings (from = 2), else Xenia's defaults (from = 1) or unset (from = 0). Size protocol:
 // a buffer smaller than needed (or none) -> *buffer_size = needed, ERROR_INSUFFICIENT_BUFFER. Layout:
-// X_USER_READ_PROFILE_SETTINGS {count, settings*} then the X_USER_PROFILE_SETTING array, then the room Xenia
-// reserves for string/binary data (left unused: such settings are unset).
+// X_USER_READ_PROFILE_SETTINGS {count, settings*} then the X_USER_PROFILE_SETTING array, then the string/binary data.
 uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_t user_index, uint32_t xuid_count,
                                     GuestPtr<be<uint64_t>> xuids, uint32_t setting_count, U32Ptr setting_ids,
                                     U32Ptr buffer_size, uint32_t buffer, uint32_t overlapped) {
@@ -433,8 +436,7 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
   uint32_t header_size = 0, data_size = 0;
   for (uint32_t i = 0; i < setting_count; ++i) {
     header_size += sizeof(X_USER_PROFILE_SETTING);
-    const uint32_t t = setting_type(ids[i]);
-    if (t == kSettingWString || t == kSettingBinary) data_size += setting_size(ids[i]);
+    if (is_blob(ids[i])) data_size += setting_size(ids[i]);
   }
   const uint32_t needed = 8 + users * (header_size + data_size);
   if (buffer == 0 || size < needed) {
@@ -449,6 +451,7 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
   out[0] = users * setting_count;
   out[1] = buffer + 8;
   auto* s = reinterpret_cast<X_USER_PROFILE_SETTING*>(c.base + buffer + 8);
+  uint32_t data = buffer + 8 + users * header_size;
   for (uint32_t u = 0; u < users; ++u) {
     const uint64_t xuid = xuids ? static_cast<uint64_t>(xuids.get(c.base)[u]) : 0;
     for (uint32_t i = 0; i < setting_count; ++i, ++s) {
@@ -456,6 +459,19 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
       s->user = xuids ? xuid : uint64_t{user_index} << 32;
       s->setting_id = id;
       s->data_type = static_cast<uint8_t>(setting_type(id));
+      const bool local = !xuids || xuid == kLocalXuid;
+      if (const auto stored = local ? kernel().profile().get(id) : std::nullopt) {
+        s->from = 2;
+        if (is_blob(id)) {
+          const uint32_t n = std::min<uint32_t>(static_cast<uint32_t>(stored->size()), setting_size(id));
+          std::memcpy(c.base + data, stored->data(), n);
+          s->data_value = uint64_t{n} << 32 | data;
+          data += setting_size(id);
+        } else {
+          std::memcpy(&s->data_value, stored->data(), std::min<size_t>(stored->size(), 8));
+        }
+        continue;
+      }
       const DefaultSetting* d = (!xuids || xuid == kLocalXuid) ? default_setting(id) : nullptr;
       if (d != nullptr && (setting_type(id) == kSettingInt32 || setting_type(id) == kSettingFloat)) {
         s->from = 1;
@@ -463,6 +479,32 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
       }
     }
   }
+  return finish(overlapped, ERROR_SUCCESS);
+}
+
+// XamUserWriteProfileSettings(title_id, user_index, count, settings*, overlapped*): stored for the local user. A
+// string/binary value that is too long or not readable fails the whole call.
+uint32_t XamUserWriteProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_t user_index, uint32_t count,
+                                     GuestPtr<X_USER_PROFILE_SETTING> settings, uint32_t overlapped) {
+  if (count == 0 || count > 32 || !settings.valid_range(count * sizeof(X_USER_PROFILE_SETTING)))
+    return ERROR_INVALID_PARAMETER;
+  if (user_index != 0) return finish(overlapped, ERROR_NO_SUCH_USER);
+  std::map<uint32_t, std::vector<uint8_t>> values;
+  for (uint32_t i = 0; i < count; ++i) {
+    const X_USER_PROFILE_SETTING& s = settings.get(c.base)[i];
+    const uint32_t id = s.setting_id;
+    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&s.data_value);
+    size_t size = 8;
+    if (is_blob(id)) {
+      const uint64_t v = s.data_value;
+      const GuestPtr<uint8_t> p{static_cast<uint32_t>(v)};
+      size = static_cast<size_t>(v >> 32);
+      if (size > setting_size(id) || (size != 0 && !p.valid_range(size))) return finish(overlapped, ERROR_INVALID_PARAMETER);
+      bytes = p.get(c.base);
+    }
+    values[id].assign(bytes, bytes + size);
+  }
+  kernel().profile().set(values);  // a full disk is only a warning: the settings hold for this run
   return finish(overlapped, ERROR_SUCCESS);
 }
 
@@ -550,6 +592,7 @@ LR_KERNEL(XamUserGetDeviceContext);
 LR_KERNEL(XamUserGetName);
 LR_KERNEL(XamUserGetSigninInfo);
 LR_KERNEL(XamUserReadProfileSettings);
+LR_KERNEL(XamUserWriteProfileSettings);
 LR_KERNEL(XamContentGetDeviceState);
 LR_KERNEL(XamContentGetDeviceData);
 LR_KERNEL(XamContentCreateDeviceEnumerator);
