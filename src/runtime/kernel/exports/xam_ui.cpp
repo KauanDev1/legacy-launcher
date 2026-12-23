@@ -79,6 +79,20 @@ uint32_t XamShowMessageBoxUI(GuestCall& c, uint32_t /*user*/, uint32_t title, ui
   return ERROR_IO_PENDING;
 }
 
+// XamShowKeyboardUI(user, flags, default*, title*, description*, buffer*, length, overlapped*): there is no virtual
+// keyboard yet, so the default text is accepted as it is. `length` counts UTF-16 units, the terminator included.
+uint32_t XamShowKeyboardUI(GuestCall& c, uint32_t /*user*/, uint32_t /*flags*/, uint32_t default_text,
+                           uint32_t /*title*/, uint32_t /*description*/, GuestPtr<be<uint16_t>> buffer, uint32_t length,
+                           uint32_t overlapped) {
+  if (length == 0 || length > kMaxChars || !buffer.valid_range(size_t{length} * 2)) return ERROR_INVALID_PARAMETER;
+  const std::u16string text = default_text == 0 ? std::u16string() : read_guest_wstring(c.base, default_text, length - 1);
+  be<uint16_t>* out = buffer.get(c.base);
+  for (size_t i = 0; i < length; ++i) out[i] = i < text.size() ? static_cast<uint16_t>(text[i]) : uint16_t{0};
+  if (overlapped == 0) return ERROR_SUCCESS;
+  complete_overlapped(overlapped, ERROR_SUCCESS, 0);
+  return ERROR_IO_PENDING;
+}
+
 // XamShowDeviceSelectorUI(user, content_type, content_flags, bytes (64-bit), device_id*, overlapped*): there is no
 // storage device yet (saves are M4), so the player "cancelled" the choice: ERROR_CANCELLED, *device_id = 0.
 uint32_t XamShowDeviceSelectorUI(GuestCall& c, uint32_t /*user*/, uint32_t /*content_type*/, uint32_t /*flags*/,
@@ -97,6 +111,7 @@ void XamLoaderLaunchTitle(uint32_t /*image*/, uint32_t /*flags*/) {
 }  // namespace exports
 
 LR_KERNEL(XamShowMessageBoxUI);
+LR_KERNEL_STUB_FN(XamShowKeyboardUI);  // no virtual keyboard yet: the default text
 LR_KERNEL_STUB_FN(XamShowDeviceSelectorUI);  // no storage device until saves land (M4): cancelled
 LR_KERNEL_STUB(XamShowSigninUI, ERROR_SUCCESS);  // the one local profile is always signed in; LIVE does not exist
 LR_KERNEL(XamLoaderLaunchTitle);

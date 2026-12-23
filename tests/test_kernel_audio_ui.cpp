@@ -203,6 +203,30 @@ TEST_CASE("XamShowSigninUI finds the local profile already signed in", "[unit][k
   CHECK(f.call("XamShowSigninUI", 1u, 0u) == ERROR_SUCCESS);
 }
 
+TEST_CASE("XamShowKeyboardUI accepts the default text", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t text = wstr(f, u"New World"), buf = f.alloc(16), ov = f.alloc(sizeof(XAM_OVERLAPPED));
+  std::memset(f.mem.translate<uint8_t>(buf), 0xAB, 16);
+  CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, 0u, 0u, buf, 5u, ov) == ERROR_IO_PENDING);
+  CHECK(rd(f, ov) == ERROR_SUCCESS);
+  const auto* p = f.mem.translate<be<uint16_t>>(buf);
+  CHECK(p[0] == u'N');
+  CHECK(p[3] == u' ');
+  CHECK(p[4] == 0);       // cut to the buffer, terminated
+  CHECK(p[5] == 0xABAB);  // nothing past it
+  CHECK(f.call("XamShowKeyboardUI", 0u, 0u, 0u, 0u, 0u, buf, 5u, 0u) == ERROR_SUCCESS);
+  CHECK(p[0] == 0);  // no default: empty
+}
+
+TEST_CASE("XamShowDeviceSelectorUI is cancelled: there is no storage device", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t id = f.alloc(4), ov = f.alloc(sizeof(XAM_OVERLAPPED));
+  *f.mem.translate<be<uint32_t>>(id) = 7;
+  CHECK(f.call("XamShowDeviceSelectorUI", 0u, 1u, 0u, uint64_t{0}, id, ov) == ERROR_IO_PENDING);
+  CHECK(rd(f, ov) == ERROR_CANCELLED);
+  CHECK(rd(f, id) == 0);
+}
+
 TEST_CASE("NetDll_XNetRandom fills the buffer", "[unit][kernel][xam][net]") {
   KernelFixture f;
   const uint32_t buf = f.alloc(64);

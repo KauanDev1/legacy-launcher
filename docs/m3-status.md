@@ -210,6 +210,20 @@ Janela, swapchain e apresentação rodaram pela primeira vez. A meta de 60 Hz n�
 quadro); o gargalo ainda não foi medido. Os 6 testes de integração passam com a raiz instalada. Falta o que só o dono
 confere: o que aparece na tela, redimensionar, minimizar e restaurar, e fechar pela janela.
 
+## Além da tela de título (2026-12-23)
+
+Pedido do dono depois de ver a janela: jogar pelo teclado (`docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`).
+Com um controle o jogo sai do "press start". O que apareceu, em ordem:
+- parado na tela de título por alguns minutos, o jogo chamava `NetDll_XNetRandom` (saída 3): implementado;
+- "perfil offline", `XamShowSigninUI` e a escolha do dispositivo de armazenamento: respondidos (`docs/architecture.md`);
+- SIGTRAP no código de mundo: 152 instruções que o XenonRecomp trocava por uma armadilha (`vupkd3d128` e `vpkd3d128`
+  de meia precisão, `vcmpbfp`, `blrl`): traduzidas (patch 0011). SIGTRAP e SIGFPE agora saem com 4 e relatório;
+- a tela "criar novo mundo" abre e o teclado virtual devolve o nome padrão. Depois dela o jogo carrega 3 shaders novos
+  (13 chaves, 0 falhas, 0 mensagens de validação). Se o mundo aparece certo na tela, só o dono confere.
+
+Sem salvar: não há armazenamento até o M4. `legacyrecomp build` refaz a recompilação inteira a cada vez; para só religar o
+jogo depois de mudar o runtime, `legacyrecomp install --iso <arquivo>` aproveita o cache (segundos em vez de minutos).
+
 ## Observações de processo
 
 - As sessões e o Docker Desktop caíram várias vezes, e o trabalho foi retomado de onde parou. Agora cada correção é

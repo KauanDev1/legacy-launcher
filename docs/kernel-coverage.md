@@ -411,7 +411,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamShowGameVoiceChannelUI | function | missing |
 | XamShowGamerCardUIForXUID | function | missing |
 | XamShowGoldUpgradeUI | function | missing |
-| XamShowKeyboardUI | function | missing |
+| XamShowKeyboardUI | function | stub |
 | XamShowMarketplaceDownloadItemsUI | function | missing |
 | XamShowMarketplaceUI | function | missing |
 | XamShowMessageBoxUI | function | implemented |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 181, stub 56, missing 222 / 459
+Functions: implemented 181, stub 57, missing 221 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

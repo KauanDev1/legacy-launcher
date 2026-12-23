@@ -526,8 +526,11 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   kernel guarda os contextos que entregou e ignora qualquer outro valor, como uma segunda liberação ou a base de
   outra alocação física (Tarefa 22: o jogo
   cria contextos XMA antes da tela de título); `exports/xam_ui.cpp` — `XamShowMessageBoxUI` imprime
-  `[game] message box: <título> — <texto> [<botões>]` no stderr, escreve resultado 0 (primeiro botão) e completa o overlapped
-  (`ERROR_IO_PENDING`; sem overlapped, `ERROR_SUCCESS`).
+  `[game] message box: <título> — <texto> [<botões>]` no stderr e pergunta a `Kernel::message_box_handler`: com janela,
+  um diálogo do SDL na thread principal (a thread do jogo espera; fechar sem responder dá `ERROR_CANCELLED`); sem janela,
+  vale o botão em foco, ou o `n`-ésimo com `--answer <n>`. `XamShowSigninUI` dá sucesso (o perfil local já está
+  conectado), `XamShowKeyboardUI` aceita o texto padrão e `XamShowDeviceSelectorUI` responde "cancelado" (não há
+  armazenamento: o jogo segue sem salvar).
 
 ## GPU emulada: ring buffer, write-back e interrupções (M3)
 
