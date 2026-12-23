@@ -27,7 +27,7 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 **Atualização de 2026-12-23 (vale sobre o que está abaixo):** o PR #2 já juntou `feat/m3` em `main` (`2adf969`). Na
 branch `fix/review-findings` (local, não publicada) **o jogo é jogável**: menus, criar mundo, andar, minerar,
-inventário, salvar e carregar, com o teclado como controle. A história está em `docs/m3-status.md`, "Além da tela de
+inventário, salvar e carregar, com teclado e mouse, som, e as dicas na tela com teclas. A história está em `docs/m3-status.md`, "Além da tela de
 título". Falta, em ordem de valor:
 - **desempenho** (ADR 0005 M19 a M24): no mesmo ponto de um save, numa Iris Xe a 1280x720 com a máquina carregada,
   13 quadros/s antes e 53 a 56 depois; ainda não é 60 estável. A GPU trabalha cerca de 9 ms por quadro; o limite é a

@@ -127,6 +127,7 @@ struct TextureCache::Impl {
     std::vector<View> views;
     TextureFootprint footprint;
     uint64_t hash = 0;
+    bool overridden = false;  // recognised by the TextureOverride: loaded again when its variant changes
     uint64_t checked_frame = UINT64_MAX;
     uint64_t last_use = 0;
     bool dirty = false;
@@ -161,6 +162,8 @@ struct TextureCache::Impl {
   uint64_t resident_bytes = 0;
   std::set<std::string> logged;
   std::map<VkFormat, bool> linear_ok;  // filterable() cache
+  TextureOverride override;
+  uint32_t variant = 0;
   std::function<void()> after_hash_hook;  // tests: runs between the hash and the load (set_after_hash_hook)
   CommandStream* stream = nullptr;  // set_stream: uploads are recorded there; null: submitted and waited for
 
@@ -449,6 +452,10 @@ struct TextureCache::Impl {
     LR_TRY_ASSIGN(host, load_texture(e.desc, mem, fp));
     e.footprint = fp;
     e.hash = hash;
+    const TextureDesc& d = e.desc;
+    if (override.apply && host.levels.size() == 1 && heap_of(d) == kHeap2D && d.width <= TextureOverride::kMaxSide &&
+        d.height <= TextureOverride::kMaxSide && format_info(d.format).host == HostLayout::kR8G8B8A8)
+      e.overridden = override.apply(hash_image(host.bytes), d.width, d.height, host.bytes);
     LR_TRY(upload(e.image, host.bytes, host.levels, heap_of(e.desc) == kHeap3D, e.array_layers));
     e.dirty = false;
     e.checked_frame = frame;
@@ -649,7 +656,20 @@ void TextureCache::invalidate_range(uint32_t phys, uint32_t size) {
     }
 }
 
-void TextureCache::begin_frame() { ++impl_->frame; }
+void TextureCache::begin_frame() {
+  Impl& m = *impl_;
+  ++m.frame;
+  if (!m.override.variant) return;
+  const uint32_t v = m.override.variant();
+  if (v == m.variant) return;
+  m.variant = v;
+  for (auto& [key, e] : m.entries) e.dirty = e.dirty || e.overridden;
+}
+
+void TextureCache::set_override(TextureOverride override) {
+  impl_->override = std::move(override);
+  if (impl_->override.variant) impl_->variant = impl_->override.variant();
+}
 
 void TextureCache::set_after_hash_hook(std::function<void()> hook) { impl_->after_hash_hook = std::move(hook); }
 

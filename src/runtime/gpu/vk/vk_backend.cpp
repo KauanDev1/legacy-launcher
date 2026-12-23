@@ -343,6 +343,9 @@ void VkBackend::swap(const RegisterFile& regs, uint32_t frontbuffer_phys, uint32
   if (impl_) impl_->swap(regs, frontbuffer_phys, width, height);
 }
 
+void VkBackend::set_texture_override(TextureOverride override) {
+  if (impl_ && impl_->textures) impl_->textures->set_override(std::move(override));
+}
 uint64_t VkBackend::textures_created() const { return impl_ && impl_->textures ? impl_->textures->textures_created() : 0; }
 
 void VkBackend::wait_idle() {

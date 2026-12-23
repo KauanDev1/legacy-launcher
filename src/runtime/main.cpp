@@ -35,7 +35,8 @@
 // them); losing the focus releases every key. --press <swap>:<button> (repeatable; a diagnostic) connects the same
 // controller, headless too, and holds a button for 10 swaps from that swap on. --answer <n> (n >= 1; a diagnostic)
 // presses the n-th button of every message box instead of showing it. --remote <fifo> (a diagnostic) connects the
-// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "mouse <dx> <dy>", "shot <png>",
+// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "mouse <dx> <dy>", "key <SDL scancode or
+// mouse button> [ms]", "shot <png>",
 // "frame <file>" (the next frame's draws and their state), "swaps" (count and time, for a frame rate), "quit".
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
@@ -95,6 +96,7 @@
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/trace.h"
 #include "runtime/kernel/variables.h"
+#include "runtime/key_glyphs.h"
 #include "runtime/loader.h"
 #include "runtime/text_dialog.h"
 #include "runtime/write_watch.h"
@@ -103,6 +105,9 @@
 // Emitted by lr::pipeline::render_import_thunks.
 extern const char* const lr_import_names[];
 extern const size_t lr_import_count;
+
+// title_hooks.cpp, linked into the game only: null in the test build.
+extern "C" [[gnu::weak]] void lr_install_title_hooks(uint8_t* base);
 
 namespace {
 
@@ -291,6 +296,14 @@ void start_remote(const std::string& path) {
           int dy = 0;
           words >> dy;
           lr::kernel::kernel().input().mouse_move(std::atoi(arg.c_str()), dy);
+          continue;
+        } else if (verb == "key" && !arg.empty()) {
+          const auto k = static_cast<uint32_t>(std::strtoul(arg.c_str(), nullptr, 0));
+          int ms = 80;
+          if (int given = 0; words >> given) ms = given;
+          lr::kernel::kernel().input().key(k, true);
+          std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+          lr::kernel::kernel().input().key(k, false);
           continue;
         } else if (verb == "frame" && !arg.empty()) {
           lr::kernel::kernel().gpu().request_frame_log(arg);
@@ -534,7 +547,15 @@ class HostInput {
     switch (ev.type) {
       case SDL_KEYDOWN:
       case SDL_KEYUP:
-        if (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE) capture(false);  // and Start, which pauses
+        // Esc pauses (Start) and frees the mouse; in a menu it closes it (B), and the mouse goes back to the game.
+        if (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
+          if (input().screen() == lr::kernel::PadScreen::World) {
+            recapture_ = captured_;
+            capture(false);
+          } else if (recapture_) {
+            capture(true);
+          }
+        }
         input().key(static_cast<uint32_t>(ev.key.keysym.scancode), ev.type == SDL_KEYDOWN);
         break;
       case SDL_MOUSEBUTTONDOWN:
@@ -555,7 +576,7 @@ class HostInput {
         break;
       case SDL_MOUSEWHEEL:
         if (captured_ && ev.wheel.y != 0)
-          input().press_next(ev.wheel.y > 0 ? lr::kernel::PadElement::LeftBumper : lr::kernel::PadElement::RightBumper, 3);
+          input().wheel(ev.wheel.y > 0);
         break;
       case SDL_WINDOWEVENT:
         if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
@@ -627,6 +648,7 @@ class HostInput {
   SDL_Window* window_;
   SDL_GameController* pad_ = nullptr;
   bool captured_ = false;
+  bool recapture_ = false;  // Esc took the mouse from the game: closing the menu gives it back
   std::atomic<uint32_t> rumble_{0};
   std::atomic<bool> rumble_changed_{false};
 };
@@ -868,6 +890,18 @@ int main(int argc, char** argv) {
       exit_now(kExitUsage);
     }
     g_vk_backend = backend.value().get();
+    // The hints on the screen name the keys that work there, or the controller's buttons while one is used.
+    constexpr uint32_t kButtons = ~0u;
+    auto hints = [] {
+      const lr::kernel::Input& in = lr::kernel::kernel().input();
+      return in.keyboard_active() ? static_cast<uint32_t>(in.screen()) : kButtons;
+    };
+    g_vk_backend->set_texture_override(
+        {hints, [hints](uint64_t content, uint32_t w, uint32_t h, std::span<uint8_t> rgba) {
+           const uint32_t v = hints();
+           if (v == kButtons) return is_button_image(content);
+           return replace_button_image(content, static_cast<lr::kernel::PadScreen>(v), w, h, rgba);
+         }});
     lr::kernel::kernel().gpu().set_backend(std::move(backend.value()));
   } else if (opt.stall_gpu) {
     lr::kernel::kernel().gpu().set_backend(std::make_unique<StallBackend>());
@@ -910,6 +944,7 @@ int main(int argc, char** argv) {
   }
 
   g_guest_base = mem.value().base();
+  if (lr_install_title_hooks != nullptr) lr_install_title_hooks(mem.value().base());
   lr::kernel::set_guest_glue({glue_call, glue_has_function});
 
   const uint32_t entry = img.value().entry, stack_size = img.value().stack_size;

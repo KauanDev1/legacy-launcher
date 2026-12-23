@@ -5,6 +5,7 @@
 #   tools/play.sh start [game args]      headless by default; LR_PLAY_WINDOW=1 opens the window (real 60 Hz vblank)
 #   tools/play.sh press <button> [swaps] up down left right start back ls rs lb rb a b x y lt rt, l/r + up down left right
 #   tools/play.sh mouse <dx> <dy> [n]    n motions of (dx, dy) pixels, 10 ms apart
+#   tools/play.sh key <key> [ms]         e q r c esc space enter click rclick, through the keyboard map
 #   tools/play.sh shot <name>            writes $LR_PLAY_DIR/<name>.png (game data: never commit it)
 #   tools/play.sh frame                  writes $LR_PLAY_DIR/frame.txt: one frame's draws and their state
 #   tools/play.sh fps [seconds]          swaps per second
@@ -45,13 +46,27 @@ case $cmd in
     echo $! > "$pidfile"
     ;;
   press) press "$@" ;;
+  key)
+    case $1 in
+      e) k=8 ;; q) k=20 ;; r) k=21 ;; c) k=6 ;; esc) k=41 ;; space) k=44 ;; enter) k=40 ;;
+      click) k=0x10001 ;; rclick) k=0x10002 ;; *) k=$1 ;;
+    esac
+    send "key $k ${2:-}"
+    ;;
   mouse)
     running || { echo "the game is not running (tools/play.sh log)" >&2; exit 1; }
     for _ in $(seq "${3:-20}"); do echo "mouse $1 $2"; sleep 0.01; done > "$fifo"
     ;;
   shot)
+    # The log may hold an earlier shot of the same name: wait for one more line.
+    before=$(grep -cF "shot $dir/$1.png" "$log")
     rm -f "$dir/$1.png"; send "shot $dir/$1.png"
-    wait_log "shot $dir/$1.png" 60 && [ -s "$dir/$1.png" ] && echo "$dir/$1.png"
+    for _ in $(seq 100); do
+      [ "$(grep -cF "shot $dir/$1.png" "$log")" -gt "$before" ] && [ -s "$dir/$1.png" ] && echo "$dir/$1.png" && exit 0
+      running || exit 1
+      sleep 0.1
+    done
+    exit 1
     ;;
   frame) rm -f "$dir/frame.txt"; send "frame $dir/frame.txt"; sleep 1.5; echo "$dir/frame.txt" ;;
   fps)
@@ -71,5 +86,5 @@ case $cmd in
   log) grep -vE "with no surface|\[gpu\] shot|remote: swaps" "$log" | tail -"${1:-10}"; running && echo "(running)" || echo "(ended)" ;;
   running) running ;;
   quit) send quit; for _ in $(seq 60); do running || exit 0; sleep 0.1; done; exit 1 ;;
-  *) sed -n '3,21p' "$0" ;;
+  *) sed -n '3,22p' "$0" ;;
 esac

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -247,6 +248,8 @@ struct TextureFootprint {
 Result<TextureFootprint> texture_footprint(const TextureDesc& desc, const MemoryAccess& mem);
 // XXH3-64 of the footprint's guest bytes (what the cache compares to notice a change).
 uint64_t hash_footprint(const TextureFootprint& footprint, const MemoryAccess& mem);
+// XXH3-64 of host bytes: names an image by its contents, wherever the guest keeps it.
+uint64_t hash_image(std::span<const uint8_t> bytes);
 // Untiles, endian-swaps and converts the texture into host data (every read bounds-checked against the footprint).
 Result<HostTexture> load_texture(const TextureDesc& desc, const MemoryAccess& mem, const TextureFootprint& footprint);
 

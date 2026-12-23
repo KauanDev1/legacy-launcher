@@ -29,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "common/result.h"
@@ -63,6 +64,16 @@ struct TextureHeapIndices {
 inline constexpr uint32_t kTextureHeapSize = 4096;          // descriptors per heap (sets 0, 1, 2)
 inline constexpr uint64_t kTextureCacheBudget = 1024ull << 20;  // host bytes kept before evicting unused textures
 
+// Replaces small images of the guest with the host's own (runtime/key_glyphs.h). GPU thread.
+struct TextureOverride {
+  // What the replacements depend on: when it changes, the images `apply` recognised are loaded again. Asked once a frame.
+  std::function<uint32_t()> variant;
+  // An RGBA8 image of one level, at most kMaxSide on each side, about to be uploaded: its hash_image, size and texels
+  // (tightly packed), which it may write. True: recognised (its look depends on the variant).
+  std::function<bool(uint64_t content, uint32_t width, uint32_t height, std::span<uint8_t> rgba)> apply;
+  static constexpr uint32_t kMaxSide = 72;
+};
+
 class TextureCache {
  public:
   // `mem`: guest memory (Kernel::gpu_memory_access); `stop` (may be null): raised, fence waits give up (Cancelled).
@@ -92,6 +103,8 @@ class TextureCache {
   // the submissions that may sample it completed. Without one (tests), every upload is submitted and waited for and
   // evictions are immediate. The stream must outlive the cache.
   void set_stream(CommandStream* stream);
+
+  void set_override(TextureOverride override);  // before the first texture
 
   VkDescriptorSetLayout set_layout(uint32_t set) const;  // contract set 0, 1 or 2
   VkDescriptorSet set(uint32_t set) const;

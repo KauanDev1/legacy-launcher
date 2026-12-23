@@ -24,6 +24,7 @@
 #include <string>
 
 #include "common/result.h"
+#include "runtime/gpu/vk/textures.h"
 #include "runtime/gpu/backend.h"
 #include "runtime/gpu/pm4.h"
 
@@ -76,6 +77,8 @@ class VkBackend final : public Backend {
   // Any thread: the next frame presented is also written to `path` (PNG); the game goes on. One request at a time: a
   // newer one replaces one not served yet. The result goes to stderr ("[gpu] shot <path>" or the error).
   void request_shot(std::string path);
+  // Before the GPU thread starts: see TextureOverride (textures.h).
+  void set_texture_override(TextureOverride override);
   // Waits for the device to be idle and destroys every Vulkan object (orderly exit, after GpuSystem::stop()), then
   // prints "[gpu] vulkan: shut down" on stderr; later calls do nothing. Not thread-safe against the other calls.
   void shutdown();

@@ -41,6 +41,7 @@ add_executable(legacyrecomp-game
   "${_rt}/src/main.cpp"
   "${_rt}/src/sdl_output.cpp"
   "${_rt}/src/ffmpeg_decoder.cpp"
+  "${_rt}/src/title_hooks.cpp"
   ${_lr_recomp_sources}
   "${LR_GENERATED}/ppc_func_mapping.cpp"
   "${LR_GENERATED}/import_stubs.cpp")

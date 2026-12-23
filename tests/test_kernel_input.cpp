@@ -264,3 +264,108 @@ TEST_CASE("vibration reaches the gamepad's motors", "[unit][kernel][input]") {
   CHECK(f.call("XamInputSetState", 0u, 0u, v) == ERROR_SUCCESS);
   CHECK(seen == 0x12345678);
 }
+
+TEST_CASE("in a menu the keys do what a computer player expects", "[unit][kernel][input]") {
+  constexpr uint32_t kKeyE = 8, kKeyShift = 225;
+  constexpr uint16_t kStart = 0x0010, kRightStick = 0x0080, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000;
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  bool menu = false;
+  in.set_menu_probe([&menu] { return menu; });
+  auto tap = [&](uint32_t k) {
+    in.key(k, true);
+    const uint16_t b = state(f).buttons;
+    in.key(k, false);
+    return b;
+  };
+  CHECK(in.screen() == PadScreen::World);
+  CHECK(tap(kKeyE) == kY);
+  CHECK(tap(kKeyEsc) == kStart);
+  CHECK(tap(kKeyShift) == kRightStick);
+  menu = true;
+  CHECK(in.screen() == PadScreen::List);
+  CHECK(tap(kKeyE) == kB);
+  CHECK(tap(21) == kY);  // R
+  CHECK(tap(kKeyEsc) == kB);
+  CHECK(tap(kMouseLeft) == kA);
+  CHECK(tap(kMouseRight) == kB);
+  in.take_pointer_motion();  // something moves a pointer: an inventory
+  CHECK(in.screen() == PadScreen::Pointer);
+  CHECK(tap(kMouseLeft) == kA);
+  CHECK(tap(kMouseRight) == kX);
+  in.key(kKeyShift, true);
+  CHECK(tap(kMouseLeft) == kY);
+  in.key(kKeyShift, false);
+  // A key keeps its meaning until it is released, whatever closes meanwhile.
+  in.key(kKeyE, true);
+  menu = false;
+  in.key(kKeyE, true);  // key repeat
+  CHECK(state(f).buttons == kB);
+  in.key(kKeyE, false);
+  CHECK(state(f).buttons == 0);
+  in.set_menu_probe(nullptr);
+}
+
+TEST_CASE("in a menu the mouse moves the pointer, not the camera", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  bool menu = true;
+  in.set_menu_probe([&menu] { return menu; });
+  in.mouse_move(500, 500);
+  CHECK(in.take_pointer_motion().dx == 0);  // moved before there was a pointer
+  in.mouse_move(3, 4);
+  in.mouse_move(2, -1);
+  CHECK(state(f).rx == 0);
+  auto m = in.take_pointer_motion();
+  CHECK(m.dx == 5);
+  CHECK(m.dy == 3);
+  CHECK_FALSE(m.stick);
+  CHECK(in.take_pointer_motion().dx == 0);
+  key(kKeyD, true);
+  CHECK(in.take_pointer_motion().stick);
+  key(kKeyD, false);
+  menu = false;
+  in.mouse_move(50, 0);
+  CHECK(state(f).rx > 0);
+  in.set_menu_probe(nullptr);
+}
+
+TEST_CASE("the menu pointer follows the mouse within its limits", "[unit][kernel][input]") {
+  MenuPointer p;
+  const MenuPointer::Point min{-42, -40}, max{473, 456};
+  auto at = p.move(1, {10, 20}, min, max, {});
+  CHECK(at.x == 10);  // no mouse: the game's position
+  at = p.move(1, {10, 20}, min, max, {5, -3, false});
+  CHECK(at.x == 15);
+  CHECK(at.y == 17);
+  at = p.move(1, {12, 19}, min, max, {});  // the game pulls it to a slot: refused
+  CHECK(at.x == 15);
+  CHECK(at.y == 17);
+  at = p.move(1, {15, 17}, min, max, {-5000, 5000, false});
+  CHECK(at.x == -42);
+  CHECK(at.y == 456);
+  at = p.move(1, {30, 40}, min, max, {0, 0, true});  // the stick takes it back
+  CHECK(at.x == 30);
+  at = p.move(1, {31, 40}, min, max, {});
+  CHECK(at.x == 31);
+  p.move(1, {31, 40}, min, max, {1, 0, false});
+  at = p.move(2, {7, 8}, min, max, {});  // another menu
+  CHECK(at.x == 7);
+}
+
+TEST_CASE("the hints follow the device in use", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  CHECK(in.keyboard_active());
+  PadState pad;
+  pad.lx = 3000;  // a stick at rest
+  in.gamepad(pad);
+  CHECK(in.keyboard_active());
+  pad.buttons = 0x1000;
+  in.gamepad(pad);
+  CHECK_FALSE(in.keyboard_active());
+  in.mouse_move(1, 0);
+  CHECK(in.keyboard_active());
+}

@@ -85,8 +85,20 @@ uint32_t elements_of(const PadState& pad) {
 
 }  // namespace
 
-std::optional<PadElement> pad_element_for_key(uint32_t scancode) {
+std::optional<PadElement> pad_element_for_key(uint32_t scancode, PadScreen screen, bool shift) {
   using E = PadElement;
+  if (screen != PadScreen::World) {
+    const bool pointer = screen == PadScreen::Pointer;
+    switch (scancode) {
+      case kMouseLeft: return pointer && shift ? E::Y : E::A;  // Shift: straight to the other inventory
+      case kMouseRight: return pointer ? E::X : E::B;          // half a stack
+      case kMouseMiddle: return pointer ? E::Y : E::A;
+      case 8:                    // E closes the inventory it opened
+      case 41: return E::B;      // Esc
+      case 225: return std::nullopt;
+      default: break;
+    }
+  }
   switch (scancode) {
     case 26: return E::LeftUp;       // W
     case 4: return E::LeftLeft;      // A
@@ -105,7 +117,8 @@ std::optional<PadElement> pad_element_for_key(uint32_t scancode) {
     case 20:                         // Q
     case 42: return E::B;            // Backspace
     case 6: return E::X;             // C
-    case 8: return E::Y;             // E
+    case 8:                          // E
+    case 21: return E::Y;            // R: also in menus, where E closes them
     case 24:                         // U
     case kMouseRight: return E::LeftTrigger;
     case 18:                         // O
@@ -152,28 +165,97 @@ bool Input::connected() const {
 }
 
 void Input::key(uint32_t scancode, bool down) {
-  if (!pad_element_for_key(scancode)) return;
+  constexpr uint32_t kLeftShift = 225;
   std::lock_guard lock(mutex_);
-  if (down) keys_.insert(scancode);
-  else keys_.erase(scancode);
+  if (scancode == kLeftShift) shift_ = down;
+  if (down) keyboard_active_ = true;
+  if (down) {
+    if (keys_.contains(scancode)) return;  // the host's key repeat
+    const auto e = pad_element_for_key(scancode, screen_locked(), shift_);
+    if (!e) return;
+    keys_.emplace(scancode, *e);
+  } else if (keys_.erase(scancode) == 0) {
+    return;
+  }
   refresh();
 }
 
 void Input::release_all() {
   std::lock_guard lock(mutex_);
   keys_.clear();
+  shift_ = false;
   mouse_.clear();
+  pointer_ = {};
   refresh();
 }
 
 void Input::mouse_move(int dx, int dy) {
   std::lock_guard lock(mutex_);
+  keyboard_active_ = true;
+  if (screen_locked() != PadScreen::World) {
+    pointer_.dx += dx;
+    pointer_.dy += dy;
+    return;
+  }
   mouse_.push_back({Clock::now(), dx, dy});
   if (mouse_.size() > 1024) mouse_.pop_front();  // a guest that never reads
 }
 
+void Input::wheel(bool up) {
+  constexpr uint64_t kSwaps = 3;
+  if (screen() == PadScreen::List) press_next(up ? PadElement::DpadUp : PadElement::DpadDown, kSwaps);
+  else press_next(up ? PadElement::LeftBumper : PadElement::RightBumper, kSwaps);
+}
+
+bool Input::keyboard_active() const {
+  std::lock_guard lock(mutex_);
+  return keyboard_active_;
+}
+
+void Input::set_menu_probe(std::function<bool()> probe) {
+  std::lock_guard lock(mutex_);
+  menu_probe_ = std::move(probe);
+}
+
+PadScreen Input::screen() const {
+  std::lock_guard lock(mutex_);
+  return screen_locked();
+}
+
+PadScreen Input::screen_locked() const {
+  if (!menu_probe_ || !menu_probe_()) return PadScreen::World;
+  return pointer_seen_ && Clock::now() - *pointer_seen_ < kPointerTimeout ? PadScreen::Pointer : PadScreen::List;
+}
+
+Input::PointerMotion Input::take_pointer_motion() {
+  std::lock_guard lock(mutex_);
+  const Clock::time_point now = Clock::now();
+  // Motion from before the pointer was there (in another menu) is not for it.
+  if (!pointer_seen_ || now - *pointer_seen_ >= kPointerTimeout) pointer_ = {};
+  pointer_seen_ = now;
+  PointerMotion m = std::exchange(pointer_, {});
+  m.stick = state_.lx != 0 || state_.ly != 0;
+  return m;
+}
+
+MenuPointer::Point MenuPointer::move(uint32_t menu, Point game, Point min, Point max,
+                                     const Input::PointerMotion& motion) {
+  if (menu != menu_ || motion.stick) mouse_ = false;
+  menu_ = menu;
+  if (motion.dx != 0 || motion.dy != 0) {
+    if (!mouse_) at_ = game;
+    mouse_ = !motion.stick;
+    // Not std::clamp: the limits are the guest's, in any order.
+    at_.x = std::max(min.x, std::min(max.x, at_.x + static_cast<float>(motion.dx)));
+    at_.y = std::max(min.y, std::min(max.y, at_.y + static_cast<float>(motion.dy)));
+  }
+  return mouse_ ? at_ : game;
+}
+
 void Input::gamepad(const PadState& pad) {
   std::lock_guard lock(mutex_);
+  // Pressed or pushed past half way: a stick at rest drifts.
+  if (elements_of(pad) != 0) keyboard_active_ = false;
   pad_ = pad;
   connected_ = true;
   refresh();
@@ -245,7 +327,7 @@ std::optional<PadKeystroke> Input::next_keystroke() {
 
 void Input::refresh() {
   uint32_t held = scripted_;  // digital: the script and the keys
-  for (const uint32_t k : keys_) held |= bit(*pad_element_for_key(k));
+  for (const auto& [key, element] : keys_) held |= bit(element);
 
   PadState s = pad_;
   s.packet = state_.packet;

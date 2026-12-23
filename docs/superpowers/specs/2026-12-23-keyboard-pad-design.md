@@ -49,6 +49,25 @@ Sem janela e sem `--press` não há controle, como antes, e os testes da tela de
   Sem nenhum dos dois fica o texto padrão, com um aviso no stderr.
 - `--remote` ganha `mouse <dx> <dy>`, que `tools/play.sh mouse` usa.
 
+## Terceira fatia: menus e dicas na tela
+
+Pedido do dono depois de jogar: o mouse não funcionava no inventário, e as dicas do rodapé mostravam botões do Xbox.
+Tudo acontece no runtime; a ISO não muda.
+
+- **Saber que há um menu:** `Input::set_menu_probe`; em `src/runtime/title_hooks.cpp`, uma palavra do jogo que vale 1 com um
+  menu aberto. `PadScreen` separa mundo, lista (menus de botões) e ponteiro (inventários).
+- **Ponteiro 1:1:** o jogo move o ponteiro com o analógico, devagar (até 14 px por quadro) e puxando para o meio do espaço.
+  `title_hooks.cpp` fica na frente da função que grava a posição e soma o movimento do mouse (`MenuPointer`), dentro dos
+  limites do próprio menu. O analógico, se usado, toma o ponteiro de volta.
+- **Teclas nos menus:** E e Esc fecham (B), clique = A, direito = X (metade) ou B numa lista, Shift+clique ou meio = Y
+  (mover rápido), roda = anda na lista ou troca de aba; R = Y em toda parte. Uma tecla guarda o significado de quando
+  desceu.
+- **Dicas:** `src/runtime/key_glyphs.{h,cpp}` reconhece as imagens dos botões pelo hash do conteúdo, na carga da textura
+  (`TextureOverride`), e desenha a tecla por cima. Os desenhos são nossos; no repositório ficam só os hashes. Mudou a tela,
+  as imagens recarregam. Com um controle em uso voltam os botões originais.
+
+Como os endereços e os hashes foram achados: `docs/reverse-engineering/title-hooks.md`.
+
 ## Risco
 
 Com um controle o jogo passa do "press start" e entra em código que nunca rodou: importações faltando (saída 3),

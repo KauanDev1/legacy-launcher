@@ -7,9 +7,9 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <string_view>
 #include <vector>
 
@@ -27,13 +27,21 @@ enum class PadElement : uint8_t {
 inline constexpr const char* kKeyboardHelp =
     "WASD left stick, IJKL right stick (camera), arrows D-pad, Space/Enter A, Q/Backspace B, C X, E Y, "
     "U/O triggers, 1/2 bumpers, V/Left Shift stick clicks, Esc Start, Tab Back; click the window for the mouse: camera, "
-    "left RT, right LT, wheel bumpers (Esc gives it back)";
+    "left RT, right LT, wheel bumpers (Esc gives it back); in the game's menus: E/Esc close, left A, right X, "
+    "Shift+left Y";
 
 // Mouse buttons as keys (Input::key), past every USB HID usage.
 inline constexpr uint32_t kMouseLeft = 0x10001, kMouseRight = 0x10002, kMouseMiddle = 0x10003;
 
-// The element a key presses, or nullopt for a key with no meaning.
-std::optional<PadElement> pad_element_for_key(uint32_t scancode);
+// What the guest is showing: in a menu some keys do what a computer player expects of them.
+enum class PadScreen : uint8_t {
+  World,
+  List,     // a menu of buttons
+  Pointer,  // a menu with a pointer (inventories): MenuPointer moves it
+};
+
+// The element a key presses, or nullopt for a key with no meaning there. `shift`: Left Shift is held.
+std::optional<PadElement> pad_element_for_key(uint32_t scancode, PadScreen screen = PadScreen::World, bool shift = false);
 
 inline constexpr uint64_t kPressSwaps = 10;
 struct ScriptedPress {
@@ -77,6 +85,24 @@ class Input {
   // XamInputSetState's motor speeds; the handler runs on a guest thread.
   void set_rumble_handler(std::function<void(uint16_t left, uint16_t right)> handler);
   void rumble(uint16_t left, uint16_t right);
+  // One notch of the wheel: the next or previous item in the world (bumpers), entry in a list, tab in an inventory.
+  void wheel(bool up);
+
+  // Whether the guest shows a menu; asked on every key and motion, so it must be cheap and call nothing here. None (the
+  // default): never.
+  void set_menu_probe(std::function<bool()> probe);
+  PadScreen screen() const;
+  struct PointerMotion {
+    double dx = 0, dy = 0;  // pixels the mouse moved since the last call
+    bool stick = false;     // the left stick is off centre: it has the pointer
+  };
+  // Called by whoever moves the guest's menu pointer, once per frame; while the calls keep coming the menu has one.
+  PointerMotion take_pointer_motion();
+  static constexpr std::chrono::milliseconds kPointerTimeout{250};
+
+  // The last input came from the keyboard or the mouse, not from a gamepad: the hints show keys.
+  bool keyboard_active() const;
+
   void set_script(std::vector<ScriptedPress> script);  // connects the controller
   // Adds a press of `element` that starts at the next swap and lasts `swaps` of them (--remote).
   void press_next(PadElement element, uint64_t swaps);
@@ -90,10 +116,14 @@ class Input {
 
  private:
   void refresh();  // under mutex_: elements -> state, keystrokes for what changed
+  PadScreen screen_locked() const;
 
   mutable std::mutex mutex_;
   bool connected_ = false;
-  std::set<uint32_t> keys_;  // held, mapped keys
+  // Held, mapped keys and what each pressed when it went down: a menu closing under a key does not change it.
+  std::map<uint32_t, PadElement> keys_;
+  bool shift_ = false;
+  bool keyboard_active_ = true;
   using Clock = std::chrono::steady_clock;
   struct Motion {
     Clock::time_point at;
@@ -103,12 +133,33 @@ class Input {
   mutable std::deque<Motion> mouse_;
   mutable uint32_t mouse_packet_ = 0;  // the right stick moves without an event: a packet per read while it does
   std::function<void(uint16_t, uint16_t)> rumble_;
+  std::function<bool()> menu_probe_;
+  PointerMotion pointer_;
+  std::optional<Clock::time_point> pointer_seen_;
   std::vector<ScriptedPress> script_;
   uint64_t swaps_ = 0;
   uint32_t scripted_ = 0;  // elements the script holds, one bit per PadElement
   uint32_t elements_ = 0;  // elements pressed as of the last refresh
   PadState state_;
   std::deque<PadKeystroke> keystrokes_;
+};
+
+// Where the guest's menu pointer goes when the mouse moves it. The game drives it with the left stick, slowly, and
+// pulls it to the middle of a slot when the stick rests: once the mouse has moved, its position is kept here instead,
+// until the stick is used or another menu opens.
+class MenuPointer {
+ public:
+  struct Point {
+    float x = 0, y = 0;
+  };
+  // `menu`: identifies the pointer (another value starts over). `game`: where the game wants it. `min`, `max`: how far
+  // it may go. Returns where it goes.
+  Point move(uint32_t menu, Point game, Point min, Point max, const Input::PointerMotion& motion);
+
+ private:
+  uint32_t menu_ = 0;
+  bool mouse_ = false;
+  Point at_;
 };
 
 }  // namespace lr::kernel

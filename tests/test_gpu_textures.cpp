@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -705,6 +706,48 @@ TEST_CASE("modified guest memory invalidates the texture", "[unit][vulkan]") {
     CHECK(tc.uploads() == 3);
     CHECK(tc.image_count() == 1);
     CHECK(tc.textures_created() == 1);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("an override draws over the images it recognises, again when its variant changes", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    Guest g(1 << 20);
+    std::vector<uint8_t> button(32 * 32 * 4, 0x11), other(32 * 32 * 4, 0x22);
+    std::copy(button.begin(), button.end(), g.bytes.begin() + 0x4000);
+    std::copy(other.begin(), other.end(), g.bytes.begin() + 0x8000);
+    auto cache = vk::TextureCache::create(h.value().device(), g.access());
+    REQUIRE(cache.ok());
+    vk::TextureCache& tc = *cache.value();
+    uint32_t variant = 1;
+    tc.set_override({[&] { return variant; },
+                     [&, name = lr::gpu::hash_image(button)](uint64_t content, uint32_t w, uint32_t height, std::span<uint8_t> px) {
+                       CHECK(w == 32);
+                       CHECK(height == 32);
+                       if (content != name) return false;
+                       if (variant != 0) std::ranges::fill(px, static_cast<uint8_t>(0xA0 + variant));
+                       return true;
+                     }});
+    const TextureFetch a = make_fetch({.w = 32, .h = 32, .base = 0x4000}), b = make_fetch({.w = 32, .h = 32, .base = 0x8000});
+    auto first = [&](const TextureFetch& f) {
+      auto bytes = tc.download(f, 0);
+      REQUIRE(bytes.ok());
+      return bytes.value()[0];
+    };
+    CHECK(first(a) == 0xA1);
+    CHECK(first(b) == 0x22);
+    CHECK(tc.uploads() == 2);
+    variant = 2;
+    tc.begin_frame();
+    CHECK(first(a) == 0xA2);
+    CHECK(first(b) == 0x22);
+    CHECK(tc.uploads() == 3);  // only the recognised one
+    variant = 0;
+    tc.begin_frame();
+    CHECK(first(a) == 0x11);  // the guest's own image again
   }
   CHECK(vk_errors.errors.empty());
 }

@@ -627,6 +627,8 @@ uint64_t hash_footprint(const TextureFootprint& fp, const MemoryAccess& mem) {
   return XXH3_64bits_digest(&state);
 }
 
+uint64_t hash_image(std::span<const uint8_t> bytes) { return XXH3_64bits(bytes.data(), bytes.size()); }
+
 Result<HostTexture> load_texture(const TextureDesc& d, const MemoryAccess& mem, const TextureFootprint& fp) {
   HostTexture out;
   if (d.null) return out;
