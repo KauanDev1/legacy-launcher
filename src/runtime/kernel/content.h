@@ -14,6 +14,7 @@
 // Thread-safe.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -24,9 +25,23 @@
 #include <vector>
 
 #include "common/result.h"
+#include "runtime/be.h"
 #include "runtime/kernel/vfs.h"
 
 namespace lr::kernel {
+
+// XCONTENT_DATA, as the guest and content.bin hold it.
+struct XCONTENT_DATA {
+  runtime::be<uint32_t> device_id;          // 0x000
+  runtime::be<uint32_t> content_type;       // 0x004 (1 = saved game, 2 = downloadable content)
+  runtime::be<uint16_t> display_name[128];  // 0x008
+  char file_name[42];                       // 0x108
+  uint8_t padding[2];                       // 0x132
+};
+static_assert(sizeof(XCONTENT_DATA) == 0x134);
+static_assert(offsetof(XCONTENT_DATA, file_name) == 0x108);
+inline constexpr uint32_t kContentDeviceId = 1;  // the only device
+inline constexpr uint32_t kContentMarketplace = 2;
 
 struct ContentId {
   uint32_t type = 0;

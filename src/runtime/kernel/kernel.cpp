@@ -19,6 +19,7 @@
 #include "runtime/kernel/guest_structs.h"
 #include "runtime/kernel/glue.h"
 #include "runtime/kernel/registry.h"
+#include "runtime/kernel/skin_package.h"
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/trace.h"
 #include "runtime/memory_map.h"
@@ -48,6 +49,8 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
       content_(vfs_, cfg_.user_dir.empty() ? std::filesystem::path() : cfg_.user_dir / "content"),
       deadlock_(*this) {
   vfs_.mount_defaults(cfg_.game_dir, cfg_.user_dir);
+  if (const auto r = publish_skin_package(cfg_.user_dir); !r)
+    std::fprintf(stderr, "[game] the imported skins cannot be offered to the game: %s\n", r.error().message.c_str());
   audio_ = std::make_unique<AudioDriver>(*this);
   xma_ = std::make_unique<audio::XmaDecoder>(mem_.base());
   gpu::GpuHooks hooks;

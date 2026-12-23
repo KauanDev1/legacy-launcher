@@ -22,20 +22,10 @@ namespace {
 
 using U32Ptr = GuestPtr<be<uint32_t>>;
 
-constexpr uint32_t kDeviceId = 1;
+constexpr uint32_t kDeviceId = kContentDeviceId;
 constexpr uint32_t kDeviceHdd = 1;
 constexpr uint32_t kFullLicense = 0xFFFFFFFF;
 constexpr char16_t kDeviceName[] = u"LegacyRecomp";
-
-struct XCONTENT_DATA {
-  be<uint32_t> device_id;          // 0x000
-  be<uint32_t> content_type;       // 0x004 (1 = saved game)
-  be<uint16_t> display_name[128];  // 0x008
-  char file_name[42];              // 0x108
-  uint8_t padding[2];              // 0x132
-};
-static_assert(sizeof(XCONTENT_DATA) == 0x134);
-static_assert(offsetof(XCONTENT_DATA, file_name) == 0x108);
 
 struct X_CONTENT_DEVICE_DATA {
   be<uint32_t> device_id;    // 0x00

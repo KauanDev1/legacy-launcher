@@ -461,6 +461,19 @@ que nomeia, e os saves ficam todos num lugar só. As importações de arquivo (`
   `XeCryptSha256Final` não sobrescreve o bloco do estado. `XeCryptRotSumSha` e os `XeKeys*` /
   `XeCryptBnQwBeSigVerify` continuam faltando (M4).
 
+### Skins importadas pelo jogador
+
+Três peças, nenhuma delas mexe na ISO ou nos arquivos extraídos:
+
+- `common/skins.*`: valida e converte o PNG (64x32 ou 64x64 → 64x32), guarda a biblioteca em `<user>/skins/`
+  (`<id>.png`, `<id>.name`, `next-id`; um id nunca é reaproveitado, porque é por ele que o jogo lembra a escolha) e monta o
+  pacote de skins no formato PCK dos pacotes baixáveis (`docs/reverse-engineering/skin-packs.md`);
+- `runtime/kernel/skin_package.*`: quando o `Kernel` nasce, escreve
+  `<user>/content/00000002/LegacyRecompSkins/` (`content.bin` e `data/Skins.pck`) a partir da biblioteca, ou apaga o pacote
+  se ela estiver vazia. Para o jogo é um conteúdo baixável como outro qualquer: `XamContentCreateEnumerator` (tipo 2) o
+  lista, `XamContentCreateEx` o abre com licença completa. Outros pacotes dessa pasta ficam como estão;
+- `launcher/gui/app_skins.cpp`: a janela do launcher.
+
 ### XAM mínima, vídeo e rede
 
 `exports/xam.cpp`, `exports/video.cpp` e `exports/net.cpp` (semântica do Xenia, sem copiar código; layouts em
