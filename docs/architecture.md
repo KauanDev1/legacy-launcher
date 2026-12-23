@@ -934,9 +934,11 @@ ou sem endereço, ou um `bind` que falhou, deixa os três em 0. A Tarefa 20 escr
 compartilhado. Cada heap tem 4096 descritores (`kTextureHeapSize`), partially bound e update-after-bind; um descritor
 liberado volta a apontar para a textura nula. Acima de 1 GiB de dados no host, ou quando os índices do heap acabam, as
 texturas não usadas no quadro atual saem primeiro (LRU). Só é erro um único quadro que precise de mais views que o heap
-inteiro. Envios e leituras de volta são gravados, enviados e esperados na hora, mas antes o gancho
-`set_before_gpu_work` envia e espera o fluxo de comandos do quadro: todo envio, destruição de imagem ou view e
-regravação de descritor do cache acontece com a GPU parada, depois dos draws gravados antes (ver "Fluxo de comandos").
+inteiro. Com o fluxo do quadro (`set_stream`, o do `VkBackend`), o envio de uma textura é gravado nele, depois dos
+draws já gravados, sem esperar a GPU: a barreira antes da cópia ordena o reenvio numa imagem existente depois de quem a
+amostra, e o staging e uma textura despejada só são destruídos (com os descritores de volta à textura nula e os índices
+livres) quando os envios que os usam terminam. Sem fluxo (os testes), cada envio é submetido e esperado na hora. As
+leituras de volta sempre esvaziam o fluxo antes.
 `TextureHeapIndices::filter_linear` diz se o formato da view aceita filtro linear
 (`VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT`); quando não aceita, o draw pede ao `SamplerCache` a variante só
 nearest (`heap_index(fetch, nearest_only)`), como o Vulkan exige.
@@ -965,9 +967,9 @@ sempre normalizadas. O `SamplerCache` cria um `VkSampler` por estado distinto e 
 `samplerMirrorClampToEdge` são opcionais: o `Device` os liga quando existem (não entram no piso).
 
 **Para a Tarefa 20** (o que o cache ainda supõe e o fluxo de desenho precisa resolver):
-- resolvido pelo fluxo de comandos: destruição por LRU, reenvio numa imagem existente e reuso de índices dos heaps
-  só acontecem depois que o gancho `set_before_gpu_work` enviou e esperou o command buffer do quadro, então nenhum
-  descritor é regravado enquanto um command buffer que o usa está pendente;
+- resolvido pelo fluxo de comandos: destruição por LRU e reuso de índices dos heaps passam por
+  `CommandStream::defer`, e um reenvio numa imagem existente é ordenado por barreira, então nenhum descritor que um
+  command buffer pendente usa é regravado;
 - resolvido: filtro linear num formato sem `VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT` vira nearest
   (`filter_linear`, `nearest_only`);
 - resolvido: o draw faz `bind` de toda fetch constant que os dois shaders usam, a cada draw, e escreve os índices nas
@@ -1002,8 +1004,8 @@ São oito, cada um com a sua fence, usados em rodízio (ADR 0005 M21):
   estão pendentes espera o mais antigo). O desenho o chama a cada 256 draws, para a GPU trabalhar enquanto a CPU grava
   o resto do quadro;
 - `flush()` faz `submit()` e espera tudo. Acontece no resolve (os bytes do convidado precisam estar na CPU), no swap,
-  no `wait_idle`, antes de todo trabalho próprio do cache de texturas (gancho `TextureCache::set_before_gpu_work`) e
-  quando o anel de envio do desenho enche.
+  no `wait_idle`, antes de uma leitura de volta de textura e quando o anel de envio do desenho enche. Os envios de
+  textura são gravados no próprio fluxo (`TextureCache::set_stream`, ADR 0005 M22).
 
 O convidado não vê diferença: tudo o que um draw lê da memória dele é copiado na gravação, e nada que ele pode observar
 (memória de um resolve, fences, interrupções) sai antes de um `flush()`. As regras de tempo de vida:

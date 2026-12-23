@@ -290,7 +290,7 @@ Result<std::unique_ptr<VkBackend>> VkBackend::create(VkBackendOptions options) {
   impl->edram = std::move(edram);
   LR_TRY_ASSIGN(textures, TextureCache::create(impl->device, options.mem, &impl->stopping));
   impl->textures = std::move(textures);
-  impl->textures->set_before_gpu_work([stream = impl->stream.get()] { return stream->flush(); });
+  impl->textures->set_stream(impl->stream.get());
   LR_TRY_ASSIGN(samplers, SamplerCache::create(impl->device));
   impl->samplers = std::move(samplers);
   LR_TRY_ASSIGN(draws, DrawPath::create(impl->device, options.mem, *impl->stream, *impl->edram, *impl->textures,

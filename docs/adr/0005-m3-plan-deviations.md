@@ -406,3 +406,11 @@ Formato: o quê, por quê, custo se estiver errada.
 - Custo se errado: um objeto do host mudado ou destruído enquanto um envio o usa. Os testes rodam com a camada de
   validação, que não cobre tudo (não aponta, por exemplo, a falta de `UPDATE_UNUSED_WHILE_PENDING`).
 
+### M22. Texturas enviadas dentro do fluxo do quadro (desempenho, 2026-12-23; revisa M12)
+- O quê: o `TextureCache` grava o envio no `CommandStream` em vez de submeter e esperar; despejo e staging passam por
+  `defer`. O gancho `set_before_gpu_work` saiu.
+- Por quê: o jogo reenvia cerca de duas texturas por quadro, e cada reenvio parava a CPU até a GPU alcançar tudo, o que
+  desfazia o M21. Medido no mundo: o tempo de textura por quadro caiu de cerca de 4,7 para 1,5 ms e as esperas de
+  fence de 3,3 para 1,7 ms.
+- Custo se errado: uma barreira curta demais deixaria um draw anterior ver os bytes novos de uma textura reenviada.
+

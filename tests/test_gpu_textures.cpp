@@ -18,6 +18,7 @@
 #include "common/log.h"
 #include "runtime/gpu/pm4.h"
 #include "runtime/gpu/registers.h"
+#include "runtime/gpu/vk/stream.h"
 #include "runtime/gpu/texture_format.h"
 #include "runtime/gpu/vk/samplers.h"
 #include "runtime/gpu/vk/textures.h"
@@ -840,9 +841,14 @@ TEST_CASE("a full texture heap evicts the least recently used textures", "[unit]
   ValidationErrors vk_errors;
   {
     Guest g(1 << 20);
+    const bool streamed = GENERATE(false, true);  // evicted through the frame's command stream, or at once
+    INFO("streamed " << streamed);
+    auto stream = vk::CommandStream::create(h.value().device());
+    REQUIRE(stream.ok());
     auto cache = vk::TextureCache::create(h.value().device(), g.access());
     REQUIRE(cache.ok());
     vk::TextureCache& tc = *cache.value();
+    if (streamed) tc.set_stream(stream.value().get());
     // One image has one view (one heap index) per swizzle, so a few textures fill the heap.
     auto use = [&](uint32_t base, uint32_t swizzle) {
       return tc.bind(0, make_fetch({.w = 4, .h = 4, .base = base, .swizzle = swizzle}));
@@ -861,6 +867,38 @@ TEST_CASE("a full texture heap evicts the least recently used textures", "[unit]
     CHECK(tc.heap_index(0).texture_2d != 0);
     CHECK(tc.image_count() == 2);
     CHECK(tc.view_count() == 6);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
+TEST_CASE("with a command stream, uploads are recorded with the draws and not waited for", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    Guest g(1 << 20);
+    g.put_be32(0x5000, 0x11111111u);
+    auto stream = vk::CommandStream::create(h.value().device());
+    REQUIRE(stream.ok());
+    vk::CommandStream& s = *stream.value();
+    auto cache = vk::TextureCache::create(h.value().device(), g.access());
+    REQUIRE(cache.ok());
+    vk::TextureCache& tc = *cache.value();
+    tc.set_stream(&s);
+    const TextureFetch f = make_fetch({.w = 4, .h = 4, .endian = 2, .base = 0x5000});
+    REQUIRE(tc.bind(0, f).ok());
+    CHECK(tc.uploads() == 1);
+    CHECK(s.recording());
+    CHECK(s.submissions() == 0);
+    REQUIRE(s.submit().ok());  // in flight, as the frame's earlier draws are
+    g.put_be32(0x5000, 0x22222222u);
+    tc.invalidate_range(0x5000, 4);
+    REQUIRE(tc.bind(0, f).ok());  // the same image again, behind what is in flight
+    CHECK(tc.uploads() == 2);
+    CHECK(s.submissions() == 1);
+    const auto back = tc.download(f, 0);
+    REQUIRE(back.ok());
+    CHECK(le32(back.value().data()) == 0x22222222u);
   }
   CHECK(vk_errors.errors.empty());
 }
