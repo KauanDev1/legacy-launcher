@@ -51,12 +51,23 @@ std::string wide_at(const GuestCall& c, uint32_t addr) {
   return addr == 0 ? std::string() : to_utf8(read_guest_wstring(c.base, addr, kMaxChars));
 }
 
+using OverlappedPtr = GuestPtr<XAM_OVERLAPPED>;
+
+// There is no Xbox LIVE here: of two buttons, the one that does not offer it. The brand is never translated.
+std::optional<uint32_t> offline_button(const MessageBox& box) {
+  if (box.buttons.size() != 2) return std::nullopt;
+  const bool first = box.buttons[0].find("Xbox LIVE") != std::string::npos;
+  const bool second = box.buttons[1].find("Xbox LIVE") != std::string::npos;
+  if (first == second) return std::nullopt;
+  return first ? 1u : 0u;
+}
+
 }  // namespace
 
 namespace exports {
 
 // XamShowMessageBoxUI(user, title*, text*, button_count, buttons*, focus, flags, result*, overlapped*): the box is
-// printed and answered by Kernel::message_box_handler, or without one by the focused button. A box closed without an
+// printed and answered by offline_button (LIVE or offline), Kernel::message_box_handler, or without one by the focused button. A box closed without an
 // answer is ERROR_CANCELLED. With an overlapped the call completes it and returns ERROR_IO_PENDING, as on the console.
 uint32_t XamShowMessageBoxUI(GuestCall& c, uint32_t /*user*/, uint32_t title, uint32_t text, uint32_t button_count,
                              U32Ptr buttons, uint32_t focus, uint32_t /*flags*/, U32Ptr result_out,
@@ -70,8 +81,11 @@ uint32_t XamShowMessageBoxUI(GuestCall& c, uint32_t /*user*/, uint32_t title, ui
   for (const std::string& b : box.buttons) list += (list.empty() ? "" : ", ") + b;
   std::fprintf(stderr, "[game] message box: %s \xE2\x80\x94 %s [%s]\n", box.title.c_str(), box.text.c_str(), list.c_str());
 
+  // Pending before anyone can take their time to answer: another guest thread polls the overlapped meanwhile.
+  if (OverlappedPtr ov{overlapped}; ov.valid_range(sizeof(XAM_OVERLAPPED))) ov.get(c.base)->result = ERROR_IO_PENDING;
   const MessageBoxHandler& handler = kernel().message_box_handler();
-  const std::optional<uint32_t> answer = handler ? handler(box) : box.focus;
+  std::optional<uint32_t> answer = offline_button(box);
+  if (!answer) answer = handler ? handler(box) : box.focus;
   if (result_out.valid_range(4)) *result_out.get(c.base) = answer.value_or(0);
   const uint32_t result = answer ? ERROR_SUCCESS : ERROR_CANCELLED;
   if (overlapped == 0) return result;

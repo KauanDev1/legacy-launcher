@@ -198,6 +198,45 @@ TEST_CASE("a message box handler answers for the player", "[unit][kernel][xam]")
   CHECK(f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 0u, 0u, result, 0u) == ERROR_CANCELLED);
 }
 
+TEST_CASE("a message box is pending until it is answered", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t title = wstr(f, u"T"), text = wstr(f, u"X"), buttons = f.alloc(8), result = f.alloc(4);
+  const uint32_t ov = f.alloc(sizeof(XAM_OVERLAPPED));  // zeroed: reads as a finished success until the call marks it
+  *f.mem.translate<be<uint32_t>>(buttons) = wstr(f, u"Yes");
+  *f.mem.translate<be<uint32_t>>(buttons + 4) = wstr(f, u"No");
+  uint32_t seen = 0;
+  kernel().set_message_box_handler([&](const MessageBox&) {
+    seen = rd(f, ov);  // what a guest thread polling the overlapped sees while the player decides
+    return std::optional<uint32_t>(1);
+  });
+  f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 0u, 0u, result, ov);
+  CHECK(seen == ERROR_IO_PENDING);
+  CHECK(rd(f, ov) == ERROR_SUCCESS);
+  CHECK(rd(f, result) == 1);
+}
+
+TEST_CASE("a choice between Xbox LIVE and offline is always offline", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t title = wstr(f, u"T"), text = wstr(f, u"X"), buttons = f.alloc(8), result = f.alloc(4);
+  const uint32_t live = wstr(f, u"Ligar ao Xbox LIVE"), offline = wstr(f, u"Continuar a jogar offline");
+  int asked = 0;
+  kernel().set_message_box_handler([&](const MessageBox&) {
+    ++asked;
+    return std::optional<uint32_t>(0);
+  });
+  auto press = [&](uint32_t first, uint32_t second) {
+    *f.mem.translate<be<uint32_t>>(buttons) = first;
+    *f.mem.translate<be<uint32_t>>(buttons + 4) = second;
+    f.call("XamShowMessageBoxUI", 0u, title, text, 2u, buttons, 0u, 0u, result, 0u);
+    return rd(f, result);
+  };
+  CHECK(press(live, offline) == 1);
+  CHECK(press(offline, live) == 0);
+  CHECK(asked == 0);
+  press(offline, offline);  // no LIVE button: the player decides
+  CHECK(asked == 1);
+}
+
 TEST_CASE("XamShowSigninUI finds the local profile already signed in", "[unit][kernel][xam]") {
   KernelFixture f;
   CHECK(f.call("XamShowSigninUI", 1u, 0u) == ERROR_SUCCESS);
