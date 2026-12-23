@@ -1,0 +1,110 @@
+From 1f2f0807aa54ab6580bec2ea1cf677c51fe1fd3d Mon Sep 17 00:00:00 2001
+From: Kauan Turcato Storto <159664484+KauanDev1@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:54:56 -0400
+Subject: [PATCH] feat: add vupkd3d128 float16_2/4, vpkd3d128 float16_2,
+ vcmpbfp and blrl
+
+They were emitted as __builtin_debugtrap(). Halves follow the Xenos format (exponent 31 is an ordinary exponent).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ XenonRecomp/recompiler.cpp | 58 ++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 55 insertions(+), 3 deletions(-)
+
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+index 6751567..037d3c0 100644
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -755,7 +755,12 @@ bool Recompiler::Recompile(
+         break;
+ 
+     case PPC_INST_BLRL:
+-        println("__builtin_debugtrap();");
++        // The target is read before lr takes the return address.
++        println("\t{}.u32 = uint32_t(ctx.lr);", temp());
++        if (!config.skipLr)
++            println("\tctx.lr = 0x{:X};", base + 4);
++        println("\tPPC_CALL_INDIRECT_FUNC({}.u32);", temp());
++        csrState = CSRState::Unknown; // the call could change it
+         break;
+ 
+     case PPC_INST_BLT:
+@@ -2027,7 +2032,20 @@ bool Recompiler::Recompile(
+ 
+     case PPC_INST_VCMPBFP:
+     case PPC_INST_VCMPBFP128:
+-        println("\t__builtin_debugtrap();");
++        // Bit 0 (0x80000000) of a word: not a <= b; bit 1 (0x40000000): not a >= -b. A NaN sets both.
++        printSetFlushMode(true);
++        println("\tsimde_mm_store_si128((simde__m128i*){0}.u8, simde_mm_or_si128("
++            "simde_mm_andnot_si128(simde_mm_castps_si128(simde_mm_cmple_ps(simde_mm_load_ps({1}.f32), simde_mm_load_ps({2}.f32))), simde_mm_set1_epi32(int(0x80000000))), "
++            "simde_mm_andnot_si128(simde_mm_castps_si128(simde_mm_cmpge_ps(simde_mm_load_ps({1}.f32), simde_mm_xor_ps(simde_mm_load_ps({2}.f32), simde_mm_castsi128_ps(simde_mm_set1_epi32(int(0x80000000)))))), simde_mm_set1_epi32(0x40000000))));",
++            v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));
++        if (strchr(insn.opcode->name, '.'))
++        {
++            // Unlike the other compares: only eq is used, set when every element is within the bounds.
++            println("\t{}.lt = 0;", cr(6));
++            println("\t{}.gt = 0;", cr(6));
++            println("\t{0}.eq = ({1}.u32[0] | {1}.u32[1] | {1}.u32[2] | {1}.u32[3]) == 0;", cr(6), v(insn.operands[0]));
++            println("\t{}.so = 0;", cr(6));
++        }
+         break;
+ 
+     case PPC_INST_VCMPEQFP:
+@@ -2262,6 +2280,7 @@ bool Recompiler::Recompile(
+             println("\t{}.u32[{}] = {}.u32;", v(insn.operands[0]), insn.operands[4], temp());
+             break;
+ 
++        case 3: // float16_2
+         case 5: // float16_4
+         {
+             // The packed value is, in guest words, [0, 0, XY, ZW] with XY = half(x) << 16 | half(y) and
+@@ -2271,7 +2290,18 @@ bool Recompiler::Recompile(
+             const uint32_t shift = insn.operands[4];
+             int xyWord = -1;
+             int zwWord = -1;
+-            if ((pack == 2 || pack == 3) && shift < 3)
++            if (insn.operands[2] == 3)
++            {
++                // float16_2 packs [0, 0, 0, XY]; only the 32-bit form (pack 1) is known to be used.
++                if (pack != 1)
++                {
++                    fmt::println("Unexpected float16_2 pack instruction at {:X}", base);
++                    println("\t__builtin_debugtrap();");
++                    break;
++                }
++                xyWord = int(3 - shift);
++            }
++            else if ((pack == 2 || pack == 3) && shift < 3)
+             {
+                 xyWord = int(2 - shift);
+                 zwWord = int(3 - shift);
+@@ -2562,6 +2592,28 @@ bool Recompiler::Recompile(
+             println("\t{} = {};", v(insn.operands[0]), vTemp());
+             break;
+ 
++        case 3: // float16_2: the last guest word is XY; the result is (x, y, 0, 1)
++        case 5: // float16_4: the last two guest words are XY, ZW
++        {
++            // Xenos halves have no infinity or NaN: exponent 31 is an ordinary exponent.
++            const bool two = (insn.operands[2] >> 2) == 3;
++            for (size_t i = 0; i < (two ? 2 : 4); i++)
++            {
++                const size_t out = two ? i + 2 : i;
++                println("\t{}.u32 = {}.u16[{}];", temp(), v(insn.operands[1]), i);
++                println("\tif ({0}.u32 & 0x7C00) {1}.u32[{2}] = (({0}.u32 & 0x7FFF) << 13) + 0x38000000;", temp(), vTemp(), out);
++                println("\telse {1}.f32[{2}] = float({0}.u32 & 0x3FF) * 0x1p-24f;", temp(), vTemp(), out);
++                println("\t{1}.u32[{2}] |= ({0}.u32 & 0x8000) << 16;", temp(), vTemp(), out);
++            }
++            if (two)
++            {
++                println("\t{}.f32[1] = 0.0f;", vTemp());
++                println("\t{}.f32[0] = 1.0f;", vTemp());
++            }
++            println("\t{} = {};", v(insn.operands[0]), vTemp());
++            break;
++        }
++
+         default:
+             println("\t__builtin_debugtrap();");
+             break;

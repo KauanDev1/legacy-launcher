@@ -13,7 +13,7 @@ endif()
 # functions at those addresses, which must exist in the image. Its "address is unspecified" notices are expected.
 string(REGEX REPLACE "ERROR: __[a-z]+_(14|64) address is unspecified" "" _filtered "${_out}${_err}")
 set(_patterns "ERROR:" "Unrecognized instruction" "Unable to decode instruction" "with no switch table entry"
-  "has RC bit enabled but no comparison" "Unexpected D3D color pack" "Unexpected float16_4 pack")
+  "has RC bit enabled but no comparison" "Unexpected D3D color pack" "Unexpected float16_4 pack" "Unexpected float16_2 pack")
 foreach(_p IN LISTS _patterns)
   string(FIND "${_filtered}" "${_p}" _pos)
   if(NOT _pos EQUAL -1)

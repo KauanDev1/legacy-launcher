@@ -21,6 +21,7 @@ struct RecompCase {
 constexpr uint32_t vpkd3d128(uint32_t vd, uint32_t vb, uint32_t type, uint32_t pack, uint32_t shift) {
   return 0x18000610u | (vd << 21) | (vb << 11) | (type << 18) | (pack << 16) | (shift << 6);
 }
+inline constexpr uint32_t kFloat16x2 = 3;  // VPACK_FLOAT16_2
 inline constexpr uint32_t kFloat16x4 = 5;  // VPACK_FLOAT16_4
 
 // dcbz128 0,r3 (zero the 128-byte destination line), then copy it from r4 with ld/std r7 (DS-form: ld = 58<<26,
@@ -151,6 +152,17 @@ inline const std::vector<RecompCase>& recomp_cases() {
       {"cache hints", 0x82005100, {0x7C03222C, 0x7C0321EC, 0x7C0320AC, kBlr}},  // dcbt; dcbtst; dcbf r3,r4
       // An XMemCpy-style line copy (dcbz128_line_copy above): r3 = destination line, r4 = source.
       {"dcbz128 then line store", 0x82005200, dcbz128_line_copy()},
+      // vupkd3d128 vD,vB,UIMM = VX128_3(6, 2032) = 0x180007F0 | vD<<21 | UIMM<<16 | vB<<11, type = UIMM >> 2.
+      {"unpack f16x4", 0x82005300, {0x187427F0, kBlr}},           // vupkd3d128 v3,v4,20
+      {"unpack f16x4 same reg", 0x82005400, {0x18741FF0, kBlr}},  // vupkd3d128 v3,v3,20
+      {"unpack f16x2", 0x82005500, {0x186C27F0, kBlr}},           // vupkd3d128 v3,v4,12
+      {"f16x2 p1 s3", 0x82005600, {vpkd3d128(3, 4, kFloat16x2, 1, 3), kBlr}},
+      {"f16x2 p1 s0", 0x82005700, {vpkd3d128(3, 4, kFloat16x2, 1, 0), kBlr}},
+      // vcmpbfp vD,vA,vB = 0x10000000 | vD<<21 | vA<<16 | vB<<11 | Rc<<10 | 966 (0x3C6); vcmpbfp128 = VX128_R(6, 384).
+      {"vcmpbfp", 0x82005800, {0x10642BC6, kBlr}},     // vcmpbfp v3,v4,v5
+      {"vcmpbfp.", 0x82005900, {0x10642FC6, kBlr}},    // vcmpbfp. v3,v4,v5
+      {"vcmpbfp128", 0x82005A00, {0x18642980, kBlr}},  // vcmpbfp128 v3,v4,v5
+      {"blrl", 0x82005B00, {0x4E800021, kBlr}},
   };
   return cases;
 }

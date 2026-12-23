@@ -411,6 +411,70 @@ TEST_CASE("vpkd3d128 float16_4 reads every source float before writing when vD i
   CHECK(guest_word(out.v3, 3) == 0x40400000u);  // 3.0f, untouched
 }
 
+TEST_CASE("vpkd3d128 float16_2 writes XY into word 3-shift", "[unit][recomp]") {
+  CHECK(run_f16x4("f16x2 p1 s0") == Words{0x11111111, 0x22222222, 0x33333333, kXY});
+  CHECK(run_f16x4("f16x2 p1 s3") == Words{kXY, 0x22222222, 0x33333333, 0x44444444});
+}
+
+namespace {
+
+std::array<float, 4> unpack(const char* name, uint32_t word2, uint32_t word3) {
+  PPCContext in{};
+  PPCVRegister& src = std::strcmp(name, "unpack f16x4 same reg") == 0 ? in.v3 : in.v4;
+  src.u32[3] = src.u32[2] = 0xDEADBEEF;  // guest words 0 and 1 are ignored
+  src.u32[1] = word2;
+  src.u32[0] = word3;
+  const PPCContext out = run_case(case_address(name), in, guest_memory());
+  return {out.v3.f32[3], out.v3.f32[2], out.v3.f32[1], out.v3.f32[0]};
+}
+
+using Floats = std::array<float, 4>;
+
+}  // namespace
+
+TEST_CASE("vupkd3d128 float16_4 unpacks the low two words", "[unit][recomp]") {
+  CHECK(unpack("unpack f16x4", kXY, kZW) == Floats{1.0f, -2.0f, 0.5f, 3.0f});
+  CHECK(unpack("unpack f16x4 same reg", kXY, kZW) == Floats{1.0f, -2.0f, 0.5f, 3.0f});
+  // Zero, the smallest denormal, the largest IEEE half, and exponent 31: an ordinary number on Xenos (no infinity).
+  CHECK(unpack("unpack f16x4", 0x00008001, 0x7BFF7C00) == Floats{0.0f, -0x1p-24f, 65504.0f, 65536.0f});
+}
+
+TEST_CASE("vupkd3d128 float16_2 unpacks the last word to (x, y, 0, 1)", "[unit][recomp]") {
+  CHECK(unpack("unpack f16x2", 0xDEADBEEF, kXY) == Floats{1.0f, -2.0f, 0.0f, 1.0f});
+}
+
+TEST_CASE("vcmpbfp marks what lies outside [-b, b]", "[unit][recomp]") {
+  PPCContext in{};
+  const float a[4] = {0.5f, 2.0f, -2.0f, std::numeric_limits<float>::quiet_NaN()};
+  for (int g = 0; g < 4; g++) {
+    set_guest_float(in.v4, g, a[g]);
+    set_guest_float(in.v5, g, 1.0f);
+  }
+  for (const char* name : {"vcmpbfp", "vcmpbfp128", "vcmpbfp."}) {
+    INFO(name);
+    const PPCContext out = run_case(case_address(name), in, guest_memory());
+    CHECK(guest_word(out.v3, 0) == 0u);
+    CHECK(guest_word(out.v3, 1) == 0x80000000u);  // above b
+    CHECK(guest_word(out.v3, 2) == 0x40000000u);  // below -b
+    CHECK(guest_word(out.v3, 3) == 0xC0000000u);  // NaN: neither bound holds
+  }
+  CHECK_FALSE(run_case(case_address("vcmpbfp."), in, guest_memory()).cr6.eq);
+  for (int g = 0; g < 4; g++) set_guest_float(in.v4, g, -1.0f);  // the bounds are inside
+  CHECK(run_case(case_address("vcmpbfp."), in, guest_memory()).cr6.eq);  // eq: everything within the bounds
+}
+
+TEST_CASE("blrl calls the function in lr and continues", "[unit][recomp]") {
+  auto& mem = guest_memory();
+  const uint32_t callee = case_address("addi baseline");
+  PPC_LOOKUP_FUNC(mem.base(), callee) = find_function(callee);
+  PPCContext in{};
+  in.lr = callee;
+  in.r3.u64 = 7;
+  const PPCContext out = run_case(case_address("blrl"), in, mem);
+  CHECK(out.r3.u64 == 12);
+  CHECK(out.lr == case_address("blrl") + 4);
+}
+
 // ---- Integer carry and multiply ----
 
 TEST_CASE("addc adds and sets CA from the 32-bit carry", "[unit][recomp]") {
