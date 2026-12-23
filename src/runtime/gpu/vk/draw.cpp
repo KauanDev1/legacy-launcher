@@ -644,22 +644,28 @@ struct DrawPath::Impl {
     // none of these pointers is evicted by the binds that follow it.
     std::array<RenderTarget*, kColorSlots> color{};
     RenderTarget* depth = nullptr;
-    for (uint32_t i = 0; i < kColorSlots; ++i) {
-      if (!want_color[i]) continue;
-      auto rt = edram.bind(regs, i);
-      if (!rt) {
-        if (rt.error().code == ErrorCode::Cancelled) return rt.error();
-        return guest_error("colour render target " + std::to_string(i) + ": " + rt.error().message);
+    // Direct3D clears a 1x surface through a 4x one of half its pitch over the same EDRAM tiles, where each pixel
+    // covers 2x2 pixels of the 1x one. When the samples of a pixel cannot differ, such a draw goes onto the 1x
+    // surfaces, twice as large: the tiles keep their owner, so nothing is copied over and back.
+    const bool on_1x = draw_on_1x(regs, info, shaders, ps, p, want_color, want_depth, color, depth);
+    if (!on_1x) {
+      for (uint32_t i = 0; i < kColorSlots; ++i) {
+        if (!want_color[i]) continue;
+        auto rt = edram.bind(regs, i);
+        if (!rt) {
+          if (rt.error().code == ErrorCode::Cancelled) return rt.error();
+          return guest_error("colour render target " + std::to_string(i) + ": " + rt.error().message);
+        }
+        color[i] = rt.value();
       }
-      color[i] = rt.value();
-    }
-    if (want_depth) {
-      auto rt = edram.bind(regs, edram::kDepthSlot);
-      if (!rt) {
-        if (rt.error().code == ErrorCode::Cancelled) return rt.error();
-        return guest_error("depth render target: " + rt.error().message);
+      if (want_depth) {
+        auto rt = edram.bind(regs, edram::kDepthSlot);
+        if (!rt) {
+          if (rt.error().code == ErrorCode::Cancelled) return rt.error();
+          return guest_error("depth render target: " + rt.error().message);
+        }
+        depth = rt.value();
       }
-      depth = rt.value();
     }
     RenderPassKey pass_key;
     const RenderTarget* first = depth;
@@ -687,8 +693,16 @@ struct DrawPath::Impl {
       return guest_error("the colour and depth targets of a draw have different host sample counts");
 
     const bool float24 = depth && depth->key.format == edram::kDepth_D24FS8;
-    const ViewportInfo vp = viewport_info(regs, extent.width, extent.height, ps && ps->info.writes_depth, float24);
-    const ScissorRect scissor = scissor_rect(regs, extent.width, extent.height);
+    // The guest's viewport and scissor are in the pixels of its surface; on the 1x one each is 2x2 of them.
+    const uint32_t scale = on_1x ? 2 : 1;
+    ViewportInfo vp =
+        viewport_info(regs, extent.width / scale, extent.height / scale, ps && ps->info.writes_depth, float24);
+    ScissorRect scissor = scissor_rect(regs, extent.width / scale, extent.height / scale);
+    vp.x *= float(scale);
+    vp.y *= float(scale);
+    vp.width *= float(scale);
+    vp.height *= float(scale);
+    scissor = {scissor.x * int32_t(scale), scissor.y * int32_t(scale), scissor.width * scale, scissor.height * scale};
     if (vp.width <= 0.0f || vp.height <= 0.0f || scissor.width == 0 || scissor.height == 0) {
       char b[320];
       std::snprintf(b, sizeof b,
@@ -818,9 +832,72 @@ struct DrawPath::Impl {
       vkCmdDraw(cmd, vertex_count, 1, 0, 0);
     }
     ++stats.draws;
+    if (on_1x) ++stats.redirected;
     stats.pipelines = pipelines->pipeline_count();
     stats.last_fragment_stage = pipelines->last_has_fragment_stage();
     return {};
+  }
+
+  // Whether the interpolators in `read` have one value over each rectangle of the draw: they are made of constants
+  // and vertex attributes (ShaderInfo::interpolator_sources), and the three vertices of each rectangle hold the same
+  // bytes in those attributes. Only auto-indexed draws of a few rectangles are looked at (the clears).
+  bool same_in_each_rect(const RegisterFile& regs, const DrawInfo& info, const sc::ShaderInfo& vs, uint32_t read) {
+    uint64_t sources = 0;
+    for (uint32_t i = 0; i < vs.interpolator_sources.size(); ++i)
+      if ((read >> i) & 1u) sources |= vs.interpolator_sources[i];
+    if (sources == 0) return true;
+    constexpr uint32_t kMostVertices = 3 * 64;
+    if ((sources & sc::kInterpolatorVaries) != 0 || info.indexed || info.index_count > kMostVertices ||
+        regs.read(VGT_INDX_OFFSET) != 0 || (regs.read(VGT_MIN_VTX_INDX) & sc::kVertexIndexMask) != 0 ||
+        (regs.read(VGT_MAX_VTX_INDX) & sc::kVertexIndexMask) + 1 < info.index_count)
+      return false;
+    for (uint32_t k = 0; k < vs.attributes.size(); ++k) {
+      if (!((sources >> k) & 1u)) continue;
+      const sc::VertexAttribute& a = vs.attributes[k];
+      const Result<VertexRange> range = vertex_range(regs, a.slot, mem);
+      if (!range) return false;  // the draw itself reports it
+      const auto at = [&](uint32_t vertex) -> const uint8_t* {
+        const int64_t first = int64_t{vertex} * a.stride + a.offset;
+        if (first < 0 || (first + a.words) * 4 > int64_t{range.value().size_bytes}) return nullptr;
+        return mem.base + range.value().guest + first * 4;
+      };
+      for (uint32_t v = 0; v + 3 <= info.index_count; v += 3) {
+        const uint8_t* const a0 = at(v);
+        const uint8_t* const a1 = at(v + 1);
+        const uint8_t* const a2 = at(v + 2);
+        if (!a0 || !a1 || !a2 || std::memcmp(a0, a1, a.words * 4) != 0 || std::memcmp(a0, a2, a.words * 4) != 0)
+          return false;
+      }
+    }
+    return true;
+  }
+
+  // Whether the draw through a 4x surface can go onto the 1x surfaces of twice its pitch at the same tiles, which
+  // then fill `color` and `depth`: a rectangle list (axis-aligned, as the clears are) whose pixel shader, if any,
+  // reads nothing that varies across a rectangle (no screen position, no vertex fetch, only interpolators that are the
+  // same at its three vertices), with every one of those surfaces already there.
+  bool draw_on_1x(const RegisterFile& regs, const DrawInfo& info, const ActiveShaders& shaders,
+                  const sc::TranslatedShader* ps, const Primitive& p, const std::array<bool, kColorSlots>& want_color, bool want_depth,
+                  std::array<RenderTarget*, kColorSlots>& color, RenderTarget*& depth) {
+    if (!p.rects || bits(regs.read(RB_SURFACE_INFO), 16, 2) != edram::kMsaa4x) return false;
+    if (ps && (ps->info.vfetch_slots.any() || (shaders.ps_key.modifiers & sc::kModParamGenMask) != sc::kNoParamGen ||
+               !same_in_each_rect(regs, info, shaders.vs->info, ps->info.interpolators_read)))
+      return false;
+    const auto at_1x = [&](uint32_t slot) -> RenderTarget* {
+      std::optional<RenderTargetKey> key = render_target_key(regs, slot);
+      if (!key) return nullptr;
+      key->pitch *= 2;
+      key->msaa = edram::kMsaa1x;
+      return edram.find(*key);
+    };
+    std::array<RenderTarget*, kColorSlots> found{};
+    for (uint32_t i = 0; i < kColorSlots; ++i)
+      if (want_color[i] && !(found[i] = at_1x(i))) return false;
+    RenderTarget* const found_depth = want_depth ? at_1x(edram::kDepthSlot) : nullptr;
+    if (want_depth && !found_depth) return false;
+    color = found;
+    depth = found_depth;
+    return true;
   }
 
   PipelineKey pipeline_key(const RegisterFile& regs, const ActiveShaders& shaders, const sc::TranslatedShader* ps,
@@ -1006,6 +1083,10 @@ Result<void> DrawPath::draw(const RegisterFile& regs, const DrawInfo& info, cons
   return impl_->draw(regs, info, shaders);
 }
 
-const DrawStats& DrawPath::stats() const { return impl_->stats; }
+DrawStats DrawPath::stats() const {
+  DrawStats s = impl_->stats;
+  s.transfers = impl_->edram.transfers();
+  return s;
+}
 
 }  // namespace lr::gpu::vk

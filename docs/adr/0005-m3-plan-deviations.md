@@ -369,3 +369,16 @@ Formato: o quê, por quê, custo se estiver errada.
   1 700 desenhos do quadro, e só a interface aparecia, sobre a última tela do menu.
 - Custo se errado: até quatro passadas de tela cheia por quadro; uma superfície cuja altura real não se conhece pode
   tomar tiles a mais, o que só custa cópias.
+
+### M19. Limpezas do D3D desenhadas na superfície 1x (desempenho, 2026-12-23)
+- O quê: um desenho de retângulos por uma superfície 4x cujas amostras não podem diferir vai para a imagem 1x de
+  pitch dobrado nos mesmos tiles (arquitetura, "Limpezas por uma superfície 4x"), em vez de transferir a posse para a
+  4x e de volta.
+- Por quê: no mundo, as três limpezas do quadro custavam transferências em tela cheia (cerca de 9 ms de GPU por
+  quadro numa Iris Xe a 1280×720, numa medição; 5,8 ms contra 2,0 ms com a máquina carregada). Pular só a cópia de
+  ida, quando o desenho cobre tudo, deixaria a de volta, e pediria o mesmo conhecimento do vertex shader para saber o
+  retângulo. A cor da limpeza chega ao PS por um interpolador vindo do vértice, então não basta o PS não ler nada: a
+  análise do VS é que garante a igualdade.
+- Custo se errado: se a análise aceitasse um interpolador que varia, o desenho sairia com um valor por pixel em vez de
+  um por bloco de 2×2. As bordas de um retângulo que não caiam em meio pixel da 4x podem diferir em um pixel 1x (o
+  D3D limpa em pixels inteiros).

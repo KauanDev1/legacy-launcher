@@ -659,7 +659,8 @@ O tradutor (`src/runtime/gpu/shader/`, namespace `lr::gpu::shader`) é código p
 Vulkan: `decode()` (`ir.h`) transforma os dwords em um `Program`, e `translate(Program, TranslateOptions)`
 (`translator.h`) devolve `Result<TranslatedShader>` com o SPIR-V 1.5 (montado pelo `SpirvBuilder`) e um `ShaderInfo`
 (fetch constants de vértice e de textura usadas, dimensão de cada textura, interpoladores lidos, cores escritas,
-profundidade, `kill`, tamanho de ponto descartado). Microcódigo que o tradutor não trata é um erro
+profundidade, `kill`, tamanho de ponto descartado; no VS, de que atributos de vértice vem cada interpolador, ver
+"Limpezas por uma superfície 4x" abaixo). Microcódigo que o tradutor não trata é um erro
 `instruction <n> (<tipo>): <o quê> is not supported`, com `<n>` o índice do CF ou o endereço do slot da ALU/fetch;
 um erro do próprio tradutor também vira `Result`, nunca `abort`. Com um backend que liga shaders, o erro é
 `guest_fatal` (saída 5); com o `NullBackend` só é informado (ver acima). `kTranslatorVersion` sobe sempre que o SPIR-V gerado muda para a mesma entrada.
@@ -770,6 +771,20 @@ Os outros formatos de cor (`k_16_16`, `k_16_16_16_16`, `k_2_10_10_10_FLOAT`) dã
 bits da máscara do mesmo jeito (a Tarefa 20 desenha com ela). Sem 2x no host (o lavapipe só tem 1, 4 e 8), o 2x usa
 uma imagem 4x: a amostra `s` do convidado cobre as amostras `2s` e `2s+1` do host (metade de cima ou de baixo do
 pixel), e a leitura usa `2s`.
+
+**Limpezas por uma superfície 4x** (ADR 0005 M19). A limpeza do D3D é uma lista de retângulos por uma superfície 4x
+com metade do pitch: um pixel dela cobre 2×2 pixels da 1x nos mesmos tiles. Pela posse, cada limpeza custava uma
+cópia 1x→4x e outra 4x→1x em tela cheia. Quando as amostras de um pixel não podem diferir, o desenho vai direto para
+a superfície 1x, com viewport e scissor dobrados (`DrawPath::draw_on_1x`), e nenhum tile muda de dono. A condição:
+lista de retângulos; superfície 4x; para cada alvo que o desenho usa, já existe a imagem 1x de pitch dobrado, mesma
+base e formato (`Edram::find`; senão, o caminho normal); o PS não lê a posição (`param_gen`) nem faz vertex fetch; e
+cada interpolador que ele lê é o mesmo nos três vértices de cada retângulo. Esse último ponto vem do
+`ShaderInfo::interpolator_sources` do VS (`shader/interpolator_trace.cpp`): uma análise conservadora do microcódigo
+que diz de que atributos de vértice cada interpolador é feito (constantes não contam). No desenho (só sem índices,
+até 64 retângulos) os bytes desses atributos são comparados entre os vértices. Índice de vértice, textura no VS,
+laços, saltos ou endereçamento relativo de temporários contam como "varia". O resto do estado (profundidade,
+estêncil, blend, alpha test) age igual por amostra nos dois caminhos e não entra na condição. Os contadores estão em
+`DrawStats::redirected` e `DrawStats::transfers`.
 
 **Retângulo.** O Direct3D 9 desenha o resolve como três vértices `k_32_32_FLOAT` no vertex fetch constant 0.
 `resolve_rect` usa a caixa deles, com o meio pixel desfeito quando `PA_SU_VTX_CNTL.pix_center` é 0, a regra

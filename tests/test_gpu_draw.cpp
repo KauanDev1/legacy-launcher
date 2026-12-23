@@ -887,6 +887,127 @@ TEST_CASE("a textured draw survives an EDRAM transfer in the middle of the frame
   CHECK(vk_errors.errors().empty());
 }
 
+namespace {
+
+// A draw as Direct3D's clear: screen-space rectangle vertices (PA_CL_VTE_CNTL 0x300: no viewport transform) with
+// clipping off, through a 4x surface of half the pitch over the same EDRAM tiles; the vertices are in 4x pixels, three
+// per rectangle. The state goes back to default_state() after it.
+void draw_through_4x(Fixture& f, const std::vector<Vertex>& vs, const std::vector<uint32_t>& ps, uint32_t mode) {
+  f.set({{gpu::RB_SURFACE_INFO, (kSize / 2) | (2u << 16)},
+         {gpu::PA_CL_VTE_CNTL, 0x300u},
+         {gpu::PA_CL_CLIP_CNTL, 1u << 16},                             // clip_disable
+         {gpu::RB_DEPTHCONTROL, (1u << 1) | (1u << 2) | (7u << 4)},  // z always, write
+         {gpu::RB_MODECONTROL, mode}});
+  f.vertices(vs);
+  f.draw(vk::prim::kRectangleList, uint32_t(vs.size()), vs_position_color(), ps);
+  f.set(default_state());
+}
+
+std::vector<Vertex> rect(float y0, float y1, float z, std::array<float, 4> color) {
+  return {vert(0, y0, color, z), vert(kSize / 2.0f, y0, color, z), vert(0, y1, color, z)};
+}
+
+}  // namespace
+
+TEST_CASE("a vertex shader's interpolators are traced to what they are made of", "[unit][gpu]") {
+  const auto trace = [](const std::vector<uint32_t>& code) {
+    const std::vector<uint8_t> bytes = x::microcode_bytes(code);
+    gpu::ShaderCache cache;
+    const uint64_t hash = cache.load(ShaderStage::Vertex, bytes.data(), uint32_t(code.size()));
+    auto t = cache.translate({ShaderStage::Vertex, hash, uint32_t(code.size()), 0});
+    REQUIRE(t);
+    return t.value()->info;
+  };
+  // interpolator 0 = the colour attribute, as it is.
+  const auto color = trace(vs_position_color());
+  REQUIRE(color.attributes.size() == 2);
+  CHECK(color.attributes[1].slot == kSlot);
+  CHECK(color.attributes[1].offset == 4);
+  CHECK(color.attributes[1].stride == 8);
+  CHECK(color.attributes[1].words == 4);
+  CHECK(color.interpolator_sources[0] == 0b10);
+  CHECK(color.interpolator_sources[1] == 0);
+
+  // r1 = the position attribute; then interpolator 0 = whatever `alu` exports.
+  const auto with = [](const x::Alu& alu) {
+    std::vector<uint32_t> code;
+    x::emit(code, x::cf_pair(x::cf_exec(true, 1, 3, 0b001), x::cf_nop()));
+    x::emit(code, x::vfetch(1, 0, kSlot, 0, 4, kFormatFloat4));
+    x::emit(code, x::alu(mov(x::kExportVsPosition, r(1), true)));
+    x::emit(code, x::alu(alu));
+    return code;
+  };
+  CHECK(trace(with(mov(x::kExportVsInterpolator0, c(0), true))).interpolator_sources[0] == 0);
+  CHECK(trace(with(mov(x::kExportVsInterpolator0, r(2), true))).interpolator_sources[0] == 0);  // never written: 0
+  CHECK(trace(with(mov(x::kExportVsInterpolator0, r(1), true))).interpolator_sources[0] == 0b1);
+  CHECK(trace(with(mov(x::kExportVsInterpolator0, r(0), true))).interpolator_sources[0] ==
+        gpu::shader::kInterpolatorVaries);  // r0.x is the vertex index
+  // A fetch after r0 was overwritten reads some other record.
+  std::vector<uint32_t> code;
+  x::emit(code, x::cf_pair(x::cf_exec(true, 1, 4, 0b0101), x::cf_nop()));
+  x::emit(code, x::vfetch(0, 0, kSlot, 0, 4, kFormatFloat4));
+  x::emit(code, x::vfetch(1, 0, kSlot, 0, 4, kFormatFloat4));
+  x::emit(code, x::alu(mov(x::kExportVsPosition, r(1), true)));
+  x::emit(code, x::alu(mov(x::kExportVsInterpolator0, r(1), true)));
+  CHECK((trace(code).interpolator_sources[0] & gpu::shader::kInterpolatorVaries) != 0);
+}
+
+TEST_CASE("a clear through a 4x surface is drawn on the 1x surface on its tiles", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    const uint32_t mode = GENERATE(4u, 5u);  // colour and depth, depth only
+    const bool interpolated = GENERATE(false, true);  // the colour from a PS constant, or from the vertices
+    INFO("edram mode " << mode << ", interpolated " << interpolated);
+    f.set({{gpu::RB_DEPTHCONTROL, (1u << 1) | (1u << 2) | (7u << 4)}});
+    f.vertices(fullscreen({0, 0, 1, 1}, 0.25f));
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    f.ps_constant(0, {1, 0, 0, 1});
+    // Two rectangles in one draw, each with a colour and depth of its own: the top two quarters.
+    std::vector<Vertex> rects = rect(0, kSize / 8.0f, 0.75f, {1, 0, 0, 1});
+    for (const Vertex& v : rect(kSize / 8.0f, kSize / 4.0f, 0.5f, {0, 1, 0, 1})) rects.push_back(v);
+    draw_through_4x(f, rects, interpolated ? ps_interpolated() : ps_constant(), mode);
+    REQUIRE(f.fatals.empty());
+    const std::vector<uint32_t> color = f.read(), depth = f.read(true);
+    CHECK(f.backend->draw_stats().transfers == 0);
+    CHECK(f.backend->draw_stats().redirected == 1);
+    for (uint32_t y : {0u, 7u, 8u, 15u, 16u, 31u})
+      for (uint32_t x0 : {0u, 1u, 30u, 31u}) {
+        INFO(x0 << "," << y << " " << hex(at(color, x0, y)) << " " << hex(at(depth, x0, y)));
+        const uint32_t drawn = !interpolated ? kRed : y < 8 ? kRed : kGreen;
+        CHECK(at(color, x0, y) == (y < 16 && mode == 4 ? drawn : kBlue));
+        const float z = y < 8 ? 0.75f : y < 16 ? 0.5f : 0.25f;
+        CHECK(std::abs(int(at(depth, x0, y) >> 8) - int(z * 16777215.0f)) <= 2);
+      }
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
+TEST_CASE("a draw through a 4x surface that varies across a pixel keeps its samples", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.vertices(fullscreen({0, 0, 1, 1}));
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    std::vector<Vertex> gradient = rect(0, kSize / 4.0f, 0.0f, {0, 1, 0, 1});
+    gradient[2] = vert(0, kSize / 4.0f, {1, 0, 0, 1});  // green at the top, red at the bottom
+    draw_through_4x(f, gradient, ps_interpolated(), 4);
+    REQUIRE(f.fatals.empty());
+    const std::vector<uint32_t> color = f.read();
+    CHECK(f.backend->draw_stats().redirected == 0);
+    CHECK(f.backend->draw_stats().transfers > 0);
+    CHECK(channel(at(color, 3, 0), 1) > channel(at(color, 3, 14), 1));
+    for (uint32_t y : {0u, 6u, 10u}) {  // 4x pixels the diagonal of the two triangles does not cross
+      INFO(y << ": " << hex(at(color, 2, y)) << " " << hex(at(color, 3, y)) << " " << hex(at(color, 2, y + 1)) << " " << hex(at(color, 3, y + 1)));
+      CHECK(at(color, 2, y) == at(color, 3, y + 1));  // one colour per 4x pixel
+    }
+    CHECK(at(color, 3, 20) == kBlue);
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
 TEST_CASE("alpha test greater-equal discards", "[unit][vulkan][draw]") {
   ValidationErrors vk_errors;
   {

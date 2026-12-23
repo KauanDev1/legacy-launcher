@@ -155,6 +155,8 @@ class Edram {
   // is destroyed: callers never keep it across another bind() of a different key. InvalidFormat: a malformed key or
   // a format with no host equivalent.
   Result<RenderTarget*> bind(const RegisterFile& regs, uint32_t slot);
+  // The render target of `key` if there is one, used now; null otherwise (nothing is created).
+  RenderTarget* find(const RenderTargetKey& key);
   // Makes `target` the owner of the tiles under its pixel rows [y0, y1), copying in what other surfaces hold there.
   // Before every use of a bound target. `max_tiles`: only this many from its base (up to the next surface bound with
   // it, when the caller does not know how far a draw reaches).

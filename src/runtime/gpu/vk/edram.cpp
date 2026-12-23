@@ -967,6 +967,15 @@ struct Edram::Impl {
     return t;
   }
 
+  RenderTarget* find(const RenderTargetKey& key) {
+    for (auto& t : targets)
+      if (t->key == key) {
+        t->last_use = ++uses;
+        return t.get();
+      }
+    return nullptr;
+  }
+
   Result<RenderTarget*> bind(const RegisterFile& regs, uint32_t slot) {
     const std::optional<RenderTargetKey> key = render_target_key(regs, slot);
     if (!key)
@@ -974,11 +983,7 @@ struct Edram::Impl {
                    "EDRAM: render target slot " + std::to_string(slot) +
                        " has no valid surface (RB_SURFACE_INFO pitch 0, reserved MSAA mode or bad slot)",
                    ""};
-    for (auto& t : targets)
-      if (t->key == *key) {
-        t->last_use = ++uses;
-        return t.get();
-      }
+    if (RenderTarget* const t = find(*key)) return t;
     if (targets.size() >= edram::kMaxRenderTargets) {
       // Recorded commands may still use the evicted image: its destruction waits for the next completed flush.
       auto lru = std::min_element(targets.begin(), targets.end(),
@@ -1333,6 +1338,8 @@ Edram::Edram(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Edram::~Edram() = default;
 
 Result<RenderTarget*> Edram::bind(const RegisterFile& regs, uint32_t slot) { return impl_->bind(regs, slot); }
+
+RenderTarget* Edram::find(const RenderTargetKey& key) { return impl_->find(key); }
 
 Result<void> Edram::own(RenderTarget& target, uint32_t y0, uint32_t y1, uint32_t max_tiles) {
   return impl_->own(target, y0, y1, max_tiles);

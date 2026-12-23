@@ -133,7 +133,7 @@ class DrawPath {
   // the GPU is stopping. A draw that cannot produce anything (no vertex shader, prim_type 0, no bound surface, an
   // empty viewport or scissor) is skipped silently or with one warning.
   Result<void> draw(const RegisterFile& regs, const DrawInfo& info, const ActiveShaders& shaders);
-  const DrawStats& stats() const;
+  DrawStats stats() const;
 
  private:
   struct Impl;

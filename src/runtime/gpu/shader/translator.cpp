@@ -334,6 +334,7 @@ ShaderInfo shader_info(const Program& program, const TranslateOptions& options) 
   });
   if (program.stage == ShaderStage::Vertex) {
     info.drops_point_size = program.writes_point_size;
+    detail::trace_interpolators(program, info);
     return info;
   }
   info.colors_written = program.colors_written;
