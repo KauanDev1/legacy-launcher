@@ -117,7 +117,25 @@ TEST_CASE("four threads incrementing a counter 10000 times each under the sectio
   }
 }
 
-TEST_CASE("leave by non-owner is guest fatal", "[unit][kernel][critsec]") {
+TEST_CASE("another thread can leave a critical section to wake its waiter", "[unit][kernel][critsec]") {
+  KernelFixture f;
+  const uint32_t a = new_cs(f);
+  tcall(f, "RtlEnterCriticalSection", a);  // this thread holds it and never leaves it
+  std::atomic<bool> entered{false};
+  std::thread waiter([&] {
+    tcall(f, "RtlEnterCriticalSection", a);
+    entered = true;
+    tcall(f, "RtlLeaveCriticalSection", a);
+  });
+  while (static_cast<int32_t>(cs_at(f, a).lock_count) != 1) std::this_thread::yield();
+  CHECK_FALSE(entered);
+  std::thread([&] { tcall(f, "RtlLeaveCriticalSection", a); }).join();
+  waiter.join();
+  CHECK(entered);
+  CHECK(static_cast<int32_t>(cs_at(f, a).lock_count) == -1);
+}
+
+TEST_CASE("leaving a critical section nobody holds is guest fatal", "[unit][kernel][critsec]") {
   KernelFixture f;
   const uint32_t a = new_cs(f);
   int fds[2];
@@ -139,5 +157,5 @@ TEST_CASE("leave by non-owner is guest fatal", "[unit][kernel][critsec]") {
   REQUIRE(::waitpid(pid, &status, 0) == pid);
   CHECK(WIFEXITED(status));
   CHECK(WEXITSTATUS(status) == 5);
-  CHECK(out.find("non-owner") != std::string::npos);
+  CHECK(out.find("nobody holds") != std::string::npos);
 }

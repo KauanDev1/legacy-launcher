@@ -113,7 +113,9 @@ void RtlEnterCriticalSection(GuestCall& c, uint32_t addr) {
 
 void RtlLeaveCriticalSection(GuestCall& c, uint32_t addr) {
   const Cs cs = open(c, addr);
-  if (cs.s->owning_thread != me()) guest_fatal("RtlLeaveCriticalSection by non-owner");
+  // The kernel checks no owner, and the game relies on it: its main thread keeps a section that a chunk builder leaves
+  // for it, to let a third thread in. Leaving a free one would corrupt it (nobody could enter again).
+  if (cs.s->owning_thread == 0) guest_fatal("RtlLeaveCriticalSection on a section nobody holds");
   const int32_t rec = cs.s->recursion_count - 1;
   cs.s->recursion_count = rec;
   if (rec > 0) {
