@@ -446,4 +446,7 @@ Formato: o quê, por quê, custo se estiver errada.
 - Imagens cortadas em 2048 linhas do convidado em escala, em vez de crescer sob demanda: o convidado não diz a altura
   da superfície e crescer exigiria recriar imagem, framebuffer e descritores no meio do quadro. Custo se errado: um
   desenho ou limpeza abaixo da linha 2048 de uma superfície estreita seria ignorado, só em escala 2 ou 3.
+- No desenho, o `param_gen` passou a dividir `FragCoord` por uma constante de especialização, o que muda o SPIR-V e sobe
+  `kTranslatorVersion` para 10 (o cache em disco é retraduzido uma vez). Os vertex shaders não mudam: o tamanho de ponto
+  continua 1, porque escalá-lo mexeria em todos eles por listas de pontos que o jogo não desenha.
 

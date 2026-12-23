@@ -54,6 +54,7 @@ void Translator::declare_stage_interface() {
   if (options_.ps_param_gen < reg_count_) {
     frag_coord_in_ = global_var(spv::StorageClassInput, t_.vec4, "frag_coord");
     b_.decorate(frag_coord_in_, spv::DecorationBuiltIn, {spv::BuiltInFragCoord});
+    spec_scale_ = b_.spec_constant_u32(kSpecPixelScale, 1);
     front_facing_in_ = global_var(spv::StorageClassInput, t_.bool_, "front_facing");
     b_.decorate(front_facing_in_, spv::DecorationBuiltIn, {spv::BuiltInFrontFacing});
     if (options_.ps_point) {
@@ -105,8 +106,11 @@ void Translator::emit_stage_prologue() {
     // param_gen: x = |floor(FragCoord.x)|, sign bit = back-facing; y = |floor(FragCoord.y)|, sign bit = point;
     // z, w = the point coordinate (clamped to 0..1) for points, else 0.
     const Id coord = b_.op(spv::OpLoad, t_.vec4, {frag_coord_in_});
+    // FragCoord counts host pixels: the guest's position is that over the resolution scale.
+    const Id scale = b_.op(spv::OpConvertUToF, t_.f32, {spec_scale_});
     const auto magnitude = [&](uint32_t c) {
-      const Id v = glsl(t_.f32, GLSLstd450FAbs, {glsl(t_.f32, GLSLstd450Floor, {extract(coord, c)})});
+      const Id guest = b_.op(spv::OpFDiv, t_.f32, {extract(coord, c), scale});
+      const Id v = glsl(t_.f32, GLSLstd450FAbs, {glsl(t_.f32, GLSLstd450Floor, {guest})});
       return b_.op(spv::OpBitcast, t_.u32, {v});
     };
     Id x = magnitude(0);

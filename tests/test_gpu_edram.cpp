@@ -823,10 +823,11 @@ TEST_CASE("surfaces of different pitch share tiles by their EDRAM address", "[un
 
 namespace {
 
-// The host pixels of a single-sampled render target, row-major, 4 bytes each (the image stays in GENERAL).
-std::vector<uint32_t> read_host(const lr::gpu::vk::Device& dev, const RenderTarget& rt) {
+// The pixels of a w x h 4-byte image in `layout` (GENERAL or TRANSFER_SRC_OPTIMAL), row-major.
+std::vector<uint32_t> read_image(const lr::gpu::vk::Device& dev, VkImage image, VkImageLayout layout, uint32_t w,
+                                 uint32_t h) {
   const VkDevice d = dev.device();
-  const VkDeviceSize bytes = VkDeviceSize{rt.host_width()} * rt.host_height() * 4;
+  const VkDeviceSize bytes = VkDeviceSize{w} * h * 4;
   VkBufferCreateInfo bci = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
   bci.size = bytes;
   bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -860,8 +861,8 @@ std::vector<uint32_t> read_host(const lr::gpu::vk::Device& dev, const RenderTarg
   EDRAM_VK(vkBeginCommandBuffer(cmd, &begin));
   VkBufferImageCopy copy{};
   copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  copy.imageExtent = {rt.host_width(), rt.host_height(), 1};
-  vkCmdCopyImageToBuffer(cmd, rt.image, VK_IMAGE_LAYOUT_GENERAL, buffer, 1, &copy);
+  copy.imageExtent = {w, h, 1};
+  vkCmdCopyImageToBuffer(cmd, image, layout, buffer, 1, &copy);
   EDRAM_VK(vkEndCommandBuffer(cmd));
   VkSubmitInfo si = make<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
   si.commandBufferCount = 1;
@@ -876,6 +877,11 @@ std::vector<uint32_t> read_host(const lr::gpu::vk::Device& dev, const RenderTarg
   vkDestroyBuffer(d, buffer, nullptr);
   vkFreeMemory(d, memory, nullptr);
   return out;
+}
+
+// The host pixels of a single-sampled render target (the image stays in GENERAL).
+std::vector<uint32_t> read_host(const lr::gpu::vk::Device& dev, const RenderTarget& rt) {
+  return read_image(dev, rt.image, VK_IMAGE_LAYOUT_GENERAL, rt.host_width(), rt.host_height());
 }
 
 }  // namespace
@@ -1139,3 +1145,45 @@ TEST_CASE("a scaled MSAA surface maps each sample's host pixels to the 1x surfac
   }
   CHECK(vk_errors.errors.empty());
 }
+
+TEST_CASE("the picture kept for the presenter is the scaled one", "[unit][vulkan][scale]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(1u, 2u, 3u);
+    INFO("scale " << scale);
+    const auto& dev = h.value().device();
+    auto e = Edram::create(dev, nullptr, nullptr, scale);
+    REQUIRE(e.ok());
+    constexpr uint32_t kPitch = 32, kRows = 8, kDestBase = 0x20000;
+    RegisterFile regs;
+    set_surface(regs, kPitch, edram::kMsaa1x);
+    auto rt = e.value()->bind(regs, 0);
+    REQUIRE(rt.ok());
+    draw_samples(dev, *rt.value(), 1, {200.0f / 255.0f, 0, 0, 0}, VkRect2D{{0, 0}, {1, 1}});
+    Guest g(kGuestSize);
+    MemoryAccess mem = g.access();
+    regs.write(reg::RB_COPY_CONTROL, copy_control(0, 0, false, false, 0));
+    set_scissor(regs, 0, 0, kPitch, kRows);
+    set_dest(regs, kDestBase, kPitch, 32, edram::kDest_8_8_8_8, lr::gpu::pm4::kEndianNone);
+    REQUIRE(e.value()->resolve(regs, mem).ok());
+    // Fetch constant 0 as VdSwap would write it for this front buffer: k_8_8_8_8, tiled, 32-texel pitch.
+    const uint32_t tf = reg::kShaderConstantFetchBase;
+    regs.write(tf + 0, 2u | (1u << 22) | (1u << 31));
+    regs.write(tf + 1, 6u | kDestBase);
+    regs.write(tf + 2, (kPitch - 1) | ((kRows - 1) << 13));
+    regs.write(tf + 3, (0u | (1u << 3) | (2u << 6) | (3u << 9)) << 1);
+    regs.write(tf + 4, 0);
+    regs.write(tf + 5, 1u << 9);
+    const VkImage picture = e.value()->resolved_picture(lr::gpu::TextureFetch::from_registers(regs, 0), kDestBase,
+                                                        kPitch, kRows, mem);
+    REQUIRE(picture != VK_NULL_HANDLE);
+    const std::vector<uint32_t> px =
+        read_image(dev, picture, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, kPitch * scale, kRows * scale);
+    CHECK(px[0] == 200u);  // the single host pixel drawn, not the average the guest got
+    CHECK(px[1] == 0u);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+

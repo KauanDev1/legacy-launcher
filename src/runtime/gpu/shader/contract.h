@@ -72,6 +72,9 @@ inline constexpr uint32_t kHeapBinding = 0;
 
 // --- specialization constants -------------------------------------------------------------------------------------
 inline constexpr uint32_t kSpecAlphaTest = 0;            // uint, pixel shader
+// uint, default 1, pixel shader with param_gen: host pixels per guest pixel on each side (the internal resolution
+// scale). FragCoord is divided by it, so the shader sees guest pixel positions.
+inline constexpr uint32_t kSpecPixelScale = 1;
 inline constexpr uint32_t kAlphaTestEnable = 1u << 1;    // bit 0 unused
 inline constexpr uint32_t kAlphaTestFuncShift = 2;       // bits 2..4: RB_COLORCONTROL.ALPHA_FUNC
 inline constexpr uint32_t kAlphaTestFuncMask = 7;        // 0 never, 1 <, 2 ==, 3 <=, 4 >, 5 !=, 6 >=, 7 always

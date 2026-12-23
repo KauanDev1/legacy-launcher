@@ -86,9 +86,12 @@ struct PipelineKey {
 
 class PipelineCache {
  public:
-  // `set_layouts`: the contract's sets 0..3 (TextureCache::set_layout(0..2), SamplerCache::set_layout()).
+  // `set_layouts`: the contract's sets 0..3 (TextureCache::set_layout(0..2), SamplerCache::set_layout()). `scale`:
+  // the internal resolution scale: every pipeline draws lines that wide and gives it to the pixel shader (spec
+  // constant kSpecPixelScale).
   static Result<std::unique_ptr<PipelineCache>> create(const Device& device,
-                                                       const std::array<VkDescriptorSetLayout, 4>& set_layouts);
+                                                       const std::array<VkDescriptorSetLayout, 4>& set_layouts,
+                                                       uint32_t scale = 1);
   ~PipelineCache();
   PipelineCache(const PipelineCache&) = delete;
   PipelineCache& operator=(const PipelineCache&) = delete;

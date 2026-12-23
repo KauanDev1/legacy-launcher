@@ -280,10 +280,11 @@ struct Fixture {
   std::vector<std::string> fatals;
   bool ok = false;
 
-  Fixture() {
+  explicit Fixture(uint32_t scale = 1) {
     vk::VkBackendOptions o;
     o.mem = guest.access();
     o.validation = true;
+    o.resolution_scale = scale;
     auto b = vk::VkBackend::create(std::move(o));
     if (!b) return;
     backend = std::move(b.value());
@@ -1386,3 +1387,136 @@ TEST_CASE("a stop request during a fence wait is not fatal", "[unit][vulkan][dra
   CHECK(stopping.calls() == 1);
   CHECK(f.fatals.empty());
 }
+
+// --- internal resolution scale (ADR 0005 M25) ---------------------------------------------------------------------
+
+TEST_CASE("a scaled draw writes the guest pixels a 1x one does", "[unit][vulkan][draw][scale]") {
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(1u, 2u, 3u);
+    INFO("scale " << scale);
+    Fixture f(scale);
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.clear(kBlue);
+    // As Direct3D 9 draws a quad over whole pixels: with pix_center 0, corners at half coordinates. Pixels 1..4 of
+    // every row, cut by the window scissor at row 20. A wrong half-pixel offset at a scale would leave mixed pixels.
+    const float x0 = (0.5f - 16.0f) / 16.0f, x1 = (4.5f - 16.0f) / 16.0f;
+    const float top = (16.0f + 0.5f) / 16.0f, bottom = (16.0f - 31.5f) / 16.0f;
+    f.vertices({vert(x0, top), vert(x1, top), vert(x0, bottom), vert(x1, top), vert(x1, bottom), vert(x0, bottom)});
+    f.regs.write(gpu::PA_SU_VTX_CNTL, 0);
+    f.regs.write(gpu::PA_SC_WINDOW_SCISSOR_BR, kSize | (20u << 16));
+    f.draw(vk::prim::kTriangleList, 6, vs_position_color(), ps_interpolated());
+    f.regs.write(gpu::PA_SC_WINDOW_SCISSOR_BR, kSize | (kSize << 16));  // the resolve takes the window scissor too
+    const auto px = f.read();
+    REQUIRE(f.fatals.empty());
+    for (uint32_t y = 0; y < kSize; ++y)
+      for (uint32_t x0i = 0; x0i < 8; ++x0i) {
+        INFO(x0i << "," << y << " " << hex(at(px, x0i, y)));
+        CHECK(at(px, x0i, y) == (x0i >= 1 && x0i <= 4 && y < 20 ? kRed : kBlue));
+      }
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
+TEST_CASE("a line covers its whole pixel at a resolution scale", "[unit][vulkan][draw][scale]") {
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(1u, 2u, 3u);
+    INFO("scale " << scale);
+    Fixture f(scale);
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.clear(kBlue);
+    // Window coordinates (pixel centres at .5) to clip space.
+    const auto nx = [](float wx) { return (wx - 16.0f) / 16.0f; };
+    const auto ny = [](float wy) { return (16.0f - wy) / 16.0f; };
+    f.vertices({vert(nx(0), ny(5.5f)), vert(nx(32), ny(5.5f))});
+    f.draw(vk::prim::kLineList, 2, vs_position_color(), ps_interpolated());
+    const auto px = f.read();
+    REQUIRE(f.fatals.empty());
+    for (uint32_t x0 : {1u, 10u, 30u}) {
+      INFO("line at " << x0 << ": " << hex(at(px, x0, 4)) << " " << hex(at(px, x0, 5)) << " " << hex(at(px, x0, 6)));
+      CHECK(at(px, x0, 4) == kBlue);
+      CHECK(at(px, x0, 5) == kRed);
+      CHECK(at(px, x0, 6) == kBlue);
+    }
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
+TEST_CASE("param_gen reads guest pixel positions at a resolution scale", "[unit][vulkan][draw][scale]") {
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(1u, 2u, 3u);
+    INFO("scale " << scale);
+    Fixture f(scale);
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    // SQ_PROGRAM_CNTL.param_gen (bit 18) into r1 (SQ_CONTEXT_MISC.param_gen_pos, bits 8-15); oC0 = r1 * c0.
+    // PA_SU_SC_MODE_CNTL.face (bit 2): the triangle is front-facing, so x carries no sign bit.
+    f.set({{gpu::SQ_PROGRAM_CNTL, 1u << 18}, {gpu::SQ_CONTEXT_MISC, 1u << 8}, {gpu::PA_SU_SC_MODE_CNTL, 1u << 2}});
+    f.ps_constant(0, {1.0f / 255.0f, 1.0f / 255.0f, 0, 0});
+    x::Alu mul = mov(x::kExportPsColor0, r(1), true);
+    mul.vector_op = x::kVectorMul;
+    mul.src2 = c(0);
+    f.vertices(fullscreen());
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), alu_only({mul}));
+    const auto px = f.read();
+    REQUIRE(f.fatals.empty());
+    for (uint32_t y : {0u, 1u, 15u, 31u})
+      for (uint32_t x0 : {0u, 1u, 16u, 31u}) {
+        INFO(x0 << "," << y << " " << hex(at(px, x0, y)));
+        CHECK(at(px, x0, y) == (x0 | (y << 8)));
+      }
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
+TEST_CASE("the polygon offset's slope term is the same at a resolution scale", "[unit][vulkan][draw][scale]") {
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(1u, 2u, 3u);
+    INFO("scale " << scale);
+    Fixture f(scale);
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.set({{gpu::RB_DEPTHCONTROL, (1u << 1) | (1u << 2) | (7u << 4)},  // z always, write
+           {gpu::PA_SU_POLY_OFFSET_FRONT_SCALE, f2u(8.0f * 16.0f)},    // eight times the slope
+           {gpu::PA_SU_POLY_OFFSET_FRONT_OFFSET, 0}});
+    // Depth 0 at the left edge, rising by 1/64 per pixel to the right.
+    f.vertices({vert(-1, 1, {1, 0, 0, 1}, 0.0f), vert(3, 1, {1, 0, 0, 1}, 1.0f), vert(-1, -3, {1, 0, 0, 1}, 0.0f)});
+    const auto depth_at_8 = [&](uint32_t mode) {
+      f.regs.write(gpu::PA_SU_SC_MODE_CNTL, mode);
+      f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+      return double(at(f.read(true), 8, 8) >> 8) / 16777215.0;
+    };
+    const double plain = depth_at_8(0), offset = depth_at_8(1u << 11);
+    REQUIRE(f.fatals.empty());
+    CHECK(std::abs((offset - plain) - 8.0 / 64.0) < 0.001);
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
+TEST_CASE("a clear through a 4x surface is drawn on the scaled 1x surface", "[unit][vulkan][draw][scale]") {
+  ValidationErrors vk_errors;
+  {
+    const uint32_t scale = GENERATE(2u, 3u);
+    INFO("scale " << scale);
+    Fixture f(scale);
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.set({{gpu::RB_DEPTHCONTROL, (1u << 1) | (1u << 2) | (7u << 4)}});
+    f.vertices(fullscreen({0, 0, 1, 1}, 0.25f));
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    f.ps_constant(0, {1, 0, 0, 1});
+    draw_through_4x(f, rect(0, kSize / 8.0f, 0.75f, {1, 0, 0, 1}), ps_constant(), 4);
+    REQUIRE(f.fatals.empty());
+    const auto color = f.read(), depth = f.read(true);
+    CHECK(f.backend->draw_stats().redirected == 1);
+    CHECK(f.backend->draw_stats().transfers == 0);
+    for (uint32_t y : {0u, 7u, 8u, 31u})
+      for (uint32_t x0 : {0u, 1u, 31u}) {
+        INFO(x0 << "," << y << " " << hex(at(color, x0, y)));
+        CHECK(at(color, x0, y) == (y < 8 ? kRed : kBlue));
+        CHECK(std::abs(int(at(depth, x0, y) >> 8) - int((y < 8 ? 0.75f : 0.25f) * 16777215.0f)) <= 2);
+      }
+  }
+  CHECK(vk_errors.errors().empty());
+}
+

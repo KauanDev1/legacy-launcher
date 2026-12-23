@@ -267,6 +267,7 @@ Result<Device> Device::create(const DeviceOptions& options) {
     dev.geometry_shader_ = have2.features.geometryShader == VK_TRUE;
     dev.fill_mode_non_solid_ = have2.features.fillModeNonSolid == VK_TRUE;
     dev.independent_blend_ = have2.features.independentBlend == VK_TRUE;
+    dev.wide_lines_ = have2.features.wideLines == VK_TRUE;
     // VK_EXT_provoking_vertex: flat interpolants from the last vertex (PA_SU_SC_MODE_CNTL.provoking_vtx_last).
     std::uint32_t n = 0;
     vkEnumerateDeviceExtensionProperties(dev.physical_, nullptr, &n, nullptr);
@@ -306,6 +307,7 @@ Result<Device> Device::create(const DeviceOptions& options) {
   en2.features.fillModeNonSolid = dev.fill_mode_non_solid_ ? VK_TRUE : VK_FALSE;
   en2.features.sampleRateShading = dev.sample_rate_shading_ ? VK_TRUE : VK_FALSE;
   en2.features.independentBlend = dev.independent_blend_ ? VK_TRUE : VK_FALSE;
+  en2.features.wideLines = dev.wide_lines_ ? VK_TRUE : VK_FALSE;
   VkPhysicalDeviceProvokingVertexFeaturesEXT en_pv{};
   en_pv.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT;
   en_pv.provokingVertexLast = VK_TRUE;
@@ -373,6 +375,7 @@ Device& Device::operator=(Device&& o) noexcept {
     provoking_vertex_last_ = o.provoking_vertex_last_;
     sample_rate_shading_ = o.sample_rate_shading_;
     shader_stencil_export_ = o.shader_stencil_export_;
+    wide_lines_ = o.wide_lines_;
   }
   return *this;
 }

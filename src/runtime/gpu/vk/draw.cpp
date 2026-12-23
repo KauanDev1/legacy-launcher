@@ -533,7 +533,7 @@ struct DrawPath::Impl {
   Result<void> init() {
     const std::array<VkDescriptorSetLayout, 4> sets{textures.set_layout(0), textures.set_layout(1),
                                                     textures.set_layout(2), samplers.set_layout()};
-    LR_TRY_ASSIGN(p, PipelineCache::create(device, sets));
+    LR_TRY_ASSIGN(p, PipelineCache::create(device, sets, edram.scale()));
     pipelines = std::move(p);
     LR_TRY(create_ring(kRingInitialBytes));
     LR_TRY(create_quad_indices());
@@ -780,16 +780,18 @@ struct DrawPath::Impl {
       return guest_error("the colour and depth targets of a draw have different host sample counts");
 
     const bool float24 = depth && depth->key.format == edram::kDepth_D24FS8;
-    // The guest's viewport and scissor are in the pixels of its surface; on the 1x one each is 2x2 of them.
-    const uint32_t scale = on_1x ? 2 : 1;
+    // The guest's viewport and scissor are in the pixels of its surface; on the 1x one each is 2x2 of them. The host
+    // images are `resolution` times the targets' guest sizes: that multiplies the viewport and scissor last.
+    const uint32_t over_4x = on_1x ? 2 : 1;
     ViewportInfo vp =
-        viewport_info(regs, extent.width / scale, extent.height / scale, ps && ps->info.writes_depth, float24);
-    ScissorRect scissor = scissor_rect(regs, extent.width / scale, extent.height / scale);
-    vp.x *= float(scale);
-    vp.y *= float(scale);
-    vp.width *= float(scale);
-    vp.height *= float(scale);
-    scissor = {scissor.x * int32_t(scale), scissor.y * int32_t(scale), scissor.width * scale, scissor.height * scale};
+        viewport_info(regs, extent.width / over_4x, extent.height / over_4x, ps && ps->info.writes_depth, float24);
+    ScissorRect scissor = scissor_rect(regs, extent.width / over_4x, extent.height / over_4x);
+    vp.x *= float(over_4x);
+    vp.y *= float(over_4x);
+    vp.width *= float(over_4x);
+    vp.height *= float(over_4x);
+    scissor = {scissor.x * int32_t(over_4x), scissor.y * int32_t(over_4x), scissor.width * over_4x,
+               scissor.height * over_4x};
     if (vp.width <= 0.0f || vp.height <= 0.0f || scissor.width == 0 || scissor.height == 0) {
       char b[320];
       std::snprintf(b, sizeof b,
@@ -846,7 +848,9 @@ struct DrawPath::Impl {
     }
     const VkPipeline pipeline = last_pipeline;
     LR_TRY_ASSIGN(pass, pipelines->render_pass(pass_key));
-    LR_TRY_ASSIGN(fb, framebuffer(pass, views, extent));
+    const uint32_t resolution = edram.scale();
+    const VkExtent2D host_extent{extent.width * resolution, extent.height * resolution};
+    LR_TRY_ASSIGN(fb, framebuffer(pass, views, host_extent));
 
     // The guest vertex ranges the vertex shader fetches.
     std::vector<std::pair<uint32_t, VertexRange>> ranges;
@@ -898,7 +902,7 @@ struct DrawPath::Impl {
     vmaFlushAllocation(device.allocator(), ring_alloc, start, ring_offset - start);
 
     // Record.
-    LR_TRY_ASSIGN(cmd, stream.begin_render_pass(pass, fb, extent));
+    LR_TRY_ASSIGN(cmd, stream.begin_render_pass(pass, fb, host_extent));
     const VkPipelineLayout layout = pipelines->layout();
     if (bound_generation != stream.generation() || bound_transfers != edram.transfers()) {
       const std::array<VkDescriptorSet, 4> sets{textures.set(0), textures.set(1), textures.set(2), samplers.set()};
@@ -917,9 +921,12 @@ struct DrawPath::Impl {
     static_assert(sizeof(push) == sc::kPushConstantBytes);
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sc::kPushConstantBytes, push.data());
-    const VkViewport viewport{vp.x, vp.y, vp.width, vp.height, vp.min_depth, vp.max_depth};
+    const float zoom = float(resolution);
+    const VkViewport viewport{vp.x * zoom,     vp.y * zoom,  vp.width * zoom, vp.height * zoom,
+                              vp.min_depth,    vp.max_depth};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
-    const VkRect2D rect{{scissor.x, scissor.y}, {scissor.width, scissor.height}};
+    const VkRect2D rect{{scissor.x * int32_t(resolution), scissor.y * int32_t(resolution)},
+                        {scissor.width * resolution, scissor.height * resolution}};
     vkCmdSetScissor(cmd, 0, 1, &rect);
     set_dynamic_state(cmd, regs, p, depth);
     if (use_indices || shared_quads) {
@@ -1152,7 +1159,8 @@ struct DrawPath::Impl {
     float constant = 0.0f, slope = 0.0f;
     if (o.enabled && depth) {
       constant = o.offset * (depth->key.format == edram::kDepth_D24FS8 ? 16777216.0f : 16777215.0f);
-      slope = o.scale * (1.0f / 16.0f);
+      // The slope is depth per host pixel, `resolution` times smaller than per guest pixel.
+      slope = o.scale * (1.0f / 16.0f) * float(edram.scale());
     }
     vkCmdSetDepthBias(cmd, constant, 0.0f, slope);
     const float blend[4] = {finite_float(regs, RB_BLEND_RED, 0.0f), finite_float(regs, RB_BLEND_GREEN, 0.0f),

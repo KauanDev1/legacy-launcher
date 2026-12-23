@@ -569,12 +569,14 @@ Result<HarnessResult> ShaderHarness::draw_impl(std::span<const uint32_t> vs, std
   stage_ci[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
   stage_ci[1].module = ps_module;
   stage_ci[1].pName = "main";
-  const VkSpecializationMapEntry spec_entry{sc::kSpecAlphaTest, 0, sizeof(uint32_t)};
+  const std::array<VkSpecializationMapEntry, 2> spec_entries{
+      {{sc::kSpecAlphaTest, 0, sizeof(uint32_t)}, {sc::kSpecPixelScale, sizeof(uint32_t), sizeof(uint32_t)}}};
+  const std::array<uint32_t, 2> spec_values{in.spec_alpha, in.spec_scale};
   VkSpecializationInfo spec{};
-  spec.mapEntryCount = 1;
-  spec.pMapEntries = &spec_entry;
-  spec.dataSize = sizeof(in.spec_alpha);
-  spec.pData = &in.spec_alpha;
+  spec.mapEntryCount = uint32_t(spec_entries.size());
+  spec.pMapEntries = spec_entries.data();
+  spec.dataSize = sizeof(spec_values);
+  spec.pData = spec_values.data();
   stage_ci[0].pSpecializationInfo = &spec;
   stage_ci[1].pSpecializationInfo = &spec;
   VkPipelineVertexInputStateCreateInfo vertex_input{};

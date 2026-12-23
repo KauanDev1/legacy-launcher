@@ -52,6 +52,7 @@ struct PipelineCache::Impl {
   std::map<RenderPassKey, VkRenderPass> passes;
   std::map<PipelineKey, VkPipeline> pipelines;
   bool last_fragment = false;
+  uint32_t scale = 1;
 
   explicit Impl(const Device& d) : device(d) {}
   Impl(const Impl&) = delete;
@@ -185,8 +186,11 @@ struct PipelineCache::Impl {
       s.pName = "main";
       s.pSpecializationInfo = spec;
     };
-    const VkSpecializationMapEntry entry{shader::kSpecAlphaTest, 0, sizeof(uint32_t)};
-    VkSpecializationInfo spec{1, &entry, sizeof(uint32_t), &key.alpha_test};
+    // Pixel shader spec constants 0 (the alpha test) and 1 (the resolution scale).
+    const std::array<VkSpecializationMapEntry, 2> entries{
+        {{shader::kSpecAlphaTest, 0, sizeof(uint32_t)}, {shader::kSpecPixelScale, sizeof(uint32_t), sizeof(uint32_t)}}};
+    const std::array<uint32_t, 2> values{key.alpha_test, scale};
+    const VkSpecializationInfo spec{uint32_t(entries.size()), entries.data(), sizeof(values), values.data()};
     add_stage(VK_SHADER_STAGE_VERTEX_BIT, vs->second, nullptr);
     if (key.rect_list) add_stage(VK_SHADER_STAGE_GEOMETRY_BIT, rect_gs, nullptr);
     if (key.has_ps) add_stage(VK_SHADER_STAGE_FRAGMENT_BIT, ps_module, &spec);
@@ -206,7 +210,7 @@ struct PipelineCache::Impl {
     rs.cullMode = key.cull_mode;
     rs.frontFace = VkFrontFace(key.front_face);
     rs.depthBiasEnable = key.depth_bias ? VK_TRUE : VK_FALSE;
-    rs.lineWidth = 1.0f;
+    rs.lineWidth = device.wide_lines() ? float(scale) : 1.0f;
     VkPipelineRasterizationProvokingVertexStateCreateInfoEXT pv =
         make<VkPipelineRasterizationProvokingVertexStateCreateInfoEXT>(
             VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT);
@@ -289,8 +293,10 @@ struct PipelineCache::Impl {
 };
 
 Result<std::unique_ptr<PipelineCache>> PipelineCache::create(const Device& device,
-                                                             const std::array<VkDescriptorSetLayout, 4>& set_layouts) {
+                                                             const std::array<VkDescriptorSetLayout, 4>& set_layouts,
+                                                             uint32_t scale) {
   auto impl = std::make_unique<Impl>(device);
+  impl->scale = scale;
   LR_TRY(impl->init(set_layouts));
   return std::unique_ptr<PipelineCache>(new PipelineCache(std::move(impl)));
 }

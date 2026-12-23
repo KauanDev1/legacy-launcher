@@ -235,6 +235,7 @@ class Translator {
   Id depth_out_ = 0, frag_coord_in_ = 0, front_facing_in_ = 0, point_coord_in_ = 0;
   Id killed_ = 0;      // PS: Function bool, 0 when nothing can kill
   Id spec_alpha_ = 0;  // PS: spec constant 0
+  Id spec_scale_ = 0;  // PS with param_gen: spec constant 1 (the internal resolution scale)
 
   // control flow state (Function variables, set in main's entry block; see translator_cf.cpp)
   Id p0_ = 0;           // bool predicate

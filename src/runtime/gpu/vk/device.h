@@ -72,6 +72,9 @@ class Device {
   // and VK_EXT_shader_stencil_export (without it a depth transfer writes the stencil in eight more passes).
   bool sample_rate_shading() const { return sample_rate_shading_; }
   bool shader_stencil_export() const { return shader_stencil_export_; }
+  // Optional, for the internal resolution scale (ADR 0005 M25): wideLines, so that guest lines keep their width on
+  // the scaled images (without it they are one host pixel).
+  bool wide_lines() const { return wide_lines_; }
 
  private:
   Device() = default;
@@ -95,6 +98,7 @@ class Device {
   bool provoking_vertex_last_ = false;
   bool sample_rate_shading_ = false;
   bool shader_stencil_export_ = false;
+  bool wide_lines_ = false;
 };
 
 }  // namespace lr::gpu::vk

@@ -13,6 +13,10 @@
 // address, which VkBackend turns into a guest fatal (exit 5). Semantics checked against Xenia's draw_util.cc,
 // primitive_processor.cc, vulkan_pipeline_cache.cc and vulkan_command_processor.cc (reference only, no code taken).
 //
+// With an internal resolution scale (Edram::scale, ADR 0005 M25) everything is computed in guest pixels as at 1x;
+// the viewport and scissor are multiplied by the scale last, lines are that wide, the polygon offset's slope term is
+// multiplied by it and pixel shaders divide FragCoord by it.
+//
 // The pure helpers below (no device) are what the tests check one by one.
 //
 // Thread-safety: GPU thread only.

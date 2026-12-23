@@ -30,6 +30,8 @@
 
 namespace lr::gpu::vk {
 
+inline constexpr uint32_t kMaxResolutionScale = 3;
+
 // What the draw path did (tests, --trace-gpu style diagnostics).
 struct DrawStats {
   uint64_t draws = 0;              // draws recorded
@@ -50,6 +52,9 @@ struct VkBackendOptions {
   uint64_t screenshot_after = 0;
   std::filesystem::path screenshot_path;
   std::function<void(uint64_t swap, const Result<void>& written)> on_screenshot;
+  // Internal resolution scale, 1 to kMaxResolutionScale (ADR 0005 M25): the guest's 1280x720 is drawn, and presented,
+  // at that many times its size on each side. What the guest reads back keeps its own size.
+  uint32_t resolution_scale = 1;
 };
 
 class VkBackend final : public Backend {

@@ -3,6 +3,7 @@
 // (contract.h) and the exports. Shaders are synthetic microcode (support/xenos_shader_builder.h); every module goes
 // through spirv-val, and the value tests run on lavapipe through support/vk_shader_harness.h.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -369,6 +370,24 @@ TEST_CASE("param_gen encodes position, back-facing and point flags", "[unit][vul
       CHECK(p[2] == 0.5f);
       CHECK(p[3] == 0.5f);
     }
+  }
+}
+
+TEST_CASE("param_gen gives guest pixel coordinates at a resolution scale", "[unit][vulkan][scale]") {
+  ShaderHarness h = make_harness();
+  const auto vs = translate_ok(ShaderStage::Vertex, vs_code());
+  sh::TranslateOptions options;
+  options.ps_param_gen = 2;
+  const auto ps = ps_copy(2, options);
+  HarnessInputs in;
+  in.width = 6;
+  in.spec_scale = GENERATE(1u, 2u, 3u);
+  in.vs_constants = fullscreen();
+  const HarnessResult res = draw_ok(h, vs, ps, in);
+  for (uint32_t i = 0; i < 6; ++i) {
+    INFO("scale " << in.spec_scale << " pixel " << i << " " << pixel_text(res.color[0][i]));
+    CHECK((bits(res.color[0][i][0]) & 0x7FFFFFFFu) == bits(static_cast<float>(i / in.spec_scale)));
+    CHECK((bits(res.color[0][i][1]) & 0x7FFFFFFFu) == bits(0.0f));
   }
 }
 

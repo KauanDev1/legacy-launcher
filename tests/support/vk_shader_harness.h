@@ -21,6 +21,7 @@
 //   set 2 binding 0 sampled images, cube (TextureCube heap)  likewise for cube
 //   set 3 binding 0 samplers (sampler heap)                  in.samplers, heap index = position
 //   spec constant 0 in.spec_alpha, both stages
+//   spec constant 1 in.spec_scale, both stages
 // Each heap holds kHarnessHeapSize descriptors and is partially bound. The fetch_slot fields name the texture fetch
 // constant a texture or sampler stands for: the shared block's index tables map that fetch constant to the heap
 // index (other fetch constants map to 0).
@@ -124,6 +125,7 @@ struct HarnessInputs {
   uint32_t max_index = 0xFFFFFFFFu;
   float alpha_ref = 0.0f;
   uint32_t spec_alpha = 0;  // spec constant 0
+  uint32_t spec_scale = 1;  // spec constant 1 (contract.h kSpecPixelScale)
   std::vector<HarnessFetchSlot> fetch_slots;  // the vertex-fetch table (Task 15.8)
 };
 

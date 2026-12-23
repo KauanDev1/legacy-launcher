@@ -653,7 +653,7 @@ primeira vez que um draw o usa (ADR 0005, M8). O fork do XenosRecomp está no hi
 - `--dump-shaders` (exige `--shader-cache-dir`): grava `<nome>.txt` ao lado de cada `.spv`, com a chave, a desmontagem
   do microcódigo e, numa falha, o motivo, e `<nome>.raw.spv`, o módulo puro (sem o cabeçalho `LRSV`) para o
   `spirv-dis`.
-- `kTranslatorVersion` (hoje 9) entra no nome e no cabeçalho dos arquivos. O teste
+- `kTranslatorVersion` (hoje 10) entra no nome e no cabeçalho dos arquivos. O teste
   `translator output fingerprint matches kTranslatorVersion` guarda um XXH3 do SPIR-V de três shaders sintéticos de
   referência para a versão atual: mudar a saída do tradutor sem subir a versão faz o teste falhar.
 
@@ -1115,6 +1115,19 @@ com o deslocamento salvo `window_offset_disable`, cortado pelo `PA_SC_SCREEN_SCI
 com TL = BR = (0, 0) (os dois registradores em 0, o valor de reset) conta como nunca escrito, não como vazio: só a
 janela e o alvo cortam.
 
+**Escala de resolução** (ADR 0005 M25). Viewport e scissor são calculados em pixels do convidado (como em 1x, e com o
+dobro no redirecionamento 4x → 1x) e só então multiplicados pela escala; o framebuffer e a área do render pass são os da
+imagem do host. O meio pixel do D3D9 entra antes, no cálculo do convidado, e escala junto. O que é medido em pixels:
+
+- linhas: `lineWidth` = escala, com `wideLines` (sem ela, um pixel do host);
+- *slope* do polygon offset: multiplicado pela escala, porque a inclinação por pixel do host é `escala` vezes menor. O
+  termo constante não muda;
+- `param_gen`: `FragCoord` dividido pela constante de especialização 1;
+- pontos: ficam com um pixel do host (o tamanho de ponto do jogo já era ignorado em 1x). O jogo não desenha listas de
+  pontos nos quadros registrados;
+- texturas: as derivadas são por pixel do host, então o LOD escolhe mips um nível mais finos no 2x. É o efeito
+  procurado nas texturas distantes.
+
 **Estado** (`PipelineKey`: chaves dos dois shaders, formatos e MSAA dos alvos, máscara de amostras, topologia,
 reinício, retângulos, cull, sentido, modo de polígono, depth bias ligado, vértice provocante, profundidade, estêncil,
 blend por alvo e a constante de especialização do alpha test). Cull só em triângulos e quads (`cull_front`/`cull_back`), nunca em
@@ -1225,7 +1238,9 @@ constant não tem textura, ver "Texture fetch" abaixo).
 função de comparação do Xenos (`RB_COLORCONTROL.ALPHA_FUNC`: 0 nunca, 1 menor, 2 igual, 3 menor ou igual, 4 maior,
 5 diferente, 6 maior ou igual, 7 sempre, isto é, uma máscara de menor (1), igual (2) e maior (4)); o bit 0 não é
 usado. Ao fim de um pixel shader que escreve `oC0`, se o teste está ligado e `oC0.w <função> referência` é falso, o
-pixel é descartado. NaN compara como não ordenado: só "diferente" e "sempre" passam.
+pixel é descartado. NaN compara como não ordenado: só "diferente" e "sempre" passam. A constante 1 (`uint`, padrão 1,
+só no pixel shader com `param_gen`) é a escala de resolução interna: `FragCoord` é dividido por ela, e o shader vê a
+posição em pixels do convidado.
 
 **Registradores de exportação do Xenos** (destino da ALU com `export_data`):
 - VS: interpoladores 0..15, posição 62, tamanho de ponto / edge flag / kill de vértice 63;
