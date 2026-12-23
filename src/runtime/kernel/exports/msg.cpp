@@ -2,11 +2,13 @@
 // XAM messages to system "apps" (XMsg*). Semantics follow Xenia (xam_msg.cc, app_manager.cc, apps/xam_app.cc);
 // semantic reference only, no code copied.
 //
-// Only the XAM app (0xFE) exists, with the messages Xenia answers: 0x00022005 and 0x00021012 succeed without touching
-// the buffer, 0x00020021 writes 0 through the pointer at buffer+0x44. Any other message of that app is X_E_FAIL and
-// any other app is X_E_NOTFOUND (XMsgStartIORequest turns it into X_E_INVALIDARG, as Xenia). Deviation: the thread's
-// last error is not set (this kernel does not maintain it).
+// Two apps exist, with the messages Xenia answers. XAM (0xFE): 0x00022005 and 0x00021012 succeed without touching the
+// buffer, 0x00020021 writes 0 through the pointer at buffer+0x44. XGI (0xFB): achievements (0x000B0008) and presence
+// (0x000B0006 context, 0x000B0007 property) succeed; the achievements go to the log and are not stored. Any other
+// message of an app is X_E_FAIL and any other app is X_E_NOTFOUND (XMsgStartIORequest turns it into X_E_INVALIDARG, as
+// Xenia). Deviation: the thread's last error is not set (this kernel does not maintain it).
 #include <cstdint>
+#include <cstdio>
 
 #include "runtime/be.h"
 #include "runtime/kernel/kernel.h"
@@ -21,11 +23,32 @@ namespace {
 using U32Ptr = GuestPtr<be<uint32_t>>;
 
 constexpr uint32_t kXamApp = 0xFE;
+constexpr uint32_t kXgiApp = 0xFB;
 constexpr uint32_t kXSuccess = 0;            // X_E_SUCCESS
 constexpr uint32_t kXFail = 0x80004005;      // X_E_FAIL
 constexpr uint32_t kXNotFound = 0x80070490;  // X_E_NOTFOUND
 
+uint32_t dispatch_xgi(const GuestCall& c, uint32_t message, uint32_t buffer) {
+  switch (message) {
+    case 0x000B0006:  // XGIUserSetContextEx
+    case 0x000B0007:  // XGIUserSetPropertyEx
+      return kXSuccess;
+    case 0x000B0008: {  // XGIUserWriteAchievements: count, array of {user index, achievement id}
+      if (!U32Ptr{buffer}.valid_range(8)) return X_E_INVALIDARG;
+      const uint32_t count = *U32Ptr{buffer}.get(c.base), items = *U32Ptr{buffer + 4}.get(c.base);
+      constexpr uint32_t kMost = 1024;
+      if (count > kMost || !U32Ptr{items}.valid_range(count * 8)) return X_E_INVALIDARG;
+      for (uint32_t i = 0; i < count; ++i)
+        std::fprintf(stderr, "[game] achievement %u\n", static_cast<uint32_t>(*U32Ptr{items + i * 8 + 4}.get(c.base)));
+      return kXSuccess;
+    }
+    default:
+      return kXFail;
+  }
+}
+
 uint32_t dispatch(const GuestCall& c, uint32_t app, uint32_t message, uint32_t buffer, uint32_t length) {
+  if (app == kXgiApp) return dispatch_xgi(c, message, buffer);
   if (app != kXamApp) return kXNotFound;
   switch (message) {
     case 0x00022005:

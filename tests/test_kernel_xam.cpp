@@ -471,6 +471,25 @@ TEST_CASE("XMsg requests to the XAM app (0xFE) complete at once", "[unit][kernel
   CHECK(f.call("XMsgSystemProcessCall", kXamApp, 0x00022005u, buf, 8u) == 0u);
 }
 
+TEST_CASE("the XGI app (0xFB) accepts achievements and presence", "[unit][kernel][xam]") {
+  // An error here makes the game complain in a message box every time it awards one.
+  KernelFixture f;
+  constexpr uint32_t kXgiApp = 0xFB, kXFail = 0x80004005;
+  const uint32_t buf = f.alloc(0x18), items = f.alloc(8), ov = f.alloc(sizeof(XAM_OVERLAPPED));
+  wr(f, buf, 1);  // XGIUserWriteAchievements: count, X_XUSER_ACHIEVEMENT* {user, id}
+  wr(f, buf + 4, items);
+  wr(f, items, 0);
+  wr(f, items + 4, 0x10);
+  CHECK(f.call("XMsgStartIORequest", kXgiApp, 0x000B0008u, ov, buf, 8u) == ERROR_IO_PENDING);
+  CHECK(rd(f, ov + offsetof(XAM_OVERLAPPED, result)) == 0u);
+  CHECK(f.call("XMsgStartIORequest", kXgiApp, 0x000B0006u, 0u, buf, 0x18u) == 0u);  // XGIUserSetContextEx
+  CHECK(f.call("XMsgStartIORequest", kXgiApp, 0x000B0007u, 0u, buf, 0x18u) == 0u);  // XGIUserSetPropertyEx
+  wr(f, buf + 4, 0xFFFFFFFC);  // unreadable list
+  CHECK(static_cast<uint32_t>(f.call("XMsgStartIORequest", kXgiApp, 0x000B0008u, 0u, buf, 8u)) == X_E_INVALIDARG);
+  // Sessions (0x000B0010 on) are LIVE: they fail.
+  CHECK(static_cast<uint32_t>(f.call("XMsgStartIORequest", kXgiApp, 0x000B0010u, 0u, buf, 0x18u)) == kXFail);
+}
+
 TEST_CASE("sockets fail with the network down, session keys work", "[unit][kernel][xam][net]") {
   KernelFixture f;
   CHECK(static_cast<uint32_t>(f.call("NetDll_socket", 1u, 2u, 2u, 0u)) == 0xFFFFFFFFu);
