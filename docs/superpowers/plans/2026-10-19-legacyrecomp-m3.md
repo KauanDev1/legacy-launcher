@@ -1427,17 +1427,16 @@ modify `src/runtime/main.cpp` (window loop: SDL window with `SDL_WINDOW_VULKAN`,
   integration test with those thresholds (`[integration]`, 3600 s timeout).
 - [ ] **Step 4: Commit** `test(integration): the game reaches its title screen`.
 
-### Task 23: WSLg visual checkpoint (owner's choice)
+### Task 23: Visual checkpoint on native Linux (redefined, ADR 0005 M17)
 
-**Files:** Create `docs/wslg.md` (Portuguese); `tools/dev/wslg.sh` (optional helper).
+The WSLg version of this task was cancelled by the owner on 2026-11-06.
 
-- [ ] **Step 1:** Install a WSL distro (Ubuntu 24.04) with `wsl --install -d Ubuntu-24.04` (owner-approved in the
-  spec §10), install Mesa with the `dzn` (D3D12) driver, check `vulkaninfo --summary`.
-- [ ] **Step 2:** Build the AppImage (Task 24 may come first if needed), copy it into the distro, run it with the ISO
-  and a window; record FPS from `--trace-gpu` counters and a local screenshot (never committed) — what is visible.
-- [ ] **Step 3:** If `dzn` lacks a required feature, run with lavapipe (`VK_ICD_FILENAMES`) for the visual check and
-  record that 60 Hz needs a real Linux GPU.
-- [ ] **Step 4: Commit** `docs: run LegacyRecomp with a window under WSLg`.
+- [ ] **Step 1:** Install from the ISO with the `release` build and run with a window on the real GPU. The owner looks
+  at the window (an agent never opens a frame): opening and title screen, resize, minimise and restore, close.
+- [ ] **Step 2:** With `LR_VULKAN_VALIDATION=1` and `--trace-gpu`: no `[vulkan]` line; swaps per second from the
+  `stats` lines (measured, not a pass criterion). `tools/frame_stats.py` on a screenshot passes the Task 22 thresholds.
+- [ ] **Step 3:** What breaks becomes a fix with a test. Results go to `docs/m3-status.md`.
+- [ ] **Step 4: Commit** `docs: record the M3 visual check on native Linux`.
 
 ### Task 24: AppImage, licenses, docs, close M3 (revised for Plan B)
 

@@ -195,6 +195,21 @@ A suíte de unidade passa inteira no Linux nativo (772 testes, 0 SKIP, numa Inte
 abertos: a GUI espera o jogo terminar ao fechar, não há trava contra duas instalações na mesma raiz, `run` não confere
 se o jogo foi compilado por esta versão, o `.gitignore` não cobre `*.bin`, `*.spv` nem screenshots, e não há CI.
 
+## Conferência no Linux nativo (Tarefa 23 redefinida, 2026-12-23)
+
+Medido numa Intel Iris Xe (ADL GT2), Wayland/KDE, build `release`, até o swap 600:
+
+| Rodada | Resultado |
+|---|---|
+| sem janela | saída 0; `colors=71610 mean_luminance=0.3801 edge_fraction=0.0491`; 23 a 26 swaps/s |
+| sem janela, com validação | saída 0; `colors=75253 mean_luminance=0.3861 edge_fraction=0.0492`; 0 linhas `[vulkan]` |
+| com janela e validação | saída 0; `colors=72926 mean_luminance=0.3931 edge_fraction=0.0482`; 0 linhas `[vulkan]`; 24 a 28 swaps/s |
+| SIGTERM com a janela aberta | saída 0 em 34 ms |
+
+Janela, swapchain e apresentação rodaram pela primeira vez. A meta de 60 Hz não é atingida (cerca de 215 desenhos por
+quadro); o gargalo ainda não foi medido. Os 6 testes de integração passam com a raiz instalada. Falta o que só o dono
+confere: o que aparece na tela, redimensionar, minimizar e restaurar, e fechar pela janela.
+
 ## Observações de processo
 
 - As sessões e o Docker Desktop caíram várias vezes, e o trabalho foi retomado de onde parou. Agora cada correção é

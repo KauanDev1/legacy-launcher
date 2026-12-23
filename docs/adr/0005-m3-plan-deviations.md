@@ -354,3 +354,9 @@ Formato: o quê, por quê, custo se estiver errada.
   recompiladas), e trocá-la por um erro fatal pararia o jogo por um defeito do pipeline que o aviso já expõe.
 - Custo se errado: uma duplicata nova (por exemplo, num thunk de ordinal sem nome) vira só um aviso no terminal, e
   a chamada indireta vai para o thunk, não para a função descoberta.
+
+### M17. Conferência visual no Linux nativo, não pelo WSLg (Tarefa 23)
+- O quê: a Tarefa 23 deixa de instalar uma distro no WSL e passa a ser rodar o jogo numa janela, com a GPU real, na
+  máquina Linux do dono. O `docs/wslg.md` e o `tools/dev/wslg.sh` previstos não existem.
+- Por quê: o dono cancelou a versão WSLg em 2026-11-06 (disco quase cheio), e o desenvolvimento passou para o Linux.
+- Custo se errado: nenhum para o Linux; rodar pelo WSLg fica sem conferência.
