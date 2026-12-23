@@ -26,16 +26,6 @@ O Minecraft: Xbox 360 Edition só roda no Xbox 360, que tem um processador de ou
 
 Não é um emulador: a tradução acontece uma vez só, na instalação, e não o tempo todo enquanto você joga.
 
-## O que tem aqui e o que não tem
-
-| Tem | Não tem, e nunca vai ter |
-|---|---|
-| O launcher, que instala e abre o jogo | ISOs, nem links para elas |
-| O tradutor e a parte que faz o papel do sistema do console | Código, texturas, músicas ou sons do Minecraft |
-| O logo e a arte do launcher, feitos para este projeto | Uma cópia do jogo já compilada |
-
-O programa gerado no seu computador vem do seu disco, então contém o jogo. Ele é só seu: não compartilhe.
-
 ## O que já funciona
 
 Dá para jogar, e ainda está em desenvolvimento. Espere defeitos e guarde uma cópia dos mundos de que você gosta.

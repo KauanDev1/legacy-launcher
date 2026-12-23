@@ -26,16 +26,6 @@ Minecraft: Xbox 360 Edition läuft nur auf einer Xbox 360, deren Prozessor von a
 
 Es ist kein Emulator: Übersetzt wird ein einziges Mal, bei der Installation, und nicht ständig während du spielst.
 
-## Was es hier gibt und was nicht
-
-| Gibt es | Gibt es nicht und wird es nie geben |
-|---|---|
-| Den Launcher, der das Spiel installiert und startet | ISOs oder Links dorthin |
-| Den Übersetzer und den Teil, der das System der Konsole ersetzt | Code, Texturen, Musik oder Töne von Minecraft |
-| Das Logo und die Grafik des Launchers, für dieses Projekt gemacht | Eine fertig kompilierte Kopie des Spiels |
-
-Das Programm auf deinem Computer entsteht aus deiner Disc und enthält deshalb das Spiel. Behalte es für dich und gib es nicht weiter.
-
 ## Was heute funktioniert
 
 Man kann spielen, und die Entwicklung läuft weiter. Rechne mit Fehlern und sichere Welten, die dir wichtig sind.
