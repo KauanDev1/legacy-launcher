@@ -171,6 +171,13 @@ class GpuSystem::BackendProxy final : public Backend {
                  f(PA_CL_VPORT_XSCALE), f(PA_CL_VPORT_YSCALE), f(PA_CL_VPORT_ZSCALE), f(PA_CL_VPORT_XOFFSET),
                  f(PA_CL_VPORT_YOFFSET), f(PA_CL_VPORT_ZOFFSET), regs.read(PA_SC_WINDOW_SCISSOR_TL),
                  regs.read(PA_SC_WINDOW_SCISSOR_BR), regs.read(PA_CL_VTE_CNTL), regs.read(RB_STENCILREFMASK));
+    // The user clip planes in use, in clip space.
+    const uint32_t clip = regs.read(PA_CL_CLIP_CNTL);
+    std::fprintf(owner_.frame_log_, " clip=%08X", clip);
+    for (uint32_t i = 0; i < 6; ++i) {
+      const uint32_t r = PA_CL_UCP_0_X + 4 * i;
+      if ((clip >> i & 1) != 0) std::fprintf(owner_.frame_log_, " ucp%u=%g,%g,%g,%g", i, f(r), f(r + 1), f(r + 2), f(r + 3));
+    }
   }
 
   // Marks the backend busy for the pacer; on exit records when it went idle.

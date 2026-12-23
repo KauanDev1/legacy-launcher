@@ -42,7 +42,7 @@ inline constexpr uint32_t kShaderConstantLoopCount = 32;
 //    are the hardware's; Xenia render_target_cache combines them the same way). RB_DEPTH_CLEAR is the EDRAM depth
 //    word: depth in bits 8-31, stencil in bits 0-7.
 //  - The Task 20 (draw path) additions RB_COLOR_MASK, RB_BLEND_RED..ALPHA, RB_STENCILREFMASK(_BF), RB_ALPHA_REF,
-//    PA_SC_SCREEN_SCISSOR_TL/BR, PA_CL_CLIP_CNTL and PA_SU_POLY_OFFSET_*: indices cross-checked against Xenia
+//    PA_SC_SCREEN_SCISSOR_TL/BR, PA_CL_CLIP_CNTL, PA_CL_UCP_* and PA_SU_POLY_OFFSET_*: indices cross-checked against Xenia
 //    register_table.inc (hardware facts only).
 // The lookup table in registers.cpp sorts them at compile time, so the order here is free.
 #define LR_GPU_REGISTERS(X)                                                                                  \
@@ -74,6 +74,7 @@ inline constexpr uint32_t kShaderConstantLoopCount = 32;
   X(PA_SU_SC_MODE_CNTL, 0x2205) X(PA_SC_VIZ_QUERY, 0x2293)                                                   \
   X(PA_CL_VTE_CNTL, 0x2206) X(PA_SU_VTX_CNTL, 0x2302)                                                        \
   X(PA_SC_SCREEN_SCISSOR_TL, 0x200E) X(PA_SC_SCREEN_SCISSOR_BR, 0x200F) X(PA_CL_CLIP_CNTL, 0x2204)           \
+  X(PA_CL_UCP_0_X, 0x2388) X(PA_CL_UCP_5_W, 0x239F)                                                          \
   X(PA_SU_POLY_OFFSET_FRONT_SCALE, 0x2380) X(PA_SU_POLY_OFFSET_FRONT_OFFSET, 0x2381)                         \
   X(PA_SU_POLY_OFFSET_BACK_SCALE, 0x2382) X(PA_SU_POLY_OFFSET_BACK_OFFSET, 0x2383)                           \
   /* Sequencer and vertex grouper */                                                                         \

@@ -1130,6 +1130,11 @@ com o deslocamento salvo `window_offset_disable`, cortado pelo `PA_SC_SCREEN_SCI
 com TL = BR = (0, 0) (os dois registradores em 0, o valor de reset) conta como nunca escrito, não como vazio: só a
 janela e o alvo cortam.
 
+**Planos de recorte do usuário** (`clip_to_planes`): a interface do jogo recorta os filhos de um elemento com quatro planos em
+espaço de recorte (`PA_CL_CLIP_CNTL` bits 0 a 5, `PA_CL_UCP_*`). Os que são verticais ou horizontais na tela cortam o
+scissor, sem custo no shader; um plano inclinado ou que dependa de z é ignorado com um aviso. Sem isso, a barra de
+dificuldade (imagem de 600 pixels num controle de 400) saía do painel. O registro de quadro (`frame`) mostra os planos.
+
 **Escala de resolução** (ADR 0005 M25). Viewport e scissor são calculados em pixels do convidado (como em 1x, e com o
 dobro no redirecionamento 4x → 1x) e só então multiplicados pela escala; o framebuffer e a área do render pass são os da
 imagem do host. O meio pixel do D3D9 entra antes, no cálculo do convidado, e escala junto. O que é medido em pixels:

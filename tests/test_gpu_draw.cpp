@@ -1388,6 +1388,78 @@ TEST_CASE("a stop request during a fence wait is not fatal", "[unit][vulkan][dra
   CHECK(f.fatals.empty());
 }
 
+// --- user clip planes ---------------------------------------------------------------------------------------------
+
+namespace {
+void set_plane(gpu::RegisterFile& regs, uint32_t i, std::array<float, 4> p) {
+  for (uint32_t k = 0; k < 4; ++k) regs.write(gpu::PA_CL_UCP_0_X + 4 * i + k, f2u(p[k]));
+}
+}  // namespace
+
+TEST_CASE("user clip planes along the screen's axes cut the scissor", "[unit][draw]") {
+  gpu::RegisterFile regs;
+  for (const auto& [r, v] : default_state()) regs.write(r, v);
+  regs.write(gpu::PA_CL_VPORT_XSCALE, f2u(640));
+  regs.write(gpu::PA_CL_VPORT_XOFFSET, f2u(640));
+  regs.write(gpu::PA_CL_VPORT_YSCALE, f2u(-360));
+  regs.write(gpu::PA_CL_VPORT_YOFFSET, f2u(360));
+  regs.write(gpu::PA_SU_VTX_CNTL, 0);
+  const vk::ScissorRect whole{0, 0, 1280, 720};
+  auto cut = [&](uint32_t planes) {
+    regs.write(gpu::PA_CL_CLIP_CNTL, 0x80000u | planes);
+    vk::ScissorRect r = whole;
+    CHECK(vk::clip_to_planes(regs, r));
+    return std::array<int64_t, 4>{r.x, r.y, r.width, r.height};
+  };
+  // What the difficulty slider sets: 400 pixels from 440 on.
+  set_plane(regs, 0, {0.0902778f, -0.0f, 0, 0.0282823f});
+  set_plane(regs, 1, {0, -0.625781f, 0, -0.122549f});
+  set_plane(regs, 2, {-0.0902778f, -0.0f, 0, 0.0282118f});
+  set_plane(regs, 3, {0, 0.625781f, 0, 0.179043f});
+  CHECK(cut(0) == std::array<int64_t, 4>{0, 0, 1280, 720});
+  CHECK(cut(1) == std::array<int64_t, 4>{440, 0, 840, 720});
+  CHECK(cut(4) == std::array<int64_t, 4>{0, 0, 840, 720});
+  const auto all = cut(0xF);
+  CHECK(all[0] == 440);
+  CHECK(all[2] == 400);
+  CHECK(all[1] == 431);
+  CHECK(all[3] == 32);
+  set_plane(regs, 0, {0, 0, 0, -1});  // nothing on its side
+  CHECK(cut(1)[2] == 0);
+  set_plane(regs, 0, {-1, 0, 0, -2});  // past the left of the screen
+  CHECK(cut(1)[2] == 0);
+  regs.write(gpu::PA_CL_CLIP_CNTL, 1);
+  for (const std::array<float, 4> slanted : {std::array<float, 4>{1, 1, 0, 0}, {1, 0, 1, 0}}) {
+    set_plane(regs, 0, slanted);
+    vk::ScissorRect r = whole;
+    CHECK_FALSE(vk::clip_to_planes(regs, r));
+    CHECK(r.width == 1280);
+  }
+  regs.write(gpu::PA_CL_CLIP_CNTL, 1u << 16 | 1u);  // clipping disabled
+  vk::ScissorRect r = whole;
+  CHECK(vk::clip_to_planes(regs, r));
+  CHECK(r.width == 1280);
+}
+
+TEST_CASE("a draw stops at the user clip planes", "[unit][vulkan][draw][scale]") {
+  const vk::Scale scale = vk::Scale::from_halves(GENERATE(2u, 3u, 4u));
+  Fixture f(scale);
+  if (!f.ok) SKIP("no Vulkan ICD installed");
+  f.clear(kBlue);
+  f.vertices({vert(-1, 1), vert(1, 1), vert(-1, -1), vert(1, 1), vert(1, -1), vert(-1, -1)});
+  set_plane(f.regs, 0, {1, 0, 0, 0.5f});    // x >= 8
+  set_plane(f.regs, 1, {-1, 0, 0, 0.25f});  // x < 20
+  f.regs.write(gpu::PA_CL_CLIP_CNTL, 1u << 19 | 3u);
+  f.draw(vk::prim::kTriangleList, 6, vs_position_color(), ps_interpolated());
+  f.regs.write(gpu::PA_CL_CLIP_CNTL, 1u << 19);
+  const auto px = f.read();
+  REQUIRE(f.fatals.empty());
+  for (uint32_t x = 0; x < kSize; ++x) {
+    INFO(x);
+    CHECK(at(px, x, 10) == (x >= 8 && x < 20 ? kRed : kBlue));
+  }
+}
+
 // --- internal resolution scale (ADR 0005 M25) ---------------------------------------------------------------------
 
 TEST_CASE("a scaled draw writes the guest pixels a 1x one does", "[unit][vulkan][draw][scale]") {

@@ -219,17 +219,11 @@ Result<Primitive> primitive(uint32_t prim_type) {
   }
 }
 
-ViewportInfo viewport_info(const RegisterFile& regs, uint32_t target_width, uint32_t target_height,
-                           bool ps_writes_depth, bool depth_float24) {
-  const uint32_t vte = regs.read(PA_CL_VTE_CNTL);
-  const float scale[3] = {bits(vte, 0, 1) ? finite_float(regs, PA_CL_VPORT_XSCALE, 1.0f) : 1.0f,
-                          bits(vte, 2, 1) ? finite_float(regs, PA_CL_VPORT_YSCALE, 1.0f) : 1.0f,
-                          bits(vte, 4, 1) ? finite_float(regs, PA_CL_VPORT_ZSCALE, 1.0f) : 1.0f};
-  const float offset[3] = {bits(vte, 1, 1) ? finite_float(regs, PA_CL_VPORT_XOFFSET, 0.0f) : 0.0f,
-                           bits(vte, 3, 1) ? finite_float(regs, PA_CL_VPORT_YOFFSET, 0.0f) : 0.0f,
-                           bits(vte, 5, 1) ? finite_float(regs, PA_CL_VPORT_ZOFFSET, 0.0f) : 0.0f};
-  // Window offset and the Direct3D 9 pixel centre (integer coordinates; Vulkan's is at .5).
-  float add[2] = {0.0f, 0.0f};
+namespace {
+
+// Window offset and the Direct3D 9 pixel centre (integer coordinates; Vulkan's is at .5), added to x and y.
+std::array<float, 2> window_shift(const RegisterFile& regs) {
+  std::array<float, 2> add{0.0f, 0.0f};
   if (bits(regs.read(PA_SU_SC_MODE_CNTL), 16, 1)) {
     const uint32_t off = regs.read(PA_SC_WINDOW_OFFSET);
     add[0] += float(sbits(off, 0, 15));
@@ -239,6 +233,21 @@ ViewportInfo viewport_info(const RegisterFile& regs, uint32_t target_width, uint
     add[0] += 0.5f;
     add[1] += 0.5f;
   }
+  return add;
+}
+
+}  // namespace
+
+ViewportInfo viewport_info(const RegisterFile& regs, uint32_t target_width, uint32_t target_height,
+                           bool ps_writes_depth, bool depth_float24) {
+  const uint32_t vte = regs.read(PA_CL_VTE_CNTL);
+  const float scale[3] = {bits(vte, 0, 1) ? finite_float(regs, PA_CL_VPORT_XSCALE, 1.0f) : 1.0f,
+                          bits(vte, 2, 1) ? finite_float(regs, PA_CL_VPORT_YSCALE, 1.0f) : 1.0f,
+                          bits(vte, 4, 1) ? finite_float(regs, PA_CL_VPORT_ZSCALE, 1.0f) : 1.0f};
+  const float offset[3] = {bits(vte, 1, 1) ? finite_float(regs, PA_CL_VPORT_XOFFSET, 0.0f) : 0.0f,
+                           bits(vte, 3, 1) ? finite_float(regs, PA_CL_VPORT_YOFFSET, 0.0f) : 0.0f,
+                           bits(vte, 5, 1) ? finite_float(regs, PA_CL_VPORT_ZOFFSET, 0.0f) : 0.0f};
+  const std::array<float, 2> add = window_shift(regs);
   const float max[2] = {float(target_width), float(target_height)};
   const uint32_t clip = regs.read(PA_CL_CLIP_CNTL);
   ViewportInfo v;
@@ -333,6 +342,45 @@ ScissorRect scissor_rect(const RegisterFile& regs, uint32_t target_width, uint32
   r.width = x1 > x0 ? uint32_t(x1 - x0) : 0;
   r.height = y1 > y0 ? uint32_t(y1 - y0) : 0;
   return r;
+}
+
+bool clip_to_planes(const RegisterFile& regs, ScissorRect& rect) {
+  const uint32_t clip = regs.read(PA_CL_CLIP_CNTL);
+  if (bits(clip, 0, 6) == 0 || bits(clip, 16, 1) != 0) return true;
+  const uint32_t vte = regs.read(PA_CL_VTE_CNTL);
+  const std::array<float, 2> add = window_shift(regs);
+  float low[2] = {float(rect.x), float(rect.y)};
+  float high[2] = {float(rect.x) + float(rect.width), float(rect.y) + float(rect.height)};
+  bool all = true;
+  for (uint32_t i = 0; i < 6; ++i) {
+    if (((clip >> i) & 1) == 0) continue;
+    const uint32_t r = PA_CL_UCP_0_X + 4 * i;
+    const float n[2] = {finite_float(regs, r, 0.0f), finite_float(regs, r + 1, 0.0f)};
+    const float z = finite_float(regs, r + 2, 0.0f), w = finite_float(regs, r + 3, 0.0f);
+    if (z != 0.0f || (n[0] != 0.0f && n[1] != 0.0f)) {
+      all = false;
+      continue;
+    }
+    if (n[0] == 0.0f && n[1] == 0.0f) {
+      if (w < 0.0f) high[0] = low[0];  // nothing is on its side
+      continue;
+    }
+    const uint32_t a = n[0] != 0.0f ? 0 : 1;
+    const uint32_t reg = PA_CL_VPORT_XSCALE + 2 * a;
+    const float scale = bits(vte, 2 * a, 1) ? finite_float(regs, reg, 1.0f) : 1.0f;
+    const float offset = bits(vte, 2 * a + 1, 1) ? finite_float(regs, reg + 1, 0.0f) : 0.0f;
+    const float edge = offset + add[a] - scale * w / n[a];
+    // The first pixel whose centre is past the edge; a centre on it, give or take the arithmetic, belongs to what is after.
+    const float pixel = std::ceil(edge - 0.5f - 1.0f / 64.0f);
+    if ((n[a] > 0.0f) == (scale > 0.0f)) low[a] = std::max(low[a], pixel);
+    else high[a] = std::min(high[a], pixel);
+  }
+  rect = {int32_t(low[0]), int32_t(low[1]), 0, 0};
+  if (high[0] > low[0] && high[1] > low[1]) {
+    rect.width = uint32_t(high[0] - low[0]);
+    rect.height = uint32_t(high[1] - low[1]);
+  }
+  return all;
 }
 
 std::vector<uint32_t> expand_quads(const std::vector<uint32_t>& q) {
@@ -786,6 +834,11 @@ struct DrawPath::Impl {
     ViewportInfo vp =
         viewport_info(regs, extent.width / over_4x, extent.height / over_4x, ps && ps->info.writes_depth, float24);
     ScissorRect scissor = scissor_rect(regs, extent.width / over_4x, extent.height / over_4x);
+    if (scissor.width != 0 && scissor.height != 0) {
+      if (!clip_to_planes(regs, scissor))
+        warn_once("a user clip plane that is not a side of a rectangle on the screen was ignored");
+      if (scissor.width == 0 || scissor.height == 0) return skip();  // all of it is clipped away
+    }
     vp.x *= float(over_4x);
     vp.y *= float(over_4x);
     vp.width *= float(over_4x);

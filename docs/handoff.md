@@ -37,8 +37,6 @@ título". Falta, em ordem de valor:
 - launcher: o logo é um bloco com rosto, escolhido em **Personalizar** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
   troca teclas e botões (`src/common/controls.*`); falta o volume nas opções;
 - no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
-- defeitos visuais: o controle deslizante de dificuldade mais largo
-  que o painel;
 - experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),
   sem vibração.
 

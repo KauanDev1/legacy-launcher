@@ -90,6 +90,10 @@ struct ScissorRect {
   uint32_t width = 0, height = 0;
 };
 ScissorRect scissor_rect(const RegisterFile& regs, uint32_t target_width, uint32_t target_height);
+// Cuts `rect` by the user clip planes in use (PA_CL_CLIP_CNTL bits 0-5, PA_CL_UCP_*: what has a*x + b*y + c*z + d*w >= 0 in
+// clip space stays). The game's interface clips children to their parent this way. Only planes upright or level on the
+// screen can be a scissor: false when another was in use, and left out.
+bool clip_to_planes(const RegisterFile& regs, ScissorRect& rect);
 
 // The indices a draw uses, as uint32 (the 24 bits the hardware keeps; a primitive reset becomes 0xFFFFFFFF).
 struct GuestIndices {
