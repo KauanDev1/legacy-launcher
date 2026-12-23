@@ -501,6 +501,16 @@ Como conferir sem ouvir: `tools/play.sh start --answer 2 --audio-wav <fora do re
 `python3 -I tools/wav_stats.py <wav> --timeline`. Para os testes automáticos e sem caixa de som: sem janela não há
 dispositivo; com janela, `SDL_AUDIODRIVER=dummy`.
 
+O que falta ou é aproximado:
+- ninguém ouviu ainda: o julgamento é todo por números, e a saída SDL só rodou no driver `dummy`, nunca numa janela;
+- a música parou por 0,8 a 1,25 s (silêncio exato, depois continua do mesmo ponto) em 2 de umas 6 sessões, ao carregar
+  o mundo ou logo depois, com a máquina carregada **(palpite:** o streaming do jogo não entregou o próximo bloco a
+  tempo);
+- enquanto há cliente do driver, o detector de impasse na prática não dispara (a thread de áudio conta como trabalho
+  pendente);
+- o laço XMA ignora os campos de subframe; a interrupção de contexto não é emulada (o jogo não usou nenhum);
+- só o libavcodec 63 foi testado, e o AppImage com zig não foi construído com a cola do FFmpeg.
+
 ### Entrada (palpite sobre o desenho; fato sobre o catálogo)
 
 Catálogo: gamepad do SDL2 → `XINPUT_STATE`/`XINPUT_CAPABILITIES` em big-endian, vibração por `XamInputSetState`,
