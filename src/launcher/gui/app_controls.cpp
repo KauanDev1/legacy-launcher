@@ -65,16 +65,6 @@ constexpr SetupStep kSetup[] = {
     {"righty", "o analógico direito para baixo"},
 };
 
-// A check box in the launcher's style, with its label.
-bool check(const char* label, bool& value) {
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(4), px(4)));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(5));
-  const bool changed = ImGui::Checkbox(label, &value);
-  ImGui::PopStyleVar(2);
-  if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  return changed;
-}
-
 }  // namespace
 
 void App::show_controls(bool gamepad) {
@@ -274,7 +264,7 @@ void App::draw_keyboard_page(float height) {
   ImGui::SliderFloat("##sensitivity", &controls_.mouse_sensitivity, controls::kMinSensitivity, controls::kMaxSensitivity, "%.1fx",
                      ImGuiSliderFlags_AlwaysClamp);
   if (ImGui::IsItemDeactivatedAfterEdit()) save_controls();
-  if (check("Inverter para cima e para baixo##mouse", controls_.invert_look)) save_controls();
+  if (widgets::check("Inverter para cima e para baixo##mouse", controls_.invert_look)) save_controls();
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(2));
   widgets::text_wrapped(f.small, rgb(theme::kMuted),
                         "Nos menus do jogo o mouse move o ponteiro, o clique seleciona, a tecla do inventário e a de pausa fecham, e as "
@@ -361,8 +351,8 @@ void App::draw_gamepad_page(float height) {
   }
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));
   widgets::text(f.strong, rgb(theme::kText), "Analógicos");
-  if (check("Trocar os analógicos: andar com o direito, olhar com o esquerdo", controls_.swap_sticks)) save_controls();
-  if (check("Inverter para cima e para baixo##pad", controls_.invert_look)) save_controls();
+  if (widgets::check("Trocar os analógicos: andar com o direito, olhar com o esquerdo", controls_.swap_sticks)) save_controls();
+  if (widgets::check("Inverter para cima e para baixo##pad", controls_.invert_look)) save_controls();
   ImGui::EndChild();
 }
 

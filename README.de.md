@@ -145,6 +145,16 @@ Alles lässt sich unter **Controles** ändern, für Tastatur, Maus und Controlle
   <img src="docs/assets/gui-controls.png" alt="Die Steuerungseinstellungen" width="700">
 </p>
 
+## Grafik
+
+**Gráficos** hat fertige Einstellungen: **Original** sieht aus wie auf der Xbox 360 (720p, 60 fps), die anderen gehen bis 4K, mit glatteren Kanten und schärferem Bild. Wählbar sind 60 oder 120 fps, Vollbild, Helligkeit, Kontrast und Farben.
+
+Das Spiel kann oben links die FPS und die Auslastung von Speicher, Prozessor und Grafikkarte anzeigen, und du bestimmst, was erscheint. `F3` blendet die Anzeige ein und aus, `F11` schaltet das Vollbild um.
+
+<p align="center">
+  <img src="docs/assets/gui-graphics.png" alt="Der Grafikbildschirm" width="700">
+</p>
+
 ## Nach deinem Geschmack
 
 **Personalizar** ändert den Block im Logo: Es gibt 18, von Gras bis Obsidian. Die Farben des Launchers und das Symbol passen sich an. Dort kannst du LegacyRecomp auch ins Anwendungsmenü aufnehmen.

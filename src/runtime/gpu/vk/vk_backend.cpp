@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "runtime/gpu/vk/vk_backend.h"
 
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -69,7 +70,8 @@ struct VkBackend::Impl {
   uint64_t swaps = 0;
   uint64_t direct_presents = 0;  // frames shown without decoding guest memory
   std::mutex shot_mutex;
-  std::string shot_path;  // request_shot, not served yet
+  std::string shot_path, screen_shot_path;  // request_shot and request_screen_shot, not served yet
+  std::atomic<uint64_t> frame_size{0}, window_size{0};  // width << 32 | height, for screen_info
   bool warned_size = false;
   std::set<std::string> front_buffer_errors;
   std::function<void(const std::string&)> fatal;  // GpuSystem's (Backend::set_fatal_handler)
@@ -227,11 +229,20 @@ struct VkBackend::Impl {
     const uint64_t n = ++swaps;
     present_front_buffer(regs, phys, w, h);
     if (failed) return;
+    const VkExtent2D window = presenter->window_extent();
+    const uint64_t drawn = uint64_t{presenter->frame_width()} << 32 | presenter->frame_height();
+    frame_size.store(drawn, std::memory_order_relaxed);
+    window_size.store(window.height != 0 ? uint64_t{window.width} << 32 | window.height : drawn, std::memory_order_relaxed);
     if (textures) textures->begin_frame();
-    std::string shot;
+    std::string shot, screen_shot;
     {
       std::lock_guard<std::mutex> lock(shot_mutex);
       shot.swap(shot_path);
+      screen_shot.swap(screen_shot_path);
+    }
+    if (!screen_shot.empty()) {
+      const Result<void> written = presenter->capture_screen_png(screen_shot);
+      std::fprintf(stderr, "[gpu] shot %s%s\n", screen_shot.c_str(), written ? "" : (": " + written.error().message).c_str());
     }
     if (!shot.empty()) {
       const Result<void> written = presenter->capture_png(shot);
@@ -307,6 +318,7 @@ Result<std::unique_ptr<VkBackend>> VkBackend::create(VkBackendOptions options) {
   LR_TRY_ASSIGN(presenter, Presenter::create(impl->device, options.sdl_window));
   impl->presenter.emplace(std::move(presenter));
   impl->presenter->set_stop_flag(&impl->stopping);
+  impl->presenter->set_picture(options.picture, options.pacing);
   impl->options = std::move(options);
   std::string name = impl->device.device_name();
   auto backend = std::unique_ptr<VkBackend>(new VkBackend(std::move(impl)));
@@ -366,6 +378,34 @@ void VkBackend::request_shot(std::string path) {
   if (!impl_) return;
   std::lock_guard<std::mutex> lock(impl_->shot_mutex);
   impl_->shot_path = std::move(path);
+}
+
+void VkBackend::request_screen_shot(std::string path) {
+  if (!impl_) return;
+  std::lock_guard<std::mutex> lock(impl_->shot_mutex);
+  impl_->screen_shot_path = std::move(path);
+}
+
+void VkBackend::set_overlay(OverlayPixels overlay) {
+  if (impl_) impl_->presenter->set_overlay(std::move(overlay));
+}
+
+VkBackend::ScreenInfo VkBackend::screen_info() const {
+  ScreenInfo info;
+  if (!impl_) return info;
+  const uint64_t frame = impl_->frame_size.load(std::memory_order_relaxed);
+  const uint64_t window = impl_->window_size.load(std::memory_order_relaxed);
+  info.frame_width = uint32_t(frame >> 32);
+  info.frame_height = uint32_t(frame);
+  info.window_width = uint32_t(window >> 32);
+  info.window_height = uint32_t(window);
+  const VkPhysicalDeviceMemoryProperties* memory = nullptr;
+  vmaGetMemoryProperties(impl_->device.allocator(), &memory);
+  std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+  vmaGetHeapBudgets(impl_->device.allocator(), budgets.data());
+  for (uint32_t i = 0; i < memory->memoryHeapCount; ++i)
+    if (memory->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) info.video_memory += budgets[i].statistics.blockBytes;
+  return info;
 }
 
 void VkBackend::shutdown() {

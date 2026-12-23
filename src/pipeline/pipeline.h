@@ -29,6 +29,8 @@ Result<void> run(const Options& options, ProgressSink& sink);
 // with inherited stdio (posix_spawn, no shell) and waits; the launcher ignores SIGINT/SIGQUIT meanwhile, so Ctrl+C
 // stops only the game. Returns its exit code (128 + signal if it was killed, e.g. 130 for Ctrl+C).
 // NotFound if the game was not built yet.
-Result<int> launch(const Options& options, std::span<const std::string> extra_args);
+// `output`: a file for what the game prints, instead of the inherited stdio; the one of the run before is kept beside it as
+// <name>-previous<extension>.
+Result<int> launch(const Options& options, std::span<const std::string> extra_args, const fs::path& output = {});
 
 }  // namespace lr::pipeline

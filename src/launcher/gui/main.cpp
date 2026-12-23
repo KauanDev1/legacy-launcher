@@ -33,13 +33,14 @@ namespace {
 void usage() {
   std::fputs(
       "usage: legacyrecomp-gui [--root <dir>] [--iso <file>] [--install] [--customize] [--controls]\n"
-      "                        [--screenshot <file.bmp>] [--export-brand <dir>]\n"
+      "                        [--graphics] [--screenshot <file.bmp>] [--export-brand <dir>]\n"
       "  --root        data root (default: $LEGACYRECOMP_ROOT, then $XDG_DATA_HOME/legacyrecomp)\n"
       "  --iso         prefill the ISO field\n"
       "  --install     start the install immediately\n"
       "  --screenshot  save the window to a BMP once and exit (after the install, if started)\n"
       "  --customize   open the logo customization\n"
       "  --controls    open the controls\n"
+      "  --graphics    open the picture settings\n"
       "  --events      a diagnostic: plays the events of a file (docs/gui.md), then takes the screenshot\n"
       "  --export-brand  write the project's icon and banner (the default logo) into <dir> and exit\n"
       "environment: LEGACYRECOMP_UI_SCALE=<0.5..4> overrides the UI scale (default: 1, or GDK_SCALE /\n"
@@ -290,7 +291,7 @@ void install_quit_handlers() {
 int main(int argc, char** argv) {
   std::optional<std::filesystem::path> root_flag, iso;
   const char* screenshot = nullptr;
-  bool autostart = false, customize = false, edit_controls = false;
+  bool autostart = false, customize = false, edit_controls = false, edit_graphics = false;
   EventScript script;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -300,6 +301,7 @@ int main(int argc, char** argv) {
     else if (a == "--install") autostart = true;
     else if (a == "--customize") customize = true;
     else if (a == "--controls") edit_controls = true;
+    else if (a == "--graphics") edit_graphics = true;
     else if (a == "--events" && i + 1 < argc) script.load(argv[++i]);
     else if (a == "--export-brand" && i + 1 < argc) return export_brand(argv[++i]);
     else {
@@ -372,6 +374,9 @@ int main(int argc, char** argv) {
     settings.customize = customize;
     settings.edit_controls = edit_controls;
     settings.controls_file = lr::controls::file_path(std::getenv("LEGACYRECOMP_CONTROLS"), std::getenv("XDG_CONFIG_HOME"),
+                                                     std::getenv("HOME"));
+    settings.edit_graphics = edit_graphics;
+    settings.graphics_file = lr::graphics::file_path(std::getenv("LEGACYRECOMP_GRAPHICS"), std::getenv("XDG_CONFIG_HOME"),
                                                      std::getenv("HOME"));
     settings.layout_name = [](uint32_t key) -> std::string {
       if (key < 4 || key > 56 || (key >= 40 && key <= 44)) return {};  // letters, digits and signs
@@ -446,8 +451,15 @@ int main(int argc, char** argv) {
     };
     while (running) {
       SDL_Event ev;
-      // Idle: sleep until input (or 100 ms, to pick up worker/dialog results); animating: one frame per vsync.
-      if (!screenshot && pending_frames == 0 && !app.animating() && SDL_WaitEventTimeout(&ev, 100)) handle(ev);
+      // Idle: sleep until input, looking every 100 ms for what the threads have to show, and draw only when there is
+      // something new. Animating: one frame per vsync, but 30 a second for an install, which needs the processor more.
+      if (!screenshot && pending_frames == 0 && !app.animating()) {
+        if (SDL_WaitEventTimeout(&ev, 100)) handle(ev);
+        else if (!g_quit_signal && !app.has_news()) continue;
+        else pending_frames = 3;
+      } else if (!screenshot && pending_frames == 0 && app.installing()) {
+        SDL_Delay(33);
+      }
       script.step(window);
       while (SDL_PollEvent(&ev)) handle(ev);
       if (g_quit_signal) running = false;

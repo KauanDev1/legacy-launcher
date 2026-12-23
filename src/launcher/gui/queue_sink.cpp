@@ -38,6 +38,11 @@ std::vector<QueueSink::Event> QueueSink::drain() {
   return out;
 }
 
+bool QueueSink::empty() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return events_.empty();
+}
+
 void QueueSink::cancel() { cancelled_.store(true, std::memory_order_relaxed); }
 
 }  // namespace lr::gui

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <span>
 #include <utility>
 
@@ -40,6 +41,17 @@ std::string trim(std::string s) {
 
 std::string home_relative(const std::filesystem::path& p) { return abbreviate_home(p, std::getenv("HOME")); }
 
+// The end of a text file.
+std::vector<std::string> last_lines(const std::filesystem::path& file, size_t count) {
+  std::ifstream in(file);
+  std::deque<std::string> lines;
+  for (std::string line; std::getline(in, line);) {
+    lines.push_back(std::move(line));
+    if (lines.size() > count) lines.pop_front();
+  }
+  return {lines.begin(), lines.end()};
+}
+
 // `color` times the opacity of the dialog being drawn.
 ImU32 faded(ImU32 color) { return ImGui::GetColorU32(color, 1.0f); }
 
@@ -69,6 +81,8 @@ App::App(Settings settings) : settings_(std::move(settings)) {
   customize_.open = settings_.customize;
   controls_ = controls::load(settings_.controls_file);
   if (settings_.edit_controls) show_controls(false);
+  graphics_ = graphics::load(settings_.graphics_file);
+  graphics_dialog_.open = settings_.edit_graphics;
   refresh_from_disk();
 }
 
@@ -83,11 +97,18 @@ App::~App() {
 bool App::animating() const {
   if (installing() || ImGui::GetIO().WantTextInput || widgets::moving() || log_tween_.moving() || palette_tween_.moving() ||
       page_tween_.moving() || customize_.tween.moving() || customize_.open != (customize_.tween.position == 1.0f) ||
+      graphics_dialog_.tween.moving() || graphics_dialog_.open != (graphics_dialog_.tween.position == 1.0f) ||
       controls_dialog_.tween.moving() || controls_dialog_.open != (controls_dialog_.tween.position == 1.0f))
     return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
   });
+}
+
+bool App::has_news() {
+  if (!log_queue_.empty() || (sink_ && !sink_->empty()) || (game_sink_ && !game_sink_->empty())) return true;
+  std::lock_guard lock(browse_mutex_);
+  return browse_result_.has_value();
 }
 
 void App::refresh_from_disk() {
@@ -261,7 +282,10 @@ void App::play() {
   pipeline::Options opts;
   opts.root = settings_.root;
   game_thread_ = std::thread([sink, opts = std::move(opts)]() {
-    auto r = pipeline::launch(opts, std::span<const std::string>{});
+    const auto log = pipeline::game_log_file(pipeline::data_root(opts));
+    auto r = pipeline::launch(opts, std::span<const std::string>{}, log);
+    if (r && r.value() != 0)
+      for (const std::string& line : last_lines(log, 12)) sink->on_log(line);
     if (r && r.value() != 0)
       sink->on_log(pipeline::describe_game_exit(r.value(), pipeline::game_trace_file(pipeline::data_root(opts)),
                                                 pipeline::ExitTextLanguage::Portuguese));
@@ -439,6 +463,11 @@ void App::draw_header() {
   if (widgets::button("Controles", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
     show_controls(pad_.has_value());
   widgets::tooltip_for_last_item("Trocar as teclas, o mouse e os botões do controle");
+  const ImVec2 gs = widgets::button_size("Gráficos", f.label);
+  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - cs.x - gs.x - px(28), top.y + (header_h - gs.y) * 0.5f));
+  if (widgets::button("Gráficos", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
+    graphics_dialog_.open = true;
+  widgets::tooltip_for_last_item("Imagem, FPS e o que mostrar na tela do jogo");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -761,6 +790,7 @@ void App::frame() {
   draw_log_panel(log_h);
   draw_customize();
   draw_controls();
+  draw_graphics();
   ImGui::End();
 }
 

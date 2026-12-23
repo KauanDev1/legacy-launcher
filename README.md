@@ -145,6 +145,16 @@ Every one of them can be changed in **Controles**, for the keyboard, the mouse a
   <img src="docs/assets/gui-controls.png" alt="The controls screen" width="700">
 </p>
 
+## Graphics
+
+**Gráficos** has ready-made settings: **Original** looks as it did on the Xbox 360 (720p, 60 fps), and the others go up to 4K, with smoother edges and a sharper picture. You can choose 60 or 120 fps, full screen, brightness, contrast and colours.
+
+The game can show its FPS, memory, processor and graphics card use in the top left corner, and you choose which. `F3` shows and hides it; `F11` fills the screen.
+
+<p align="center">
+  <img src="docs/assets/gui-graphics.png" alt="The graphics screen" width="700">
+</p>
+
 ## Make it yours
 
 **Personalizar** changes the block of the logo: there are 18, from grass to obsidian. The colours of the launcher and the icon follow. The same screen adds LegacyRecomp to your applications menu.

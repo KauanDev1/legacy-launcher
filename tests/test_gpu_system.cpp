@@ -278,6 +278,29 @@ TEST_CASE("an unknown PM4 opcode in the ring is guest fatal (exit 5)", "[unit][g
   CHECK(out.find("Guest fatal: GPU command processor: unknown PM4 opcode 0x7D") != std::string::npos);
 }
 
+TEST_CASE("the vblank rate can be raised", "[unit][gpu]") {
+  std::atomic<int> vblanks{0};
+  KernelFixture f;
+  def(kCallback, [&](const std::vector<uint64_t>&) -> uint64_t {
+    ++vblanks;
+    return 0;
+  });
+  f.call("VdSetGraphicsInterruptCallback", kCallback, 0x40055980u);
+  Ring ring{f, phys_alloc(0x10000), 1024};
+  f.call("VdInitializeRingBuffer", ring.mem.phys, 9u);
+  auto in_half_a_second = [&] {
+    const int before = vblanks;
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    return vblanks - before;
+  };
+  // Below 60 and above it, with room for a busy machine to miss some.
+  kernel().gpu().set_vblank_rate(20);
+  CHECK(in_half_a_second() <= 12);
+  kernel().gpu().set_vblank_rate(120);
+  CHECK(in_half_a_second() > 32);
+  kernel().gpu().stop();
+}
+
 // The callback runs on the CPU the interrupt targets (its KPCR current_cpu): vblanks on CPU 2 and a PM4 INTERRUPT on
 // each CPU of its mask, as Xenia. D3D's callback clears the bit of the CPU it runs on from the mask the GPU then
 // waits on (WAIT_REG_MEM for 0), so a wrong CPU deadlocks the GPU.

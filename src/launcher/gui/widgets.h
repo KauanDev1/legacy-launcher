@@ -22,6 +22,8 @@ ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon = ButtonIcon
 // A disabled button is drawn muted (not faded accent) and never reports a click. Returns true when clicked.
 bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled = true, ButtonIcon icon = ButtonIcon::None,
             ImFont* font = nullptr);
+// A check box with its label (text after "##" is the id only). Returns true when changed.
+bool check(const char* label, bool& value);
 // Whether a button is still fading between its states (since the last begin_frame): draw another frame.
 bool moving();
 void begin_frame();

@@ -2,6 +2,7 @@
 #include "pipeline/pipeline.h"
 
 #include <signal.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -67,7 +68,7 @@ Result<void> run(const Options& options, ProgressSink& sink) {
   return run_stages(stages, ctx, state);
 }
 
-Result<int> launch(const Options& options, std::span<const std::string> extra_args) {
+Result<int> launch(const Options& options, std::span<const std::string> extra_args, const fs::path& output) {
   const DataPaths p = DataPaths::from_root(data_root(options));
   const fs::path game = p.bin / "legacyrecomp-game";
   const fs::path image = p.image / "default_tu1.xex";
@@ -115,6 +116,7 @@ Result<int> launch(const Options& options, std::span<const std::string> extra_ar
     }
   } restore{old_int, old_quit};
 
+  int log_fd = -1;
   posix_spawnattr_t attr;
   posix_spawnattr_init(&attr);
   sigset_t def, mask;
@@ -126,8 +128,24 @@ Result<int> launch(const Options& options, std::span<const std::string> extra_ar
   int rc = posix_spawnattr_setsigdefault(&attr, &def);
   if (rc == 0) rc = posix_spawnattr_setsigmask(&attr, &mask);
   if (rc == 0) rc = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+  posix_spawn_file_actions_t files;
+  posix_spawn_file_actions_init(&files);
+  if (!output.empty()) {
+    std::error_code ec;  // without a log the game still starts: the file is opened here, not by the child
+    fs::create_directories(output.parent_path(), ec);
+    fs::path previous = output;
+    previous.replace_filename(output.stem().string() + "-previous" + output.extension().string());
+    fs::rename(output, previous, ec);
+    if (const int fd = ::open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); fd >= 0) {
+      log_fd = fd;
+      posix_spawn_file_actions_adddup2(&files, fd, STDOUT_FILENO);
+      posix_spawn_file_actions_adddup2(&files, fd, STDERR_FILENO);
+    }
+  }
   pid_t pid = -1;
-  if (rc == 0) rc = ::posix_spawn(&pid, game.c_str(), nullptr, &attr, argv.data(), environ);
+  if (rc == 0) rc = ::posix_spawn(&pid, game.c_str(), &files, &attr, argv.data(), environ);
+  posix_spawn_file_actions_destroy(&files);
+  if (log_fd >= 0) ::close(log_fd);
   posix_spawnattr_destroy(&attr);
   if (rc != 0) return Error{ErrorCode::IoError, "cannot start " + game.string() + ": " + std::strerror(rc), ""};
 

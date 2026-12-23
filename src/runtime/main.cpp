@@ -13,7 +13,10 @@
 // launcher always passes --trace-file, which alone does nothing. --trace-gpu logs the GPU's PM4 packets, draws,
 // swaps and per-second counters (runtime/gpu/gpu_system.h) to --gpu-trace-file, or stderr without one (capped at
 // 64 MiB); the launcher always passes --gpu-trace-file, which alone does nothing too. Headless runs pace the vblank
-// by swaps, window runs at 60 Hz of wall time. LR_DEADLOCK_SECONDS (default 10, 0 = off) sets the
+// by swaps, window runs at 60 Hz of wall time, or the rate the player chose.
+// Window runs take the picture settings and the performance display from graphics.toml (common/graphics.h, edited in the
+// launcher; LEGACYRECOMP_GRAPHICS names another file); F3 shows or hides the display and F11 fills the screen, unless the
+// player gave those keys something else to do. LR_DEADLOCK_SECONDS (default 10, 0 = off) sets the
 // deadlock detector threshold (runtime/kernel/deadlock.h). --exit-after-swaps <n> (n > 0) ends the run with exit code
 // 0 once the GPU has processed n swaps (KernelConfig::exit_after_swaps; the M3 integration test).
 // --gpu picks the backend: vulkan (default; runtime/gpu/vk/vk_backend.h: an SDL window with SDL_WINDOW_VULKAN, or
@@ -36,7 +39,7 @@
 // controller, headless too, and holds a button for 10 swaps from that swap on. --answer <n> (n >= 1; a diagnostic)
 // presses the n-th button of every message box instead of showing it. --remote <fifo> (a diagnostic) connects the
 // controller and obeys the lines written to a named pipe: "press <button> [swaps]", "mouse <dx> <dy>", "key <SDL scancode or
-// mouse button> [ms]", "shot <png>",
+// mouse button> [ms]", "shot <png>" (the frame), "screen <png>" (what the window shows of it), "overlay" (F3),
 // "frame <file> [n]" (the next n frames' draws and their state), "swaps" (count and time, for a frame rate), "quit".
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
@@ -79,6 +82,7 @@
 
 #include "ppc_config.h"
 #include "ppc_context.h"
+#include "common/graphics.h"
 #include "runtime/audio/ffmpeg_decoder.h"
 #include "runtime/audio/sdl_output.h"
 #include "runtime/audio/xma_decoder.h"
@@ -96,8 +100,10 @@
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/trace.h"
 #include "runtime/kernel/variables.h"
+#include "runtime/host_stats.h"
 #include "runtime/key_glyphs.h"
 #include "runtime/loader.h"
+#include "runtime/overlay.h"
 #include "runtime/text_dialog.h"
 #include "runtime/write_watch.h"
 #include "runtime/xex_imports.h"
@@ -138,7 +144,7 @@ struct Options {
   std::string audio;        // --audio: "sdl", "null" or empty (sdl with a window, null headless)
   std::string audio_wav;    // --audio-wav: empty: off
   uint32_t volume = 100;    // --volume, percent
-  uint32_t resolution_scale = 1;  // --resolution-scale: the internal resolution, 1 to kMaxResolutionScale
+  uint32_t resolution_scale = 0;  // --resolution-scale: 1 to kMaxResolutionScale; 0: the player's setting (headless: 1)
 };
 
 int usage(const char* msg) {
@@ -185,6 +191,7 @@ bool is_xex2(const std::vector<char>& b) { return b.size() >= 4 && std::memcmp(b
 
 // The Vulkan backend, owned by the GpuSystem; shutdown_and_exit tears it down after the GPU thread stopped.
 lr::gpu::vk::VkBackend* g_vk_backend = nullptr;
+std::atomic<bool> g_stopping{false};  // shutdown_and_exit began
 bool g_kernel_ready = false;  // init_kernel succeeded (set on the main thread before any watcher can run)
 
 // SIGTERM, SIGINT and SIGHUP: blocked in every thread (block_exit_signals runs before the first thread starts) and
@@ -231,6 +238,7 @@ void start_shutdown_watchdog(int rc) {
     for (;;) pause();
   }
   start_shutdown_watchdog(rc);
+  g_stopping.store(true, std::memory_order_release);
   if (g_vk_backend != nullptr) g_vk_backend->request_stop();
   if (g_kernel_ready) lr::kernel::kernel().gpu().stop();
   if (g_vk_backend != nullptr) g_vk_backend->shutdown();
@@ -268,6 +276,68 @@ void start_signal_watcher() {
   }).detach();
 }
 
+// The performance display (runtime/overlay.h): measures twice a second and hands the renderer the drawing.
+class PerformanceDisplay {
+ public:
+  void start(const lr::graphics::Overlay& overlay) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      overlay_ = overlay;
+    }
+    std::thread([this] { run(); }).detach();
+  }
+  void toggle() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      overlay_.show = !overlay_.show;
+      changed_ = true;
+    }
+    wake_.notify_all();
+  }
+
+ private:
+  void run() {
+    HostStats host;
+    bool drawn = false;
+    for (;;) {
+      lr::graphics::Overlay overlay;
+      {
+        std::unique_lock<std::mutex> lock(mutex_);
+        wake_.wait_for(lock, std::chrono::milliseconds(500), [&] { return changed_; });
+        // Hidden: nothing to measure, and nothing to wake up for.
+        while (!overlay_.show && !drawn) wake_.wait(lock);
+        changed_ = false;
+        overlay = overlay_;
+      }
+      if (g_stopping.load(std::memory_order_acquire)) return;
+      if (!overlay.show) {
+        g_vk_backend->set_overlay({});
+        drawn = false;
+        continue;
+      }
+      Stats stats = host.sample(lr::kernel::kernel().gpu().swaps());
+      if (!drawn) {  // it has been a while: a first half second to measure
+        drawn = true;
+        continue;
+      }
+      const auto screen = g_vk_backend->screen_info();
+      stats.gpu_name = g_vk_backend->device_name();
+      stats.vram_bytes = screen.video_memory;
+      stats.width = screen.frame_width;
+      stats.height = screen.frame_height;
+      OverlayImage image = render_overlay(overlay_lines(overlay, stats), overlay_scale(screen.window_height));
+      g_vk_backend->set_overlay({image.width, image.height, std::move(image.rgba)});
+    }
+  }
+
+  std::mutex mutex_;
+  std::condition_variable wake_;
+  lr::graphics::Overlay overlay_;
+  bool changed_ = false;
+};
+PerformanceDisplay g_display;
+bool g_display_on = false;  // started
+
 // --remote: obeys the lines of the named pipe `path` until the process ends. A writer closing the pipe ends nothing:
 // it is opened again for the next one.
 void start_remote(const std::string& path) {
@@ -292,6 +362,12 @@ void start_remote(const std::string& path) {
           }
         } else if (verb == "shot" && !arg.empty() && g_vk_backend != nullptr) {
           g_vk_backend->request_shot(arg);
+          continue;
+        } else if (verb == "screen" && !arg.empty() && g_vk_backend != nullptr) {
+          g_vk_backend->request_screen_shot(arg);
+          continue;
+        } else if (verb == "overlay" && g_display_on) {
+          g_display.toggle();
           continue;
         } else if (verb == "mouse") {
           int dy = 0;
@@ -470,7 +546,7 @@ bool glue_has_function(uint32_t fn) {
 
 // The game window (SDL_WINDOW_VULKAN for the Vulkan backend), or nullptr after printing why. SDL's own signal
 // handlers stay off: the exit signals belong to the watcher thread.
-SDL_Window* create_window(bool vulkan) {
+SDL_Window* create_window(bool vulkan, bool fullscreen) {
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
   // The launcher's application id, whose menu entry gives the window its icon on Wayland.
   for (const char* name : {"SDL_APP_ID", "SDL_VIDEO_WAYLAND_WMCLASS", "SDL_VIDEO_X11_WMCLASS"})
@@ -479,7 +555,8 @@ SDL_Window* create_window(bool vulkan) {
     std::fprintf(stderr, "error: SDL_Init failed: %s (use --headless to run without a window)\n", SDL_GetError());
     return nullptr;
   }
-  const Uint32 flags = SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : 0);
+  const Uint32 flags = SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : 0) |
+                       (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
   SDL_Window* win = SDL_CreateWindow("LegacyRecomp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, flags);
   if (!win) {
     std::fprintf(stderr, "error: SDL_CreateWindow failed: %s (use --headless to run without a window)\n", SDL_GetError());
@@ -583,6 +660,7 @@ class HostInput {
     switch (ev.type) {
       case SDL_KEYDOWN:
       case SDL_KEYUP:
+        if (own_key(ev.key)) break;
         // Esc pauses (Start) and frees the mouse; in a menu it closes it (B), and the mouse goes back to the game.
         if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0 &&
             (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE ||
@@ -672,6 +750,19 @@ class HostInput {
   }
 
  private:
+  // The keys that are ours unless the player uses them in the game.
+  bool own_key(const SDL_KeyboardEvent& key) {
+    const SDL_Scancode code = key.keysym.scancode;
+    if ((code != SDL_SCANCODE_F3 && code != SDL_SCANCODE_F11) || controls_.action_of(static_cast<uint32_t>(code))) return false;
+    if (key.type != SDL_KEYDOWN || key.repeat != 0) return true;
+    if (code == SDL_SCANCODE_F3) {
+      if (g_display_on) g_display.toggle();
+    } else {
+      const bool full = (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+      SDL_SetWindowFullscreen(window_, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+    return true;
+  }
   static lr::kernel::Input& input() { return lr::kernel::kernel().input(); }
   static uint32_t mouse_key(uint8_t button) {
     switch (button) {
@@ -848,6 +939,13 @@ int main(int argc, char** argv) {
   const std::filesystem::path controls_file = lr::controls::file_path(
       std::getenv("LEGACYRECOMP_CONTROLS"), std::getenv("XDG_CONFIG_HOME"), std::getenv("HOME"));
   lr::kernel::kernel().input().set_controls(lr::controls::load(controls_file));
+  // The picture, edited in the launcher too. Headless runs are for tests: always the console's.
+  lr::graphics::Graphics picture;
+  if (!opt.headless)
+    picture = lr::graphics::load(lr::graphics::file_path(std::getenv("LEGACYRECOMP_GRAPHICS"), std::getenv("XDG_CONFIG_HOME"),
+                                                         std::getenv("HOME")));
+  if (opt.resolution_scale != 0) picture.resolution = static_cast<int>(opt.resolution_scale);
+  lr::kernel::kernel().gpu().set_vblank_rate(static_cast<uint32_t>(picture.fps));
   // Before the guest runs (the GPU thread starts at VdInitializeRingBuffer).
   if (!opt.shader_cache_dir.empty()) lr::kernel::kernel().gpu().set_shader_cache_dir(opt.shader_cache_dir);
   lr::kernel::kernel().gpu().set_dump_shaders(opt.dump_shaders);
@@ -912,7 +1010,7 @@ int main(int argc, char** argv) {
   // image never touches the GPU), before the fault handlers and the guest.
   SDL_Window* window = nullptr;
   if (!opt.headless) {
-    window = create_window(!opt.null_gpu);
+    window = create_window(!opt.null_gpu, picture.fullscreen);
     if (window == nullptr) exit_now(kExitUsage);
   }
   if (!opt.null_gpu) {
@@ -920,7 +1018,11 @@ int main(int argc, char** argv) {
     vk.mem = lr::kernel::kernel().gpu_memory_access();
     vk.sdl_window = window;
     vk.validation = vulkan_validation();
-    vk.resolution_scale = opt.resolution_scale;
+    vk.resolution_scale = static_cast<uint32_t>(picture.resolution);
+    vk.pacing = lr::gpu::vk::pacing_for(picture.vsync, picture.fps);
+    const auto share = [](int percent) { return static_cast<float>(percent) / 100.0f; };
+    vk.picture = {picture.sharp_pixels,      picture.antialias,       share(picture.sharpen),
+                  share(picture.brightness), share(picture.contrast), share(picture.saturation)};
     vk.screenshot_after = opt.screenshot_after;
     vk.screenshot_path = opt.screenshot_path;
     vk.on_screenshot = [path = opt.screenshot_path](uint64_t swap, const lr::Result<void>& written) {
@@ -941,6 +1043,13 @@ int main(int argc, char** argv) {
       exit_now(kExitUsage);
     }
     g_vk_backend = backend.value().get();
+    if (!opt.headless) {
+      std::fprintf(stderr, "[game] picture: %s, %dx%d, %d fps%s%s; F3 shows how the game is running, F11 fills the screen\n",
+                   lr::graphics::name(picture.preset()), 1280 * picture.resolution, 720 * picture.resolution, picture.fps,
+                   picture.vsync ? ", vsync" : "", picture.antialias ? ", antialias" : "");
+      g_display.start(picture.overlay);
+      g_display_on = true;
+    }
     // The hints on the screen name what the player has to press: keys, or the buttons of the gamepad in use.
     auto hints = std::make_shared<Hints>();
     hints->controls = lr::kernel::kernel().input().controls();

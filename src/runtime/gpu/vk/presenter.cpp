@@ -46,13 +46,13 @@ void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkIma
   vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
 }
 
-bool can_blit_to(VkPhysicalDevice pd, VkFormat format) {
+bool can_draw_to(VkPhysicalDevice pd, VkFormat format) {
   VkFormatProperties p;
   vkGetPhysicalDeviceFormatProperties(pd, format, &p);
-  return (p.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
+  return (p.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0;
 }
 
-// The surface format the window gets: a UNORM 8-bit format we can blit to (the frames are raw UNORM values).
+// The surface format the window gets: a UNORM 8-bit format we can draw to (the frames are raw UNORM values).
 Result<VkSurfaceFormatKHR> pick_surface_format(VkPhysicalDevice pd, VkSurfaceKHR surface) {
   std::uint32_t n = 0;
   vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surface, &n, nullptr);
@@ -60,12 +60,24 @@ Result<VkSurfaceFormatKHR> pick_surface_format(VkPhysicalDevice pd, VkSurfaceKHR
   vkGetPhysicalDeviceSurfaceFormatsKHR(pd, surface, &n, formats.data());
   for (VkFormat want : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_UNORM_PACK32}) {
     for (const VkSurfaceFormatKHR& f : formats)
-      if (f.format == want && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR && can_blit_to(pd, f.format)) return f;
+      if (f.format == want && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR && can_draw_to(pd, f.format)) return f;
   }
   for (const VkSurfaceFormatKHR& f : formats)
-    if (can_blit_to(pd, f.format)) return f;
-  return Error{ErrorCode::ToolMissing, "the window surface has no format the Vulkan device can blit to",
+    if (can_draw_to(pd, f.format)) return f;
+  return Error{ErrorCode::ToolMissing, "the window surface has no format the Vulkan device can draw to",
                "update the Vulkan driver"};
+}
+
+// FIFO is the only mode every device has.
+VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd, VkSurfaceKHR surface, Pacing pacing) {
+  std::uint32_t n = 0;
+  vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surface, &n, nullptr);
+  std::vector<VkPresentModeKHR> modes(n);
+  vkGetPhysicalDeviceSurfacePresentModesKHR(pd, surface, &n, modes.data());
+  auto has = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
+  if (pacing == Pacing::Tear && has(VK_PRESENT_MODE_IMMEDIATE_KHR)) return VK_PRESENT_MODE_IMMEDIATE_KHR;
+  if (pacing != Pacing::Every && has(VK_PRESENT_MODE_MAILBOX_KHR)) return VK_PRESENT_MODE_MAILBOX_KHR;
+  return VK_PRESENT_MODE_FIFO_KHR;
 }
 
 }  // namespace
@@ -82,12 +94,11 @@ Result<Presenter> Presenter::create(Device& device, void* sdl_window) {
     if (VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical_device(), device.surface(), &caps);
         r != VK_SUCCESS)
       return vk_error("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", r);
-    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
-      return Error{ErrorCode::ToolMissing, "the window surface does not accept transfer writes (TRANSFER_DST)",
-                   "update the Vulkan driver"};
     LR_TRY(pick_surface_format(device.physical_device(), device.surface()));
   }
 
+  LR_TRY_ASSIGN(screen, ScreenPass::create(device));
+  p.screen_.emplace(std::move(screen));
   VkCommandPoolCreateInfo cpci = make<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
   cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   cpci.queueFamilyIndex = device.graphics_family();
@@ -136,6 +147,11 @@ Presenter& Presenter::operator=(Presenter&& o) noexcept {
     drawable_h_ = o.drawable_h_;
     stop_ = std::exchange(o.stop_, nullptr);
     abandoned_ = o.abandoned_;
+    screen_ = std::move(o.screen_);
+    o.screen_.reset();
+    std::swap(shared_, o.shared_);
+    picture_ = o.picture_;
+    pacing_ = o.pacing_;
   }
   return *this;
 }
@@ -147,6 +163,7 @@ void Presenter::destroy() {
   const VkDevice d = device_->device();
   vkDeviceWaitIdle(d);
   destroy_swapchain();
+  screen_.reset();
   if (last_) vmaDestroyImage(device_->allocator(), last_, last_alloc_);
   if (acquired_) vkDestroySemaphore(d, acquired_, nullptr);
   if (fence_) vkDestroyFence(d, fence_, nullptr);
@@ -162,6 +179,7 @@ void Presenter::destroy() {
 
 void Presenter::destroy_swapchain() {
   const VkDevice d = device_->device();
+  if (screen_) screen_->forget_images();
   for (VkSemaphore s : rendered_) vkDestroySemaphore(d, s, nullptr);
   rendered_.clear();
   images_.clear();
@@ -208,13 +226,14 @@ Result<void> Presenter::create_swapchain() {
   sci.imageColorSpace = format.colorSpace;
   sci.imageExtent = extent;
   sci.imageArrayLayers = 1;
-  sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;  // every surface has it
   sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   sci.preTransform = caps.currentTransform;
   sci.compositeAlpha = alpha;
-  sci.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // always supported; paces the window at the display rate
+  sci.presentMode = pick_present_mode(pd, surface, pacing_);
   sci.clipped = VK_TRUE;
   sci.oldSwapchain = swapchain_;  // the old one (if any) hands its resources over; the device is idle
+  screen_->forget_images();  // of the old swapchain
   VkSwapchainKHR created = VK_NULL_HANDLE;
   const VkResult cr = vkCreateSwapchainKHR(d, &sci, nullptr, &created);
   if (swapchain_) vkDestroySwapchainKHR(d, swapchain_, nullptr);  // retired either way
@@ -267,6 +286,7 @@ Result<void> Presenter::wait() {
 Result<void> Presenter::ensure_last_frame(uint32_t w, uint32_t h) {
   if (last_ && last_w_ == w && last_h_ == h) return {};
   if (last_) {
+    screen_->forget_images();
     vmaDestroyImage(device_->allocator(), last_, last_alloc_);  // idle: present() waited for the one before
     last_ = VK_NULL_HANDLE;
     last_alloc_ = nullptr;
@@ -279,7 +299,7 @@ Result<void> Presenter::ensure_last_frame(uint32_t w, uint32_t h) {
   ici.arrayLayers = 1;
   ici.samples = VK_SAMPLE_COUNT_1_BIT;
   ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-  ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
   ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
   VmaAllocationCreateInfo aci{};
   aci.usage = VMA_MEMORY_USAGE_AUTO;
@@ -290,6 +310,28 @@ Result<void> Presenter::ensure_last_frame(uint32_t w, uint32_t h) {
   last_w_ = w;
   last_h_ = h;
   return {};
+}
+
+// Records the last frame's drawing over `target`; both are left as the callers had them (the target: a colour attachment).
+Result<void> Presenter::draw_screen(const ScreenPass::Target& target) {
+  image_barrier(cmd_, last_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  {
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    if (shared_->overlay) screen_->set_overlay(std::move(*shared_->overlay));
+    shared_->overlay.reset();
+  }
+  LR_TRY(screen_->record(cmd_, last_, last_w_, last_h_, target, picture_));
+  image_barrier(cmd_, last_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT);
+  return {};
+}
+
+void Presenter::set_overlay(OverlayPixels overlay) {
+  std::lock_guard<std::mutex> lock(shared_->mutex);
+  shared_->overlay = std::move(overlay);
 }
 
 Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
@@ -351,36 +393,15 @@ Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
 
   if (index != UINT32_MAX) {
     const VkImage target = images_[index];
-    // The acquire semaphore is waited at the transfer stage: the layout change below runs after it.
-    image_barrier(cmd_, target, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-    VkClearColorValue black{};
-    black.float32[3] = 1.0f;
-    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(cmd_, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-    image_barrier(cmd_, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                  VK_PIPELINE_STAGE_TRANSFER_BIT);
-    // Fit the frame in the window, aspect kept (black bars).
-    const double scale = std::min(double(extent_.width) / w, double(extent_.height) / h);
-    const int32_t dw = std::max(1, int32_t(w * scale)), dh = std::max(1, int32_t(h * scale));
-    const int32_t dx = (int32_t(extent_.width) - dw) / 2, dy = (int32_t(extent_.height) - dh) / 2;
-    VkImageBlit blit{};
-    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.srcOffsets[1] = {int32_t(w), int32_t(h), 1};
-    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.dstOffsets[0] = {dx, dy, 0};
-    blit.dstOffsets[1] = {dx + dw, dy + dh, 1};
-    vkCmdBlitImage(cmd_, last_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                   &blit, VK_FILTER_LINEAR);
-    image_barrier(cmd_, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                  VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    if (auto r = draw_screen({target, swapchain_format_, extent_}); !r) return r.error();
+    image_barrier(cmd_, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                  VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                   VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
   }
   vkEndCommandBuffer(cmd_);
 
   VkSubmitInfo si = make<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
-  const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+  const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
   si.commandBufferCount = 1;
   si.pCommandBuffers = &cmd_;
   if (index != UINT32_MAX) {
@@ -408,13 +429,46 @@ Result<void> Presenter::present(VkImage frame, uint32_t w, uint32_t h) {
   return {};
 }
 
-Result<void> Presenter::capture_png(const std::filesystem::path& path) {
+Result<void> Presenter::capture_png(const std::filesystem::path& path) { return capture(path, nullptr); }
+
+Result<void> Presenter::capture_screen_png(const std::filesystem::path& path, uint32_t width, uint32_t height) {
+  if (device_ == nullptr || abandoned_ || last_ == VK_NULL_HANDLE) return capture(path, nullptr);  // the error
+  if (width == 0 || height == 0) {
+    width = extent_.width != 0 ? extent_.width : last_w_;
+    height = extent_.height != 0 ? extent_.height : last_h_;
+  }
+  LR_TRY(wait());
+  VkImageCreateInfo ici = make<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+  ici.imageType = VK_IMAGE_TYPE_2D;
+  ici.format = kFrameFormat;
+  ici.extent = {width, height, 1};
+  ici.mipLevels = 1;
+  ici.arrayLayers = 1;
+  ici.samples = VK_SAMPLE_COUNT_1_BIT;
+  ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+  ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  VmaAllocationCreateInfo aci{};
+  aci.usage = VMA_MEMORY_USAGE_AUTO;
+  ScreenPass::Target target{VK_NULL_HANDLE, kFrameFormat, {width, height}};
+  VmaAllocation alloc = nullptr;
+  if (VkResult r = vmaCreateImage(device_->allocator(), &ici, &aci, &target.image, &alloc, nullptr); r != VK_SUCCESS)
+    return vk_error("vmaCreateImage (screen capture)", r);
+  auto done = capture(path, &target);
+  if (abandoned_) return done;  // the drawing may still run: the image is left to the device teardown
+  screen_->forget_images();
+  vmaDestroyImage(device_->allocator(), target.image, alloc);
+  return done;
+}
+
+// The last frame, or what the window shows of it, drawn on `screen`.
+Result<void> Presenter::capture(const std::filesystem::path& path, const ScreenPass::Target* screen) {
   if (device_ == nullptr || abandoned_ || frames_ == 0 || last_ == VK_NULL_HANDLE)
     return Error{ErrorCode::IoError, "cannot capture " + path.string() + ": no frame was presented yet", ""};
   const VkDevice d = device_->device();
   if (auto waited = wait(); !waited)
     return Error{waited.error().code, "cannot capture " + path.string() + ": " + waited.error().message, ""};
-  const VkDeviceSize bytes = VkDeviceSize{last_w_} * last_h_ * 4;
+  const uint32_t w = screen ? screen->extent.width : last_w_, h = screen ? screen->extent.height : last_h_;
+  const VkDeviceSize bytes = VkDeviceSize{w} * h * 4;
   VkBufferCreateInfo bci = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
   bci.size = bytes;
   bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -431,10 +485,21 @@ Result<void> Presenter::capture_png(const std::filesystem::path& path) {
   VkCommandBufferBeginInfo begin = make<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
   begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   vkBeginCommandBuffer(cmd_, &begin);
+  VkImage source = last_;
+  if (screen) {
+    if (auto drawn = draw_screen(*screen); !drawn) {
+      vmaDestroyBuffer(device_->allocator(), buffer, alloc);
+      return drawn.error();
+    }
+    source = screen->image;
+    image_barrier(cmd_, source, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                  VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  }
   VkBufferImageCopy region{};
   region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  region.imageExtent = {last_w_, last_h_, 1};
-  vkCmdCopyImageToBuffer(cmd_, last_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &region);
+  region.imageExtent = {w, h, 1};
+  vkCmdCopyImageToBuffer(cmd_, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &region);
   VkMemoryBarrier host = make<VkMemoryBarrier>(VK_STRUCTURE_TYPE_MEMORY_BARRIER);
   host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
   host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -461,7 +526,7 @@ Result<void> Presenter::capture_png(const std::filesystem::path& path) {
   }
   vmaDestroyBuffer(device_->allocator(), buffer, alloc);
   if (r != VK_SUCCESS) return vk_error("vkQueueSubmit (screenshot)", r);
-  return write_png(path, last_w_, last_h_, pixels);
+  return write_png(path, w, h, pixels);
 }
 
 }  // namespace lr::gpu::vk

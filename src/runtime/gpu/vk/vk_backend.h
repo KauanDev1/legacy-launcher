@@ -24,6 +24,7 @@
 #include <string>
 
 #include "common/result.h"
+#include "runtime/gpu/vk/picture.h"
 #include "runtime/gpu/vk/textures.h"
 #include "runtime/gpu/backend.h"
 #include "runtime/gpu/pm4.h"
@@ -55,6 +56,9 @@ struct VkBackendOptions {
   // Internal resolution scale, 1 to kMaxResolutionScale (ADR 0005 M25): the guest's 1280x720 is drawn, and presented,
   // at that many times its size on each side. What the guest reads back keeps its own size.
   uint32_t resolution_scale = 1;
+  // How the window shows the frames. Screenshots (screenshot_after, request_shot) are of the frames as they are drawn.
+  Picture picture;
+  Pacing pacing = Pacing::Every;
 };
 
 class VkBackend final : public Backend {
@@ -82,6 +86,16 @@ class VkBackend final : public Backend {
   // Any thread: the next frame presented is also written to `path` (PNG); the game goes on. One request at a time: a
   // newer one replaces one not served yet. The result goes to stderr ("[gpu] shot <path>" or the error).
   void request_shot(std::string path);
+  // The same, of what the window shows: picture settings and performance display included.
+  void request_screen_shot(std::string path);
+  // Any thread: what is shown over the top left corner of the window until the next call; empty: nothing.
+  void set_overlay(OverlayPixels overlay);
+  struct ScreenInfo {
+    uint32_t frame_width = 0, frame_height = 0;    // of the last frame, at the internal resolution
+    uint32_t window_width = 0, window_height = 0;  // headless: the frame's
+    uint64_t video_memory = 0;                     // bytes the game has taken
+  };
+  ScreenInfo screen_info() const;  // any thread
   // Before the GPU thread starts: see TextureOverride (textures.h).
   void set_texture_override(TextureOverride override);
   // Waits for the device to be idle and destroys every Vulkan object (orderly exit, after GpuSystem::stop()), then

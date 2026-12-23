@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "common/controls.h"
+#include "common/graphics.h"
 #include "imgui.h"
 #include "launcher/gui/brand.h"
 #include "launcher/gui/queue_sink.h"
@@ -39,6 +40,9 @@ class App {
     std::filesystem::path controls_file;
     bool edit_controls = false;
     std::function<std::string(uint32_t key)> layout_name;
+    // The picture settings: their file, and whether to start with them open.
+    std::filesystem::path graphics_file;
+    bool edit_graphics = false;
     // Gives SDL a mapping for a gamepad it does not know: it comes back as a known one (pad_connected).
     std::function<void(const std::string& mapping)> add_mapping;
   };
@@ -68,6 +72,8 @@ class App {
   // True while something on screen moves (install running, progress easing, text cursor): the main loop then
   // renders every vsync instead of sleeping until input.
   bool animating() const;
+  // Something the threads left for the next frame() to show: a frame is due although nothing was pressed.
+  bool has_news();
 
  private:
   struct StageRow {
@@ -101,6 +107,8 @@ class App {
   void draw_log_panel(float height);
   void draw_customize();  // the "Personalizar" dialog
   void draw_controls();   // the "Controles" dialog
+  void draw_graphics();   // the "Gráficos" dialog
+  void save_graphics();
   void draw_keyboard_page(float height);
   void draw_gamepad_page(float height);
   void draw_pad_setup();
@@ -125,6 +133,11 @@ class App {
   void end_dialog(Dialog& dialog);
   Dialog customize_;
   Tween log_tween_, palette_tween_;
+
+  // The picture.
+  graphics::Graphics graphics_;
+  Dialog graphics_dialog_;
+  std::string graphics_error_;
 
   // The controls.
   controls::Controls controls_;

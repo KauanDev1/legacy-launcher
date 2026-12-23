@@ -32,7 +32,7 @@
 // mask the GPU then waits on), one interrupt in flight at a time and in raise order; without a callback an interrupt
 // is dropped, as Xenia does.
 //
-// Vblank pacing (spec section 11). Realtime60Hz (window): a vblank every 1/60 s of wall time; one already waiting
+// Vblank pacing (spec section 11). Realtime60Hz (window): a vblank every 1/60 s of wall time (set_vblank_rate); one already waiting
 // for delivery absorbs the next (a missed vblank, as on hardware). PacedBySwap (headless default): one vblank per
 // processed swap, none dropped, plus a fallback vblank once paced_interval (16 ms) of wall time has passed since the
 // last vblank and since the backend last worked (coalesced like the realtime ones, so a slow callback cannot
@@ -155,6 +155,8 @@ class GpuSystem {
   void set_vblank_mode(VblankMode mode);
   // PacedBySwap fallback interval (default 16 ms). Tests raise it to see only the per-swap vblanks.
   void set_paced_interval(std::chrono::nanoseconds interval);
+  // Realtime60Hz with another rate (default 60): the most frames a second the title draws, as it waits for vblanks.
+  void set_vblank_rate(uint32_t hz);
   // --trace-gpu: to `file` (truncated, parent directories created) or stderr with nullopt. Before start().
   Result<void> enable_trace(const std::optional<std::filesystem::path>& file);
   // Writes the buffered trace lines (no-op without a trace). Any thread; the kernel calls it on its exit paths.
@@ -256,6 +258,7 @@ class GpuSystem {
 
   // Vblank pacing (thread_mutex_ for mode/interval/owed; the atomics are written by the GPU thread).
   VblankMode mode_ = VblankMode::Realtime60Hz;
+  std::chrono::nanoseconds realtime_period_{16'666'667};
   std::chrono::nanoseconds paced_interval_ = std::chrono::milliseconds(16);
   uint64_t swap_vblanks_owed_ = 0;
   std::atomic<bool> backend_busy_{false};

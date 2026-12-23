@@ -21,7 +21,6 @@ namespace lr::gpu {
 namespace {
 
 constexpr uint32_t kMaxRingSizeLog2 = 20;  // 8 MiB: far above anything a title uses
-constexpr std::chrono::nanoseconds kRealtimePeriod{16'666'667};
 constexpr uint32_t kIdleSpins = 200;
 
 std::string hex(uint32_t v, int digits = 8) {
@@ -272,6 +271,12 @@ void GpuSystem::set_backend(std::unique_ptr<Backend> backend) {
 void GpuSystem::set_vblank_mode(VblankMode mode) {
   std::lock_guard<std::mutex> lock(thread_mutex_);
   mode_ = mode;
+  vblank_cv_.notify_all();
+}
+
+void GpuSystem::set_vblank_rate(uint32_t hz) {
+  std::lock_guard<std::mutex> lock(thread_mutex_);
+  realtime_period_ = std::chrono::nanoseconds((1'000'000'000 + hz / 2) / std::max(1u, hz));
   vblank_cv_.notify_all();
 }
 
@@ -601,12 +606,12 @@ void GpuSystem::vblank_main() {
     const Clock::time_point now = Clock::now();
     if (mode_ == VblankMode::Realtime60Hz) {
       swap_vblanks_owed_ = 0;
-      const Clock::time_point due = last + kRealtimePeriod;
+      const Clock::time_point due = last + realtime_period_;
       if (now < due) {
         vblank_cv_.wait_until(lock, due);
         continue;
       }
-      last = now - due > kRealtimePeriod ? now : due;  // missed periods are skipped
+      last = now - due > realtime_period_ ? now : due;  // missed periods are skipped
       lock.unlock();
       raise_interrupt(kInterruptSourceVblank, kVblankCpu, true);
       lock.lock();

@@ -5,8 +5,9 @@
 // present(frame, w, h): `frame` is a VK_FORMAT_R8G8B8A8_UNORM image of at least w x h, in
 // VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, written by earlier submissions on Device::graphics_queue() (transfer,
 // colour attachment or compute writes; present() makes them visible with a barrier of its own). It stays in that
-// layout. present() copies it to the presenter's last-frame image and, with a window, blits that image to the
-// acquired swapchain image (scaled to fit, aspect kept, black bars) and queues it for presentation (FIFO). Each call
+// layout. present() copies it to the presenter's last-frame image and, with a window, draws that image
+// on the acquired swapchain image (screen_pass.h: scaled to fit, aspect kept, black bars, the player's picture settings and
+// the performance display) and queues it for presentation (picture.h, Pacing). Each call
 // waits first for the submission of the one before (in 100 ms slices, giving up once the stop flag is raised:
 // wait_fence) and does not wait for its own, so at most one present is in flight and the GPU thread goes on with the
 // next frame. `frame` must outlive that submission (wait()); later writes to it on the same queue need only a barrier
@@ -20,10 +21,15 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <vector>
 
 #include "common/result.h"
 #include "runtime/gpu/vk/device.h"
+#include "runtime/gpu/vk/picture.h"
+#include "runtime/gpu/vk/screen_pass.h"
 
 struct VmaAllocation_T;  // same declaration as VK_DEFINE_HANDLE(VmaAllocation) in vk_mem_alloc.h
 
@@ -49,6 +55,19 @@ class Presenter {
   // The last presented frame as an RGBA PNG (runtime/gpu/screenshot.h). Error before the first present().
   Result<void> capture_png(const std::filesystem::path& path);
 
+  // The same, as the window shows it (picture settings, performance display), at a size (0: the window's, else the frame's).
+  Result<void> capture_screen_png(const std::filesystem::path& path, uint32_t width = 0, uint32_t height = 0);
+
+  // Before the first present().
+  void set_picture(const Picture& picture, Pacing pacing) {
+    picture_ = picture;
+    pacing_ = pacing;
+  }
+  void set_overlay(OverlayPixels overlay);  // any thread: over the next frame, until the next one; empty: none
+  VkExtent2D window_extent() const { return extent_; }
+  uint32_t frame_width() const { return last_w_; }
+  uint32_t frame_height() const { return last_h_; }
+
   bool headless() const { return window_ == nullptr; }
   uint64_t frames_presented() const { return frames_; }
   // Fence waits give up once *stop is true (VkBackend::request_stop): the frame is abandoned, the exit goes on.
@@ -59,8 +78,19 @@ class Presenter {
   void destroy();
   Result<void> create_swapchain();
   void destroy_swapchain();
+  Result<void> draw_screen(const ScreenPass::Target& target);
+  Result<void> capture(const std::filesystem::path& path, const ScreenPass::Target* screen);
   Result<void> ensure_last_frame(uint32_t w, uint32_t h);
   void drawable_size(int& w, int& h) const;  // the SDL window's drawable size; 0 x 0 headless
+
+  struct Shared {
+    std::mutex mutex;
+    std::optional<OverlayPixels> overlay;  // set and not taken yet
+  };
+  std::unique_ptr<Shared> shared_ = std::make_unique<Shared>();  // movable
+  std::optional<ScreenPass> screen_;
+  Picture picture_;
+  Pacing pacing_ = Pacing::Every;
 
   Device* device_ = nullptr;
   void* window_ = nullptr;

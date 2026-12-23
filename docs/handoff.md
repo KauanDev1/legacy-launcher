@@ -35,16 +35,16 @@ título". Falta, em ordem de valor:
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
 - launcher: o logo é um bloco com rosto, escolhido em **Personalizar** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
-  troca teclas e botões (`src/common/controls.*`); faltam volume e tela cheia nas opções;
+  troca teclas e botões (`src/common/controls.*`); falta o volume nas opções;
 - no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
 - defeitos visuais: o controle deslizante de dificuldade mais largo
   que o painel;
 - experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),
   sem vibração.
 
-**Resolução interna** (branch `work/scale`, ADR 0005 M25): o jogo aceita `--resolution-scale 2|3`. Falta a opção no
-launcher (oferecer 1, 2 e 3; não há limite de dispositivo a consultar) e medir numa janela de verdade. Numa Iris Xe,
-o 2x fica entre 34 e 43 quadros/s no mundo e o 3x em 30, contra 57 a 60 no 1x.
+**Gráficos** (2026-12-23): o launcher tem a tela **Gráficos** (`src/common/graphics.*`, `app_graphics.cpp`, `docs/gui.md`): pré-definições,
+60 ou 120 fps, resolução interna (ADR 0005 M25), efeitos e mostrador (`src/runtime/overlay.*`, `host_stats.*`). Numa Iris Xe, o
+2x fica entre 34 e 43 quadros/s no mundo e o 3x em 30, contra 57 a 60 no 1x.
 
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca

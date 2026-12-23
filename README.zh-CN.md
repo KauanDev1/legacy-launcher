@@ -145,6 +145,16 @@ build/release/bin/legacyrecomp-gui
   <img src="docs/assets/gui-controls.png" alt="操作设置界面" width="700">
 </p>
 
+## 画面
+
+**Gráficos** 里有现成的设置：**Original** 与 Xbox 360 上一样（720p、60 fps），其他设置最高到 4K，边缘更平滑，画面更清晰。可以选择 60 或 120 fps、全屏、亮度、对比度和色彩。
+
+游戏可以在左上角显示 FPS 以及内存、处理器和显卡的使用情况，显示哪些由你决定。`F3` 显示或隐藏，`F11` 切换全屏。
+
+<p align="center">
+  <img src="docs/assets/gui-graphics.png" alt="画面设置" width="700">
+</p>
+
 ## 个性化
 
 **Personalizar** 可以更换标志上的方块：从草方块到黑曜石共 18 种。启动器的颜色和图标会随之改变。在同一界面还可以把 LegacyRecomp 添加到应用程序菜单。

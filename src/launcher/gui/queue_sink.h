@@ -31,6 +31,7 @@ class QueueSink : public pipeline::ProgressSink {
   void post_finished(std::optional<Error> error);
   // Returns and clears all pending events, in posting order.
   std::vector<Event> drain();
+  bool empty();  // nothing to drain
   void cancel();
 
  private:

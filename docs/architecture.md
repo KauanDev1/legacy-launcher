@@ -566,7 +566,8 @@ adiantado, para os cabeçalhos do template do jogo continuarem pequenos.
   essa CPU (`current_cpu`): o callback do D3D apaga da máscara o bit da CPU em que roda, e a GPU espera essa máscara
   zerar (`WAIT_REG_MEM`); com a CPU errada, a GPU travava (achado na Task 12 do M3). Uma interrupção por vez no
   worker, na ordem em que foram geradas; sem callback, são descartadas (como no Xenia).
-- **Ritmo do vblank** (spec, seção 11): com janela, `Realtime60Hz` (um vblank a cada 1/60 s do relógio; um vblank
+- **Ritmo do vblank** (spec, seção 11): com janela, `Realtime60Hz` (um vblank a cada 1/60 s do relógio, ou 1/120 com
+  `set_vblank_rate`, da opção de FPS; um vblank
   ainda não entregue absorve o seguinte). Headless (`--headless`, `KernelConfig::vblank_paced_by_swap`),
   `PacedBySwap`: um vblank por swap processado, nenhum descartado, mais um vblank de reserva quando passam 16 ms do
   relógio desde o último vblank **e** desde a última chamada ao backend (esse vblank de reserva é absorvido por
@@ -701,8 +702,12 @@ suportado ou front buffer fora da memória do convidado pulam o quadro com um av
 Cada swap também começa um quadro novo do cache de texturas (`begin_frame`).
 
 **Presenter** (`presenter.h`): `present(frame, w, h)` copia o quadro para uma imagem própria (o último quadro) e, com
-janela, faz um blit dele para a imagem adquirida da swapchain (escala mantendo a proporção, com barras pretas; modo
-FIFO) e a apresenta. Cada chamada espera a própria submissão, então nada fica em voo entre quadros. Uma swapchain
+janela, desenha essa imagem na imagem adquirida da swapchain e a apresenta. O desenho é o `ScreenPass` (`screen_pass.h`,
+`shaders/screen.frag`): escala mantendo a proporção, com barras pretas, média de 4 amostras quando a janela é menor que o
+quadro, os ajustes do jogador (`picture.h`: suavização de serrilhado, nitidez, brilho, contraste, cores) e o mostrador de
+desempenho por cima. Com ajustes neutros e janela do tamanho do quadro, cada texel sai igual. As capturas (`shot`) são do
+quadro, sem isso; a captura `screen` é do que a janela mostra. O modo de apresentação segue `Pacing`: FIFO (60 fps com VSync),
+MAILBOX (120 com VSync) ou IMMEDIATE (sem VSync), com FIFO quando o dispositivo não tem os outros. Cada chamada espera a própria submissão, então nada fica em voo entre quadros. Uma swapchain
 desatualizada ou subótima, ou cuja janela mudou de tamanho (`SDL_Vulkan_GetDrawableSize` diferente do tamanho da
 criação), é recriada no quadro seguinte, passando a antiga em `oldSwapchain` e mantendo os semáforos enquanto o número
 de imagens não muda; janela minimizada pula a parte da janela; a aquisição tem limite de 1 s, para uma janela

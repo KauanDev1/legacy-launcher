@@ -256,3 +256,26 @@ TEST_CASE("launch fails with IoError when user/ cannot be created", "[unit][vfs]
   CHECK(r.error().message.find((t.path / "user").string()) != std::string::npos);
   CHECK_FALSE(r.error().hint.empty());
 }
+
+TEST_CASE("launch keeps what the game printed, and the run before", "[unit]") {
+  TempDir t;
+  write(t.path / "work" / "image" / "default_tu1.xex", "image");
+  const fs::path game = t.path / "bin" / "legacyrecomp-game";
+  Options opts;
+  opts.root = t.path;
+  const fs::path log = lr::pipeline::game_log_file(t.path);
+  for (const char* text : {"first", "second"}) {
+    write(game, std::string("#!/bin/sh\necho ") + text + "\necho oops >&2\nexit 5\n");
+    fs::permissions(game, fs::perms::owner_all);
+    auto r = launch(opts, {}, log);
+    REQUIRE(r);
+    CHECK(r.value() == 5);
+  }
+  auto text = [](const fs::path& p) {
+    std::stringstream ss;
+    ss << std::ifstream(p).rdbuf();
+    return ss.str();
+  };
+  CHECK(text(log) == "second\noops\n");
+  CHECK(text(log.parent_path() / "game-previous.log") == "first\noops\n");
+}

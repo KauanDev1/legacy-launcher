@@ -143,6 +143,16 @@ Todas podem ser trocadas em **Controles**, tanto no teclado e no mouse quanto no
   <img src="docs/assets/gui-controls.png" alt="A tela de controles" width="700">
 </p>
 
+## Gráficos
+
+**Gráficos** tem ajustes prontos: o **Original** é como no Xbox 360 (720p, 60 fps), e os outros vão até 4K, com bordas mais suaves e imagem mais nítida. Dá para escolher 60 ou 120 fps, tela cheia, brilho, contraste e cores.
+
+O jogo pode mostrar no canto superior esquerdo o FPS e o uso de memória, processador e placa de vídeo, e você escolhe o que aparece. `F3` mostra e esconde; `F11` troca a tela cheia.
+
+<p align="center">
+  <img src="docs/assets/gui-graphics.png" alt="A tela de gráficos" width="700">
+</p>
+
 ## Deixe com a sua cara
 
 **Personalizar** troca o bloco do logo: são 18, da grama à obsidiana. As cores do launcher e o ícone acompanham. Na mesma tela dá para pôr o LegacyRecomp no menu de aplicativos.

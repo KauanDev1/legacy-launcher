@@ -41,6 +41,37 @@ Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo
 Esc, Enter, Backspace e as setas funcionam nos menus do jogo mesmo sem estar em ação nenhuma, para ninguém ficar preso. As
 dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_glyphs.h`).
 
+## Gráficos
+
+**Gráficos**, no topo, muda a imagem do jogo e o que ele mostra na tela. Cada mudança é gravada na hora em
+`~/.config/legacyrecomp/graphics.toml` (ou no arquivo de `LEGACYRECOMP_GRAPHICS`), que o jogo lê ao abrir.
+
+| Pré-definição | Resolução | FPS | VSync | Efeitos |
+|---|---|---|---|---|
+| **Original** (padrão) | 720p | 60 | sim | nenhum: como no Xbox 360 |
+| **Desempenho** | 720p | 120 | não | nenhum |
+| **Equilibrado** | 720p | 60 | sim | serrilhado suavizado, nitidez 30% |
+| **Bonito** | 1440p | 60 | sim | nitidez 20%, cores 110% |
+| **Máximo** | 4K | 60 | sim | os do Bonito e serrilhado suavizado |
+
+Mudar qualquer valor à mão vira **Personalizado**. Tela cheia e o mostrador não fazem parte das pré-definições. 1440p e 4K são
+a resolução interna (`--resolution-scale` 2 e 3) e pesam em placas integradas.
+
+**120 fps** é um teto: o jogo desenha a cada vblank, e o vblank passa a vir 120 vezes por segundo. Com VSync, a janela usa o
+modo que mostra sempre o quadro inteiro mais novo (MAILBOX), para um monitor de 60 Hz não segurar o jogo.
+
+**Mostrador**, no canto superior esquerdo: FPS, tempo de quadro, processador, RAM, placa de vídeo, VRAM, resolução e os nomes
+do processador e da placa, cada um ligado ou desligado. Fica pequeno: o que combina divide a linha (`CPU 23% RAM 361MB`) e
+os nomes saem curtos (`i5-1235U`). Os números são do jogo, não do computador inteiro, medidos duas vezes
+por segundo. O uso da placa vem do driver (`/proc/self/fdinfo`): os que não informam (NVIDIA proprietário) ficam sem essa linha.
+
+No jogo, **F3** mostra e esconde o mostrador e **F11** troca a tela cheia, a não ser que essas teclas estejam em uso nos Controles.
+
+## Registro do jogo
+
+O que o jogo imprime fica em `<pasta de dados>/work/logs/game.log`, e o da vez anterior em `game-previous.log`. Se o jogo parar com
+erro, o fim dele aparece em **Registro**.
+
 ## Opções de linha de comando
 
 | Opção | Efeito |
@@ -50,6 +81,7 @@ dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_gl
 | `--install` | Começa a instalação ao abrir. |
 | `--customize` | Abre na personalização do logo. |
 | `--controls` | Abre nos controles. |
+| `--graphics` | Abre nos gráficos. |
 | `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`, `shot arquivo.bmp`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
 | `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |

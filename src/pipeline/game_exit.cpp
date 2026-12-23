@@ -13,6 +13,8 @@ std::filesystem::path gpu_trace_file(const std::filesystem::path& root) {
   return DataPaths::from_root(root).logs / "gpu-trace.log";
 }
 
+std::filesystem::path game_log_file(const std::filesystem::path& root) { return DataPaths::from_root(root).logs / "game.log"; }
+
 std::filesystem::path runtime_shader_cache_dir(const std::filesystem::path& root) {
   return DataPaths::from_root(root).work / "shaders" / "runtime";
 }

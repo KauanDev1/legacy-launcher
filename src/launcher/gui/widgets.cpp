@@ -238,6 +238,15 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   return clicked && enabled;
 }
 
+bool check(const char* label, bool& value) {
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(px(4), px(4)));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(5));
+  const bool changed = ImGui::Checkbox(label, &value);
+  ImGui::PopStyleVar(2);
+  if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  return changed;
+}
+
 void tooltip_for_last_item(const char* text_) {
   if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort)) return;
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(12), px(8)));
