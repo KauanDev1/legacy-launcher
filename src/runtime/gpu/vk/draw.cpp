@@ -15,6 +15,7 @@
 #include "runtime/gpu/shader/contract.h"
 #include "runtime/gpu/shader/translator.h"
 #include "runtime/gpu/texture_format.h"
+#include "runtime/gpu/title_fog.h"
 #include "runtime/gpu/vk/edram.h"
 #include "runtime/gpu/vk/pipelines.h"
 #include "runtime/gpu/vk/samplers.h"
@@ -529,6 +530,7 @@ struct DrawPath::Impl {
     uint64_t epoch = 0;  // ring_epoch of the copy
   };
   std::array<Constants, 2> constants;  // vertex, pixel
+  bool fog = true;
 
   VkBuffer quads = VK_NULL_HANDLE;  // the shared quad list index buffer (kMostQuadVertices)
   VmaAllocation quads_alloc = nullptr;
@@ -636,7 +638,9 @@ struct DrawPath::Impl {
     std::memcpy(c.words.data(), now, sc::kFloatConstantBytes);
     c.offset = ring_alloc_bytes(sc::kFloatConstantBytes, 16);
     c.epoch = ring_epoch;
-    std::memcpy(ring_map + c.offset, c.words.data(), sc::kFloatConstantBytes);
+    auto* const out = reinterpret_cast<uint32_t*>(ring_map + c.offset);
+    std::memcpy(out, now, sc::kFloatConstantBytes);
+    if (stage == 0 && !fog) remove_fog({out, c.words.size()});
     return c.offset;
   }
 
@@ -1239,6 +1243,7 @@ Result<std::unique_ptr<DrawPath>> DrawPath::create(const Device& device, MemoryA
 
 DrawPath::DrawPath(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 DrawPath::~DrawPath() = default;
+void DrawPath::set_fog(bool on) { impl_->fog = on; }
 
 Result<void> DrawPath::draw(const RegisterFile& regs, const DrawInfo& info, const ActiveShaders& shaders) {
   return impl_->draw(regs, info, shaders);

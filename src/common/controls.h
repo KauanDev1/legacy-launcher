@@ -38,7 +38,7 @@ enum class PadInput : uint8_t {
 inline constexpr int kPadInputs = static_cast<int>(PadInput::None);
 
 enum class Action : uint8_t {
-  Forward, Back, Left, Right, Jump, Sneak, Attack, Use, Inventory, Craft, Drop, PreviousItem, NextItem, Camera,
+  Forward, Back, Left, Right, Jump, Sneak, Sprint, Attack, Use, Inventory, Craft, Drop, PreviousItem, NextItem, Camera,
   LookUp, LookDown, LookLeft, LookRight, Pause, Players, DpadUp, DpadDown, DpadLeft, DpadRight, QuickMove,
 };
 inline constexpr int kActions = static_cast<int>(Action::QuickMove) + 1;
@@ -46,10 +46,12 @@ inline constexpr int kActions = static_cast<int>(Action::QuickMove) + 1;
 struct ActionInfo {
   const char* id;       // in the file
   const char* name;     // on screen
-  PadElement element;   // what it does to the console's controller
+  PadElement element;   // what it does to the console's controller; meaningless when has_no_button()
   bool gamepad;         // a gamepad button can do it (the sticks are fixed)
 };
 const ActionInfo& info(Action action);
+// The console's controller has no button for this action: the runtime does it to the player itself.
+constexpr bool has_no_button(Action action) { return action == Action::Sprint; }
 
 // What is printed on a gamepad.
 enum class PadStyle : uint8_t { Xbox, PlayStation, Generic };
@@ -65,6 +67,7 @@ struct Controls {
   float mouse_sensitivity = 1.0f;  // kMinSensitivity..kMaxSensitivity
   bool invert_look = false;        // mouse and right stick, up and down
   bool swap_sticks = false;
+  bool sneak_toggle = false;       // the keys: press to sneak and again to stop, as the gamepad's button, or hold
   std::map<std::string, std::string> mappings;  // SDL mappings of gamepads SDL does not know, by GUID
   bool operator==(const Controls&) const = default;
 

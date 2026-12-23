@@ -19,6 +19,12 @@ observando o jogo rodando (comparação de memória entre telas e pontos de obse
 | `0x82372008` | a vez da interface, uma vez por quadro; entrega os botões ao controle em foco | na mesma pilha, contada por segundo |
 | `0x82BBBB88` | tabela dos objetos da interface: blocos de 512 × 12 bytes, o objeto na 2ª palavra | busca de quem aponta para o objeto |
 | `0x8258E238` | envia uma mensagem: `r3` = controle, `r4` = {0x14, número, 0, tamanho dos dados, dados}; a `0x7D8` com um u32 escolhe a linha de uma lista | mensagens que a lista recebe ao apertar "baixo" |
+| `0x823981D0` | mostra uma aba do inventário criativo: `r3` = o menu (primeira palavra `0x8215CF28`), `r4` = a aba, 0 a 7 | argumentos ao apertar LB e RB |
+| `0x82398600` | enche a grade do criativo com uma página de uma aba, do último espaço para o primeiro | pilha de quem grava um espaço |
+| `0x82654CF8` | põe um item num espaço: `r3` = espaço; `+8` nele é o recipiente, cuja lista (`+0x28`) aponta para os itens, 8 bytes cada | chamada pela rotina acima |
+| `+0x0C` → `+0x2E` | no jogador (a parte que `0x82661170` recebe): a entrada dele e, nela, o byte que o botão de agachar inverte | únicos bytes que seguiram o botão; gravar neles agacha e levanta |
+| `0x822A2DC8` | liga e desliga a corrida: `r3` = o jogador inteiro (`0x138` antes da parte acima), `r4` = 1 ou 0 | pilha de quem gravou o bit ao empurrar o analógico duas vezes |
+| `+0x350` | no jogador: a fome, 0 a 20 | 20 e 5,0 seguidos, como a comida e a saciedade iniciais |
 | `0x825AC558` | muda o valor de um slider: `r3` = seus dados, `r4` = valor, `r5` = 0 | pilha de quem grava o valor |
 
 O jogo só vira a câmera a cada tick e desenha entre o anterior e o atual: pelo analógico o mouse atrasava uns 100 ms. Agora
@@ -39,6 +45,28 @@ Nos do controle, o bit 0 de `+0x10` é "ativo". Nos do slider: mínimo, máximo 
 A tela atual é a mais externa em volta do foco, sem contar a que contém todas; jogando, o foco fica fora de qualquer uma,
 e é assim que se sabe que há um menu aberto, inclusive na abertura. As dicas do rodapé são uma fila de nove botões, dos quais
 só alguns aparecem; do último para o primeiro: A, B, X, Y, e o sétimo é RB (os outros não foram vistos e não respondem ao clique).
+
+## Inventários, criação e corrida
+
+- **Ponteiro livre:** o jogo prende o ponteiro ao painel. Com o mouse, os limites passam a ser a tela inteira
+  (`pointer_area`). O que o ponteiro do jogo não aperta sozinho (abas do criativo e dicas do rodapé) é achado por
+  `pointer_target`: oito ícones iguais em fila são as abas.
+- **Grade do criativo:** o jogo enche a página do fim para o começo, e uma aba com menos de 55 itens começava com espaços
+  vazios. Depois que ele termina, `fill_from_first_slot` leva o vazio para o fim. Não se sabe se o console original também
+  fazia assim.
+- **Criar itens:** a tela só anda pelo direcional. `read_crafting` acha as abas (ícones em fila e a figura da aba da frente), a
+  moldura do escolhido, os itens e o resultado; o clique vira os toques de LB/RB ou do direcional que levam até lá, e A no
+  item escolhido ou no resultado.
+- **Alterar Skin:** também só anda pelo direcional. `read_skins` acha os bonecos (o maior é o escolhido) e as três abas (só a do
+  meio aceita o foco); clicar num boneco vira os toques até ele, no do meio vale A, e numa aba lateral vira baixo, lado, cima.
+- **Agachar e correr:** a cada tick do jogador, `Input::take_stance` diz se a tecla de agachar está apertada (grava o byte) e se
+  a de correr está, andando para a frente (chama a rotina da corrida, com fome acima de 6, a regra do jogo).
+
+## Névoa
+
+Os shaders de vértice do mundo recebem a névoa na constante 12: (fim, 1 / (fim − início), 1), em blocos; 256 e 1/192 no
+mundo, 204,8 e 1/204,8 no céu. `src/runtime/gpu/title_fog.h` põe o fim muito longe quando o jogador a desliga; a do céu (que
+começa no olho) e a de dentro d'água ficam. Para ver as constantes: `tools/play.sh frame`.
 
 ## Imagens dos botões
 

@@ -134,6 +134,7 @@ class DrawPath {
   static Result<std::unique_ptr<DrawPath>> create(const Device& device, MemoryAccess mem, CommandStream& stream,
                                                   Edram& edram, TextureCache& textures, SamplerCache& samplers);
   ~DrawPath();
+  void set_fog(bool on);  // off: the world is drawn without it (runtime/gpu/title_fog.h). Before the first draw.
   DrawPath(const DrawPath&) = delete;
   DrawPath& operator=(const DrawPath&) = delete;
 

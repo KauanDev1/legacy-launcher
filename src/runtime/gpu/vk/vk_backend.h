@@ -58,6 +58,7 @@ struct VkBackendOptions {
   // How the window shows the frames. Screenshots (screenshot_after, request_shot) are of the frames as they are drawn.
   Picture picture;
   Pacing pacing = Pacing::Every;
+  bool fog = true;  // the world's (DrawPath::set_fog)
 };
 
 class VkBackend final : public Backend {

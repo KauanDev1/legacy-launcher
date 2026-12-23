@@ -311,6 +311,7 @@ Result<std::unique_ptr<VkBackend>> VkBackend::create(VkBackendOptions options) {
   LR_TRY_ASSIGN(draws, DrawPath::create(impl->device, options.mem, *impl->stream, *impl->edram, *impl->textures,
                                         *impl->samplers));
   impl->draws = std::move(draws);
+  impl->draws->set_fog(options.fog);
   impl->edram->set_write_observer([cache = impl->textures.get()](uint32_t phys, uint32_t size) {
     cache->invalidate_range(phys, size);
   });

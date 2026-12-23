@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -168,6 +169,19 @@ TEST_CASE("a remote press starts at the next swap", "[unit][kernel][input]") {
   in.on_swap(54);
   CHECK(state(f).rt == 0);
   CHECK_FALSE(pad_element_by_name("nope"));
+}
+
+TEST_CASE("one press can follow another", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.press_next(PadElement::A, 2);
+  in.press_next(PadElement::A, 2, 4);
+  std::string seen;
+  for (uint64_t swap = 1; swap <= 8; ++swap) {
+    in.on_swap(swap);
+    seen += state(f).buttons != 0 ? '#' : '.';
+  }
+  CHECK(seen == "##..##..");
 }
 
 TEST_CASE("scripted presses follow the swap count", "[unit][kernel][input]") {
@@ -447,4 +461,83 @@ TEST_CASE("in a menu that follows the mouse a click is for the menu", "[unit][ke
   in.key(kMouseLeft, false);
   in.set_menu_probe(nullptr);
   in.set_world_probe(nullptr);
+}
+
+TEST_CASE("sneaking lasts while the key is held, and sprinting while walking", "[unit][kernel][input]") {
+  constexpr uint32_t kShift = 225, kCtrl = 224;
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  bool menu = false;
+  in.set_menu_probe([&menu] { return menu; });
+  in.key(kShift, true);  // nobody sets the player's stance: the controller's button, which toggles
+  CHECK(state(f).buttons == 0x0080);
+  in.key(kShift, false);
+
+  auto s = in.take_stance();
+  CHECK_FALSE(s.sneak);  // no key: the game's own
+  CHECK_FALSE(s.sprint);
+  in.key(kShift, true);
+  CHECK(state(f).buttons == 0);
+  CHECK(in.take_stance().sneak == true);
+  CHECK(in.take_stance().sneak == true);
+  in.key(kMouseMiddle, true);  // the action's other key
+  in.key(kShift, false);
+  CHECK(in.take_stance().sneak == true);
+  in.key(kMouseMiddle, false);
+  CHECK(in.take_stance().sneak == false);
+  CHECK_FALSE(in.take_stance().sneak);
+
+  in.key(kShift, true);
+  in.take_stance();
+  in.release_all();
+  CHECK(in.take_stance().sneak == false);
+
+  in.key(kCtrl, true);
+  CHECK_FALSE(in.take_stance().sprint);  // standing
+  in.key(kKeyW, true);
+  CHECK(in.take_stance().sprint);
+  in.key(kCtrl, false);
+  CHECK_FALSE(in.take_stance().sprint);
+  in.key(kKeyW, false);
+
+  menu = true;  // there it moves stacks
+  in.key(kShift, true);
+  CHECK_FALSE(in.take_stance().sneak);
+  in.key(kShift, false);
+  menu = false;
+
+  auto c = lr::controls::defaults();
+  c.sneak_toggle = true;
+  in.set_controls(c);
+  in.take_stance();
+  in.key(kShift, true);
+  CHECK(state(f).buttons == 0x0080);
+  CHECK_FALSE(in.take_stance().sneak);
+  in.key(kShift, false);
+  in.set_controls(lr::controls::defaults());
+  in.set_menu_probe(nullptr);
+}
+
+TEST_CASE("a click on something only we can press is not one in the game", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  in.set_menu_probe([] { return true; });
+  in.take_pointer_motion();
+  in.key(kMouseLeft, true);
+  CHECK(state(f).buttons == 0x1000);
+  in.key(kMouseLeft, false);
+  CHECK_FALSE(in.take_pointer_motion().clicked);
+  in.set_pointer_target(true);
+  in.key(kMouseLeft, true);
+  CHECK(state(f).buttons == 0);
+  in.key(kMouseLeft, false);
+  CHECK(in.take_pointer_motion().clicked);
+  CHECK_FALSE(in.take_pointer_motion().clicked);
+  in.set_pointer_target(false);
+  in.key(kMouseLeft, true);
+  CHECK(state(f).buttons == 0x1000);
+  in.key(kMouseLeft, false);
+  in.set_menu_probe(nullptr);
 }

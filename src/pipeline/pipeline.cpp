@@ -145,13 +145,23 @@ Result<int> launch(const Options& options, std::span<const std::string> extra_ar
   pid_t pid = -1;
   if (rc == 0) rc = ::posix_spawn(&pid, game.c_str(), &files, &attr, argv.data(), environ);
   posix_spawn_file_actions_destroy(&files);
-  if (log_fd >= 0) ::close(log_fd);
   posix_spawnattr_destroy(&attr);
+  struct CloseLog {
+    int fd;
+    ~CloseLog() {
+      if (fd >= 0) ::close(fd);
+    }
+  } close_log{log_fd};
   if (rc != 0) return Error{ErrorCode::IoError, "cannot start " + game.string() + ": " + std::strerror(rc), ""};
 
   int st = 0;
   while (::waitpid(pid, &st, 0) < 0) {
     if (errno != EINTR) return Error{ErrorCode::IoError, std::string("waitpid: ") + std::strerror(errno), ""};
+  }
+  // How it ended, after its own last words: a killed game leaves none.
+  if (log_fd >= 0) {
+    if (WIFSIGNALED(st)) ::dprintf(log_fd, "[launcher] the game was ended by signal %d (%s)\n", WTERMSIG(st), ::strsignal(WTERMSIG(st)));
+    else ::dprintf(log_fd, "[launcher] the game exited with code %d\n", WEXITSTATUS(st));
   }
   if (WIFSIGNALED(st)) return 128 + WTERMSIG(st);
   return WEXITSTATUS(st);

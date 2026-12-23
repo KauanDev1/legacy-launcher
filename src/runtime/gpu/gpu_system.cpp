@@ -119,6 +119,7 @@ class GpuSystem::BackendProxy final : public Backend {
       std::fprintf(owner_.frame_log_, " prim=%u n=%u idx=%d vs=%016llX ps=%016llX\n", info.prim_type, info.index_count,
                    info.indexed ? 1 : 0, static_cast<unsigned long long>(shaders.vs ? shaders.vs_key.microcode_hash : 0),
                    static_cast<unsigned long long>(shaders.ps ? shaders.ps_key.microcode_hash : 0));
+      log_constants(regs);
     }
     if (owner_.shader_fatal_.load(std::memory_order_acquire)) return;
     inner_->draw(regs, info, shaders);
@@ -178,6 +179,20 @@ class GpuSystem::BackendProxy final : public Backend {
       const uint32_t r = PA_CL_UCP_0_X + 4 * i;
       if ((clip >> i & 1) != 0) std::fprintf(owner_.frame_log_, " ucp%u=%g,%g,%g,%g", i, f(r), f(r + 1), f(r + 2), f(r + 3));
     }
+  }
+
+  // The first shader constants that are not zero, of the vertex shader (v) and the pixel shader (p).
+  void log_constants(const RegisterFile& regs) {
+    constexpr uint32_t kShown = 32, kPerStage = 256;
+    for (const uint32_t first : {0u, kPerStage}) {
+      for (uint32_t i = first; i < first + kShown; ++i) {
+        float c[4];
+        for (uint32_t k = 0; k < 4; ++k) c[k] = std::bit_cast<float>(regs.read(kShaderConstantFloatBase + 4 * i + k));
+        if (c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0) continue;
+        std::fprintf(owner_.frame_log_, " %c%u=%g,%g,%g,%g", first == 0 ? 'v' : 'p', i - first, c[0], c[1], c[2], c[3]);
+      }
+    }
+    std::fputc('\n', owner_.frame_log_);
   }
 
   // Marks the backend busy for the pacer; on exit records when it went idle.

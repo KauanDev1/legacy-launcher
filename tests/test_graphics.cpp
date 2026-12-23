@@ -3,11 +3,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <chrono>
 #include <set>
 #include <string>
 
 #include "common/graphics.h"
+#include "runtime/gpu/title_fog.h"
 #include "runtime/host_stats.h"
 #include "runtime/overlay.h"
 #include "support/temp_dir.h"
@@ -23,6 +26,7 @@ TEST_CASE("the defaults are the console's picture", "[unit][graphics]") {
   CHECK(g.resolution == 720);
   CHECK_FALSE(g.antialias);
   CHECK_FALSE(g.sharp_pixels);
+  CHECK(g.fog);
   CHECK(g.sharpen == 0);
   CHECK((g.brightness == 100 && g.contrast == 100 && g.saturation == 100));
 }
@@ -30,6 +34,7 @@ TEST_CASE("the defaults are the console's picture", "[unit][graphics]") {
 TEST_CASE("presets are told apart and leave the window and the display alone", "[unit][graphics]") {
   Graphics g;
   g.fullscreen = true;
+  g.fog = false;
   g.overlay.show = true;
   g.overlay.items[static_cast<size_t>(Item::Vram)] = false;
   const Overlay overlay = g.overlay;
@@ -40,6 +45,7 @@ TEST_CASE("presets are told apart and leave the window and the display alone", "
     g.apply(static_cast<Preset>(i));
     CHECK(g.preset() == static_cast<Preset>(i));
     CHECK(g.fullscreen);
+    CHECK_FALSE(g.fog);
     CHECK(g.overlay == overlay);
     CHECK(names.insert(name(static_cast<Preset>(i))).second);
   }
@@ -54,6 +60,7 @@ TEST_CASE("picture settings survive the file", "[unit][graphics]") {
   g.fps = 120;
   g.contrast = 90;
   g.fullscreen = true;
+  g.fog = false;
   g.overlay.show = true;
   for (bool& item : g.overlay.items) item = !item;
   CHECK(parse(write(g)) == g);
@@ -199,4 +206,22 @@ TEST_CASE("the counters of this process make sense", "[unit][graphics]") {
   CHECK(s.cpu_percent <= 100);
   CHECK(s.ram_bytes > 1u << 20);
   CHECK_FALSE(s.cpu_name.empty());
+}
+
+TEST_CASE("only the fog of the distance is taken off", "[unit][graphics]") {
+  const auto fog = [](float end, float slope, float on) {
+    std::array<uint32_t, 256 * 4> c{};
+    c[48] = std::bit_cast<uint32_t>(end);
+    c[49] = std::bit_cast<uint32_t>(slope);
+    c[50] = std::bit_cast<uint32_t>(on);
+    const bool removed = lr::gpu::remove_fog(c);
+    CHECK(removed == (std::bit_cast<float>(c[48]) != end));
+    CHECK(std::bit_cast<float>(c[49]) == slope);
+    // How much of a block 1000 away is seen.
+    return removed ? std::clamp((std::bit_cast<float>(c[48]) - 1000) * slope, 0.0f, 1.0f) : -1.0f;
+  };
+  CHECK(fog(256, 1.0f / 192, 1) == 1);    // the world
+  CHECK(fog(204.8f, 1 / 204.8f, 1) < 0);  // the sky
+  CHECK(fog(0, 2.08f, 0) < 0);            // no fog
+  CHECK(fog(0, 0, 1) < 0);
 }

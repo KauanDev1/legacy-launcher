@@ -178,6 +178,25 @@ TEST_CASE("launch forwards Ctrl+C to the game, survives it and returns 128 + SIG
   CHECK(r.value() == 130);
 }
 
+TEST_CASE("the game's log says how it ended, even killed", "[unit]") {
+  TempDir t;
+  write(t.path / "work" / "image" / "default_tu1.xex", "image");
+  const fs::path game = t.path / "bin" / "legacyrecomp-game", log = t.path / "work" / "logs" / "game.log";
+  Options opts;
+  opts.root = t.path;
+  auto run = [&](const std::string& script) {
+    write(game, "#!/bin/sh\necho playing\n" + script + "\n");
+    fs::permissions(game, fs::perms::owner_all);
+    REQUIRE(launch(opts, {}, log));
+    std::ifstream f(log);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+  };
+  CHECK(run("kill -KILL $$") == "playing\n[launcher] the game was ended by signal 9 (Killed)\n");
+  CHECK(run("exit 4") == "playing\n[launcher] the game exited with code 4\n");
+}
+
 TEST_CASE("launch passes --trace-file and --gpu-trace-file under <root>/work/logs to the game", "[unit][trace]") {
   TempDir t;
   write(t.path / "work" / "image" / "default_tu1.xex", "image");
@@ -276,6 +295,6 @@ TEST_CASE("launch keeps what the game printed, and the run before", "[unit]") {
     ss << std::ifstream(p).rdbuf();
     return ss.str();
   };
-  CHECK(text(log) == "second\noops\n");
-  CHECK(text(log.parent_path() / "game-previous.log") == "first\noops\n");
+  CHECK(text(log) == "second\noops\n[launcher] the game exited with code 5\n");
+  CHECK(text(log.parent_path() / "game-previous.log") == "first\noops\n[launcher] the game exited with code 5\n");
 }

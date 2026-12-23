@@ -42,6 +42,7 @@ struct Graphics {
   int sharpen = 0;          // percent, 0 to 100
   int brightness = 100, contrast = 100, saturation = 100;  // percent, kMinColor to kMaxColor
   // A preset leaves these alone.
+  bool fog = true;  // the game's, that hides the distance
   bool fullscreen = false;
   Overlay overlay;
   bool operator==(const Graphics&) const = default;

@@ -162,3 +162,18 @@ TEST_CASE("a gamepad's inputs reach the console's controller through the binding
   p.left_trigger = 200;
   CHECK(map_gamepad(p, c).buttons == kA);
 }
+
+TEST_CASE("sprinting is a key of its own, and presses nothing on the controller", "[unit][input]") {
+  constexpr uint32_t kLeftCtrl = 224;
+  CHECK(defaults().action_of(kLeftCtrl) == Action::Sprint);
+  CHECK_FALSE(pad_element_for_key(kLeftCtrl, PadScreen::World));
+  CHECK_FALSE(pad_element_for_key(kLeftCtrl, PadScreen::List));
+  Controls c = defaults();
+  c.sneak_toggle = true;
+  CHECK(parse(write(c)) == c);
+  // A file from before the action: its key stays with who has it.
+  c = parse("[keyboard]\ndrop = [\"left_ctrl\"]\n");
+  CHECK(c.action_of(kLeftCtrl) == Action::Drop);
+  CHECK(c.keys[static_cast<size_t>(Action::Sprint)][0] == 0);
+  CHECK_FALSE(c.sneak_toggle);
+}

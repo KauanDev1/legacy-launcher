@@ -941,7 +941,9 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
   while (!done && !closed) {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
-      closed = closed || ev.type == SDL_QUIT;
+      // Alt+F4 here too: a desktop only acts on it while the window lets it have the keys.
+      const bool alt_f4 = ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F4 && (ev.key.keysym.mod & KMOD_ALT) != 0;
+      closed = closed || ev.type == SDL_QUIT || alt_f4;
       const bool of_mouse = ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP;
       host.event(ev, boxes.open());
       if (of_mouse && boxes.open()) boxes.mouse(window, ev);
@@ -951,6 +953,7 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
     SDL_WaitEventTimeout(nullptr, 5);  // until input: the mouse's motion must reach the next frame
   }
   if (closed && !done) {
+    std::fprintf(stderr, "[game] the window was closed\n");
     // The user closed the window while the guest is still running: report success and take the guest down with us.
     shutdown_and_exit(kExitOk);
   }
@@ -961,6 +964,8 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
 }  // namespace
 
 int main(int argc, char** argv) {
+  // A closed pipe (the sound server's, the terminal's) is an error to its writer, not the end of the game.
+  std::signal(SIGPIPE, SIG_IGN);
   Options opt;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -1162,6 +1167,7 @@ int main(int argc, char** argv) {
     vk.sdl_window = window;
     vk.validation = vulkan_validation();
     vk.resolution_scale = lr::gpu::vk::Scale::from_halves(static_cast<uint32_t>(picture.resolution / 360));
+    vk.fog = picture.fog;
     vk.pacing = lr::gpu::vk::pacing_for(picture.vsync, picture.fps);
     const auto share = [](int percent) { return static_cast<float>(percent) / 100.0f; };
     vk.picture = {picture.sharp_pixels,      picture.antialias,       share(picture.sharpen),
@@ -1189,7 +1195,7 @@ int main(int argc, char** argv) {
     if (!opt.headless) {
       std::fprintf(stderr, "[game] picture: %s, %dx%d, %d fps%s%s; F3 shows how the game is running, F11 fills the screen\n",
                    lr::graphics::name(picture.preset()), picture.resolution / 9 * 16, picture.resolution, picture.fps,
-                   picture.vsync ? ", vsync" : "", picture.antialias ? ", antialias" : "");
+                   picture.vsync ? ", vsync" : "", (std::string(picture.antialias ? ", antialias" : "") + (picture.fog ? "" : ", no fog")).c_str());
       g_display.start(picture.overlay);
       g_display_on = true;
     }

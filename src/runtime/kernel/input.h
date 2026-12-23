@@ -10,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -112,15 +113,26 @@ class Input {
   struct PointerMotion {
     double dx = 0, dy = 0;  // pixels the mouse moved since the last call
     bool stick = false;     // the left stick is off centre: it has the pointer
+    bool clicked = false;   // on the target (set_pointer_target), since the last call
   };
   // Called by whoever moves the guest's menu pointer, once per frame; while the calls keep coming the menu has one.
   PointerMotion take_pointer_motion();
+  // Whether the pointer is over something the guest's pointer cannot press: the left button there is `clicked`, not A.
+  void set_pointer_target(bool on);
   static constexpr std::chrono::milliseconds kPointerTimeout{250};
   // The same for the view, in pixels since the last call: called once per frame by whoever can turn the guest's camera
   // itself. The stick still follows the mouse, because the guest's tutorial waits for it; whoever turns the camera drops the
   // turn the guest makes of it while mouse_turns_view().
   PointerMotion take_view_motion();
   bool mouse_turns_view() const;
+
+  // How the player stands and walks. Called once per guest tick by whoever can set it on the player; from the first call
+  // on the sneak keys are held ones (unless Controls::sneak_toggle), before it they are the controller's button, a toggle.
+  struct Stance {
+    std::optional<bool> sneak;  // nullopt: what the guest decides
+    bool sprint = false;
+  };
+  Stance take_stance();
 
   // While on, the guest sees a controller at rest and next_diverted() has what is pressed, as in a menu: one of our own
   // dialogs is open. Turned off, the guest goes on seeing nothing until everything held then is released.
@@ -131,8 +143,8 @@ class Input {
   bool keyboard_active() const;
 
   void set_script(std::vector<ScriptedPress> script);  // connects the controller
-  // Adds a press of `element` that starts at the next swap and lasts `swaps` of them (--remote).
-  void press_next(PadElement element, uint64_t swaps);
+  // Adds a press of `element` that starts at the next swap, or `after` more, and lasts `swaps` of them (--remote).
+  void press_next(PadElement element, uint64_t swaps, uint64_t after = 0);
   void on_swap(uint64_t swaps);
 
   PadState state() const;
@@ -167,7 +179,11 @@ class Input {
   std::optional<Clock::time_point> menu_point_seen_;
   PointerMotion pointer_;
   std::optional<Clock::time_point> pointer_seen_;
+  bool pointer_target_ = false;
   PointerMotion view_;
+  std::set<uint32_t> sneak_keys_, sprint_keys_;  // held
+  bool sneaked_ = false;  // by a key, as of the last take_stance()
+  bool stance_taken_ = false;
   std::optional<Clock::time_point> mouse_seen_;  // it last moved in the world
   std::vector<ScriptedPress> script_;
   uint64_t swaps_ = 0;

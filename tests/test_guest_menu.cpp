@@ -39,6 +39,8 @@ class Interface {
   Interface& operator=(const Interface&) = delete;
 
   const uint8_t* base() const { return base_; }
+  uint8_t* base() { return base_; }
+  uint32_t get(uint32_t addr) const { return *reinterpret_cast<const be<uint32_t>*>(base_ + addr); }
   void set(uint32_t addr, uint32_t v) { *reinterpret_cast<be<uint32_t>*>(base_ + addr) = v; }
   void set(uint32_t addr, float v) { set(addr, std::bit_cast<uint32_t>(v)); }
 
@@ -85,7 +87,6 @@ class Interface {
  private:
   static constexpr size_t kSize = size_t{1} << 32;
   static constexpr uint32_t kTable = 0x4000'1000;
-  uint32_t get(uint32_t addr) const { return *reinterpret_cast<const be<uint32_t>*>(base_ + addr); }
   uint32_t take(uint32_t bytes) { return std::exchange(next_, next_ + bytes); }
   uint8_t* base_ = nullptr;
   uint32_t count_ = 0, next_ = 0x4001'0000;
@@ -229,4 +230,145 @@ TEST_CASE("a click is A where there is nothing to point at", "[unit][menu]") {
   s.ui.set(s.check.control + 0x10, 4u);
   MenuMouse mouse;
   CHECK(mouse.step(s.menu(), click(600, 300)).press == PadElement::A);
+}
+
+TEST_CASE("the pointer of an inventory goes all over the screen, and finds the tabs and the hints", "[unit][menu]") {
+  constexpr uint32_t kIcon = 0x82584A48;
+  Settings s;
+  const auto panel = s.ui.add(s.scene.element, {kControl}, 319, 115, 643, 490);
+  const auto tabs = s.ui.add(panel.element, {}, 0, 23, 1280, 200);
+  for (int i = 0; i < 8; ++i) s.ui.add(tabs.element, {kIcon, kControl}, static_cast<float>(336 + 80 * i), 131, 48, 48);
+  for (int i = 0; i < 2; ++i) s.ui.show(s.ui.add(tabs.element, {kIcon, kControl}, 705, -80, 48, 48), false);
+  const auto pointer = s.ui.add(panel.element, {kScene, kControl}, 403, 533, 42, 42);
+
+  const auto area = lr::runtime::pointer_area(s.ui.base(), pointer.handle);
+  REQUIRE(area);
+  // In the panel's coordinates, of the pointer's corner: its middle reaches every edge.
+  CHECK(area->min_x == -319 - 21);
+  CHECK(area->max_x == 1280 - 319 - 21);
+  CHECK(area->min_y == -115 - 21);
+  CHECK(area->max_y == 720 - 115 - 21);
+
+  using lr::runtime::pointer_target;
+  auto over = [&](float x, float y) { return pointer_target(s.ui.base(), pointer.handle, x - 319 - 21, y - 115 - 21); };
+  CHECK(over(345, 150).tab == 0);
+  CHECK(over(398, 150).tab == 0);  // between two pictures
+  CHECK(over(402, 120).tab == 1);
+  CHECK(over(950, 150).tab == 7);
+  CHECK_FALSE(over(970, 150).tab);
+  CHECK_FALSE(over(500, 300));
+  CHECK(over(70, 660).press == PadElement::A);
+  CHECK_FALSE(lr::runtime::pointer_area(s.ui.base(), 0));
+}
+
+TEST_CASE("a creative page starts at its first slot", "[unit][menu]") {
+  Interface ui;
+  constexpr uint32_t kContainer = 0x4100'0000, kList = 0x4100'0100, kItems = 0x4100'0204;
+  ui.set(kContainer + 0x28, kList);
+  ui.set(kList, kItems);
+  ui.set(kList + 4, 64u);
+  auto item = [&](uint32_t slot) { return ui.get(kItems + 8 * slot); };
+  for (uint32_t i = 0; i < 64; ++i) {  // 21 empty slots, 34 items, then others' slots
+    ui.set(kItems + 8 * i, i < 21 ? 0u : 0x4200'0000u + i);
+    ui.set(kItems + 8 * i + 4, 0x4300'0000u + i);
+  }
+  lr::runtime::fill_from_first_slot(ui.base(), kContainer);
+  CHECK(item(0) == 0x4200'0000u + 21);
+  CHECK(ui.get(kItems + 4) == 0x4300'0000u + 21);  // with its count
+  CHECK(item(33) == 0x4200'0000u + 54);
+  CHECK(item(34) == 0);
+  CHECK(item(54) == 0);
+  CHECK(ui.get(kItems + 8 * 34 + 4) == 0x4300'0000u);
+  CHECK(item(55) == 0x4200'0000u + 55);
+  lr::runtime::fill_from_first_slot(ui.base(), kContainer);  // again: nothing to do
+  CHECK(item(0) == 0x4200'0000u + 21);
+  ui.set(kList + 4, 20u);  // not a grid
+  ui.set(kItems, 0u);
+  lr::runtime::fill_from_first_slot(ui.base(), kContainer);
+  CHECK(item(0) == 0);
+}
+
+TEST_CASE("the mouse crafts", "[unit][menu]") {
+  constexpr uint32_t kIcon = 0x82584A48, kPicture = 0x825869A8;
+  Settings s;
+  s.ui.show(s.box, false);
+  const auto panel = s.ui.add(s.scene.element, {});
+  const auto markers = s.ui.add(panel.element, {});
+  for (int i = 0; i < 6; ++i)
+    s.ui.show(s.ui.add(markers.element, {kIcon, kControl}, 341.0f + 98.0f * static_cast<float>(i), 110, 107, 85), i == 1);
+  const auto icons = s.ui.add(panel.element, {});
+  for (int i = 0; i < 6; ++i) s.ui.add(icons.element, {kIcon, kControl}, 370.0f + 98.0f * static_cast<float>(i), 128, 48, 48);
+  const auto slots = s.ui.add(panel.element, {});
+  for (int i = 0; i < 4; ++i)  // the second one is selected
+    s.ui.add(slots.element, {kScene, kIcon, kControl}, 375.0f + 54.0f * static_cast<float>(i), 259, 46, 46);
+  s.ui.add(slots.element, {kPicture}, 411, 153, 80, 258);
+  s.ui.add(slots.element, {kScene, kIcon, kControl}, 429, 205, 46, 46);
+  s.ui.add(slots.element, {kScene, kIcon, kControl}, 429, 313, 46, 46);
+  s.ui.add(slots.element, {kPicture}, 415, 246, 72, 72);
+  const auto making = s.ui.add(panel.element, {});
+  for (int i = 0; i < 4; ++i) s.ui.add(making.element, {kScene, kIcon, kControl}, 373.0f + 48.0f * static_cast<float>(i % 2), i < 2 ? 457 : 505, 48, 48);
+  s.ui.add(making.element, {kScene, kIcon, kControl}, 523, 467, 72, 72);
+
+  REQUIRE(s.menu().crafting);
+  CHECK(s.menu().crafting->tab == 1);
+  MenuMouse mouse;
+  auto clicked = [&](float x, float y) {
+    const auto a = mouse.step(s.menu(), click(x, y));
+    CHECK_FALSE(a.focus);
+    return std::pair{a.press, a.times};
+  };
+  using Press = std::pair<std::optional<PadElement>, int>;
+  CHECK(clicked(394, 150) == Press{PadElement::LeftBumper, 1});
+  CHECK(clicked(690, 120) == Press{PadElement::RightBumper, 2});
+  CHECK(clicked(885, 150) == Press{PadElement::LeftBumper, 2});  // around
+  CHECK(clicked(492, 150) == Press{std::nullopt, 1});
+  CHECK(clicked(400, 280) == Press{PadElement::DpadLeft, 1});
+  CHECK(clicked(560, 280) == Press{PadElement::DpadRight, 2});
+  CHECK(clicked(452, 282) == Press{PadElement::A, 1});
+  CHECK(clicked(452, 225) == Press{PadElement::DpadUp, 1});
+  CHECK(clicked(452, 335) == Press{PadElement::DpadDown, 1});
+  CHECK(clicked(560, 500) == Press{PadElement::A, 1});
+  CHECK(clicked(700, 280) == Press{std::nullopt, 1});  // an empty slot
+  CHECK(clicked(240, 660) == Press{PadElement::B, 1});
+  CHECK_FALSE(mouse.step(s.menu(), at(600, 300)).focus);  // the d-pad's focus stays where it is
+}
+
+TEST_CASE("the mouse picks a skin", "[unit][menu]") {
+  constexpr uint32_t kIcon = 0x82584A48;
+  Settings s;
+  s.ui.show(s.check, false);
+  s.ui.show(s.box, false);
+  s.ui.show(s.grey, false);
+  const auto row = s.ui.add(s.scene.element, {});
+  struct {
+    float x, y, w, h;
+  } const players[] = {{23, 273, 122, 150}, {155, 254, 153, 188}, {318, 231, 192, 235}, {1135, 273, 122, 150},
+                       {972, 254, 153, 188}, {770, 231, 192, 235}, {520, 201, 240, 294}};
+  for (const auto& p : players) s.ui.add(row.element, {kScene, kIcon, kControl}, p.x, p.y, p.w, p.h);
+  const auto bar = s.ui.add(s.scene.element, {kControl}, 0, 90, 1280, 40);
+  const auto before = s.ui.add(bar.element, {kButton, kControl}, 104, 90, 348, 42);
+  const auto after = s.ui.add(bar.element, {kButton, kControl}, 828, 90, 348, 42);
+  const auto shown = s.ui.add(bar.element, {kButton, kControl}, 466, 90, 348, 42);
+  s.ui.set(before.control + 0x10, 4u);
+  s.ui.set(after.control + 0x10, 4u);
+  const auto name = s.ui.add(s.scene.element, {kControl}, 450, 524, 380, 50);
+  s.ui.focus(name);
+
+  REQUIRE(s.menu().skins);
+  MenuMouse mouse;
+  auto a = mouse.step(s.menu(), click(640, 300));
+  CHECK((a.press == PadElement::A && a.times == 1 && !a.before && !a.after && !a.focus));
+  a = mouse.step(s.menu(), click(870, 300));
+  CHECK((a.press == PadElement::DpadRight && a.times == 1));
+  a = mouse.step(s.menu(), click(80, 330));
+  CHECK((a.press == PadElement::DpadLeft && a.times == 3));
+  a = mouse.step(s.menu(), click(1000, 110));
+  CHECK((a.before == PadElement::DpadDown && a.press == PadElement::DpadRight && a.after == PadElement::DpadUp));
+  CHECK_FALSE(mouse.step(s.menu(), click(640, 110)).press);
+  CHECK_FALSE(mouse.step(s.menu(), at(640, 110)).focus);
+  s.ui.focus(shown);
+  a = mouse.step(s.menu(), click(200, 110));
+  CHECK((!a.before && a.press == PadElement::DpadLeft && a.after == PadElement::DpadUp));
+  a = mouse.step(s.menu(), click(640, 300));
+  CHECK((a.before == PadElement::DpadUp && a.press == PadElement::A));
 }

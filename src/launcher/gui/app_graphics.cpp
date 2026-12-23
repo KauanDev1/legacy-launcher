@@ -104,6 +104,12 @@ void App::draw_graphics(float footer, float room) {
 
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(6));
   widgets::text(f.strong, rgb(theme::kText), "Imagem");
+  bool clear = !graphics_.fog;
+  if (widgets::check("Tirar a névoa", clear)) {
+    graphics_.fog = !clear;
+    changed = true;
+  }
+  widgets::tooltip_for_last_item("A névoa do jogo esconde o que está longe; sem ela se vê até onde o mundo é desenhado");
   changed |= widgets::check("Suavizar serrilhado", graphics_.antialias);
   changed |= widgets::check("Pixels com borda dura ao ampliar", graphics_.sharp_pixels);
   widgets::tooltip_for_last_item("Quando a janela é maior que a resolução interna");

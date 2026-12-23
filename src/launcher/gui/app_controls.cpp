@@ -26,11 +26,11 @@ constexpr uint32_t kEsc = 41;
 
 struct Group {
   const char* title;
-  std::array<Action, 6> actions;
+  std::array<Action, 7> actions;
   size_t count;
 };
 constexpr Group kGroups[] = {
-    {"Andar", {Action::Forward, Action::Back, Action::Left, Action::Right, Action::Jump, Action::Sneak}, 6},
+    {"Andar", {Action::Forward, Action::Back, Action::Left, Action::Right, Action::Jump, Action::Sneak, Action::Sprint}, 7},
     {"Menus", {Action::Inventory, Action::Craft, Action::QuickMove, Action::Pause, Action::Players}, 5},
     {"Jogar", {Action::Attack, Action::Use, Action::Drop, Action::PreviousItem, Action::NextItem, Action::Camera}, 6},
     {"Olhar sem o mouse", {Action::LookUp, Action::LookDown, Action::LookLeft, Action::LookRight}, 4},
@@ -203,6 +203,7 @@ void App::draw_controls(float footer, float room) {
     } else {
       controls_.keys = fresh.keys;
       controls_.mouse_sensitivity = fresh.mouse_sensitivity;
+      controls_.sneak_toggle = fresh.sneak_toggle;
     }
     controls_.invert_look = fresh.invert_look;
     stop_listening();
@@ -262,6 +263,7 @@ void App::draw_keyboard_page(float height) {
       }
     }
   }
+  if (widgets::check("Agachar: apertar uma vez agacha e outra levanta, em vez de segurar", controls_.sneak_toggle)) save_controls();
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(4));
   widgets::text(f.strong, rgb(theme::kText), "Mouse");
   widgets::text(f.body, rgb(theme::kSoftText), "Sensibilidade");

@@ -7,6 +7,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <utility>
 
 #include "ppc_config.h"
 #include "ppc_context.h"
@@ -24,9 +26,13 @@ constexpr uint32_t kMenuOpen = 0x82C659A8;     // u32: 1 while player 0 has a me
 constexpr uint32_t kPointerMoved = 0x82381E1C;  // where the menus' frame routine returns to after moving the pointer
 // In the menu object: the pointer's limits, floats, in the coordinates of its panel.
 constexpr uint32_t kMinX = 0x64, kMaxX = 0x68, kMinY = 0x6C, kMaxY = 0x70;
+constexpr uint32_t kCreativeMenu = 0x8215CF28;  // the first word of the creative inventory's
 
 // The player, as the turn routine gets it: the angles in degrees, now and as of the last tick. The game draws in between.
 constexpr uint32_t kYaw = 0x88, kPitch = 0x8C, kLastYaw = 0x90, kLastPitch = 0x94;
+constexpr uint32_t kInput = 0x0C, kSneaking = 0x2E;  // in the player: its input; in that: a byte the sneak button toggles
+constexpr uint32_t kFood = 0x350;                    // u32, 0 to 20
+constexpr uint32_t kWhole = 0x138;                   // the turn routine gets a part of the player's object, this far in
 constexpr uint32_t kPlayerTurn = 0x82258A58;  // where the input's tick returns to after turning the player it controls
 
 // Main guest thread only. The player's object can go away between ticks of a world being left, so it is only good for a
@@ -41,6 +47,10 @@ std::atomic<int64_t> g_player_tick{0};      // when a tick last turned the playe
 int64_t now_ticks() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
 
 thread_local uint32_t t_menu = 0;  // the menu object whose frame routine runs
+thread_local lr::runtime::PointerTarget t_clicked;  // in it, by the mouse
+thread_local uint32_t t_container = 0;  // what the page being filled shows
+
+uint32_t load_u32(const uint8_t* base, uint32_t addr) { return *reinterpret_cast<const be<uint32_t>*>(base + addr); }
 
 float load_f32(const uint8_t* base, uint32_t addr) { return *reinterpret_cast<const be<float>*>(base + addr); }
 void add_f32(uint8_t* base, uint32_t addr, float by) {
@@ -59,6 +69,10 @@ PPC_FUNC_IMPL(__imp__sub_82372008);
 PPC_FUNC_IMPL(__imp__sub_82581268);
 PPC_FUNC_IMPL(__imp__sub_825AC558);
 PPC_FUNC_IMPL(__imp__sub_8258E238);
+PPC_FUNC_IMPL(__imp__sub_823981D0);
+PPC_FUNC_IMPL(__imp__sub_82398600);
+PPC_FUNC_IMPL(__imp__sub_82654CF8);
+PPC_FUNC_IMPL(__imp__sub_822A2DC8);
 
 // The interface's turn, once per frame: it hands the controller's presses to the focused control. The mouse goes first: what
 // it points at gets the focus, and a click is A there.
@@ -98,7 +112,15 @@ PPC_FUNC(sub_82372008) {
         call.r5.u64 = 0;
         __imp__sub_825AC558(call, base);
       }
-      if (todo.press) input.press_next(*todo.press, kPressSwaps);
+      uint64_t wait = 0;
+      auto press = [&](std::optional<lr::controls::PadElement> button) {
+        if (!button) return;
+        input.press_next(*button, kPressSwaps, wait);
+        wait += 2 * kPressSwaps;
+      };
+      press(todo.before);
+      for (int i = 0; i < todo.times; ++i) press(todo.press);
+      press(todo.after);
     }
   }
   __imp__sub_82372008(ctx, base);
@@ -108,9 +130,34 @@ PPC_FUNC(sub_82372008) {
 // finds the slot under it and writes the position back.
 PPC_FUNC(sub_82380380) {
   const uint32_t outer = t_menu;
-  t_menu = ctx.r3.u32;
+  const uint32_t menu = t_menu = ctx.r3.u32;
+  t_clicked = {};
   __imp__sub_82380380(ctx, base);
   t_menu = outer;
+  const lr::runtime::PointerTarget clicked = std::exchange(t_clicked, {});
+  if (clicked.tab && load_u32(base, menu) == kCreativeMenu) {  // (menu, tab): shows it, as LB and RB do
+    PPCContext call = ctx;
+    call.r3.u64 = menu;
+    call.r4.u64 = *clicked.tab;
+    __imp__sub_823981D0(call, base);
+  }
+  // A is what the pointer does where it is: over its hint that is nothing.
+  if (clicked.press && *clicked.press != lr::controls::PadElement::A)
+    lr::kernel::kernel().input().press_next(*clicked.press, kPressSwaps);
+}
+
+// Fills the creative inventory's grid with a page of a tab: (tab, menu, page, ...).
+PPC_FUNC(sub_82398600) {
+  t_container = 0;
+  __imp__sub_82398600(ctx, base);
+  if (const uint32_t container = std::exchange(t_container, 0)) lr::runtime::fill_from_first_slot(base, container);
+}
+
+// Puts an item in a slot: (slot, ...).
+PPC_FUNC(sub_82654CF8) {
+  constexpr uint32_t kContainer = 8;
+  t_container = load_u32(base, ctx.r3.u32 + kContainer);
+  __imp__sub_82654CF8(ctx, base);
 }
 
 // Moves an interface element: (handle, float[3]*). When it is the pointer, the mouse decides.
@@ -118,12 +165,18 @@ PPC_FUNC(sub_8257C788) {
   if (static_cast<uint32_t>(ctx.lr) == kPointerMoved && t_menu != 0) {
     static MenuPointer pointer;  // one thread runs the interface
     auto* v = reinterpret_cast<be<float>*>(base + ctx.r4.u32);
+    auto& input = lr::kernel::kernel().input();
+    const auto area = lr::runtime::pointer_area(base, ctx.r3.u32)
+                          .value_or(lr::runtime::PointerArea{load_f32(base, t_menu + kMinX), load_f32(base, t_menu + kMinY),
+                                                             load_f32(base, t_menu + kMaxX), load_f32(base, t_menu + kMaxY)});
+    const lr::kernel::Input::PointerMotion motion = input.take_pointer_motion();
     const MenuPointer::Point at =
-        pointer.move(ctx.r3.u32, {v[0], v[1]}, {load_f32(base, t_menu + kMinX), load_f32(base, t_menu + kMinY)},
-                     {load_f32(base, t_menu + kMaxX), load_f32(base, t_menu + kMaxY)},
-                     lr::kernel::kernel().input().take_pointer_motion());
+        pointer.move(ctx.r3.u32, {v[0], v[1]}, {area.min_x, area.min_y}, {area.max_x, area.max_y}, motion);
     v[0] = at.x;
     v[1] = at.y;
+    const lr::runtime::PointerTarget target = lr::runtime::pointer_target(base, ctx.r3.u32, at.x, at.y);
+    input.set_pointer_target(static_cast<bool>(target));
+    if (motion.clicked) t_clicked = target;
   }
   __imp__sub_8257C788(ctx, base);
 }
@@ -135,6 +188,15 @@ PPC_FUNC(sub_82661170) {
     g_player_seen = std::chrono::steady_clock::now();
     g_player_tick.store(g_player_seen.time_since_epoch().count(), std::memory_order_relaxed);
     if (lr::kernel::kernel().input().mouse_turns_view()) ctx.f1.f64 = ctx.f2.f64 = 0;  // done already, frame by frame
+    const lr::kernel::Input::Stance stance = lr::kernel::kernel().input().take_stance();
+    if (stance.sneak) base[load_u32(base, g_player + kInput) + kSneaking] = *stance.sneak ? 1 : 0;
+    constexpr uint32_t kTooHungry = 6;
+    if (stance.sprint && load_u32(base, g_player + kFood) > kTooHungry) {  // (player, on): what a double push of the stick does
+      PPCContext call = ctx;
+      call.r3.u64 = g_player - kWhole;
+      call.r4.u64 = 1;
+      __imp__sub_822A2DC8(call, base);
+    }
   }
   __imp__sub_82661170(ctx, base);
 }

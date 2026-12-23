@@ -46,6 +46,7 @@ constexpr Switch kSwitches[] = {
     {"sharp_pixels", &Graphics::sharp_pixels},
     {"antialias", &Graphics::antialias},
     {"fullscreen", &Graphics::fullscreen},
+    {"fog", &Graphics::fog},
 };
 
 std::string_view trim(std::string_view s) {
@@ -63,6 +64,7 @@ void Graphics::apply(Preset p) {
   if (p == Preset::Custom) return;
   Graphics fresh;  // the defaults are the console's picture: Original
   fresh.fullscreen = fullscreen;
+  fresh.fog = fog;
   fresh.overlay = overlay;
   switch (p) {
     case Preset::Performance:

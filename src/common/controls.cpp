@@ -29,6 +29,7 @@ constexpr Row kRows[] = {
     {{"right", "Andar para a direita", E::LeftRight, false}, {7, 0}, P::None},
     {{"jump", "Pular", E::A, true}, {44, 0}, P::A},
     {{"sneak", "Agachar", E::RightStick, true}, {225, kMouseMiddle}, P::RightStick},
+    {{"sprint", "Correr", E::LeftStick, false}, {224, 0}, P::None},
     {{"attack", "Minerar e atacar", E::RightTrigger, true}, {kMouseLeft, 18}, P::RightTrigger},
     {{"use", "Colocar e usar", E::LeftTrigger, true}, {kMouseRight, 24}, P::LeftTrigger},
     {{"inventory", "Inventário", E::Y, true}, {8, 0}, P::Y},
@@ -279,7 +280,7 @@ std::string write(const Controls& c) {
   char number[32];
   std::snprintf(number, sizeof number, "%.2f", static_cast<double>(c.mouse_sensitivity));
   out += std::string("\n[options]\nmouse_sensitivity = ") + number + "\ninvert_look = " + (c.invert_look ? "true" : "false") +
-         "\nswap_sticks = " + (c.swap_sticks ? "true" : "false") + "\n";
+         "\nswap_sticks = " + (c.swap_sticks ? "true" : "false") + "\nsneak_toggle = " + (c.sneak_toggle ? "true" : "false") + "\n";
   if (!c.mappings.empty()) out += "\n[mappings]\n";
   for (const auto& [guid, mapping] : c.mappings) out += "\"" + guid + "\" = \"" + mapping + "\"\n";
   return out;
@@ -288,6 +289,7 @@ std::string write(const Controls& c) {
 Controls parse(std::string_view text) {
   Controls c = defaults();
   std::string section;
+  std::array<bool, kActions> given{};
   while (!text.empty()) {
     const size_t end = text.find('\n');
     const std::string_view line = trim(text.substr(0, end));
@@ -304,6 +306,7 @@ Controls parse(std::string_view text) {
       const int action = action_by_id(name);
       if (action < 0 || value.size() < 2 || value.front() != '[' || value.back() != ']') continue;
       auto& keys = c.keys[static_cast<size_t>(action)];
+      given[static_cast<size_t>(action)] = true;
       keys = {};
       std::string_view list = value.substr(1, value.size() - 2);
       for (size_t slot = 0; slot < keys.size() && !list.empty();) {
@@ -324,10 +327,16 @@ Controls parse(std::string_view text) {
       }
       if (name == "invert_look") c.invert_look = value == "true";
       if (name == "swap_sticks") c.swap_sticks = value == "true";
+      if (name == "sneak_toggle") c.sneak_toggle = value == "true";
     } else if (section == "mappings") {
       c.mappings[std::string(name)] = unquote(value);
     }
   }
+  // An action the file does not know (it is from before it) does not take a key the player gave to another.
+  for (size_t i = 0; i < given.size(); ++i)
+    for (uint32_t& key : c.keys[i])
+      for (size_t other = 0; other < given.size() && !given[i]; ++other)
+        if (given[other] && std::ranges::find(c.keys[other], key) != c.keys[other].end()) key = 0;
   return c;
 }
 

@@ -112,7 +112,7 @@ std::optional<PadElement> pad_element_for_key(uint32_t key, PadScreen screen, bo
     if (action == Action::Inventory || action == Action::Pause) return E::B;  // closes what it opened
     if (is_quick_modifier(key, controls)) return std::nullopt;
   }
-  if (action) return controls::info(*action).element;
+  if (action && !controls::has_no_button(*action)) return controls::info(*action).element;
   switch (key) {
     case kEnter: return E::A;
     case kBackspace: return E::B;
@@ -205,8 +205,24 @@ void Input::key(uint32_t scancode, bool down) {
       return;
     }
   }
+  if (!down) {
+    sneak_keys_.erase(scancode);
+    sprint_keys_.erase(scancode);
+  }
   if (down) {
     if (keys_.contains(scancode)) return;  // the host's key repeat
+    if (scancode == kMouseLeft && pointer_target_ && screen_locked() == PadScreen::Pointer) {
+      pointer_.clicked = true;
+      return;
+    }
+    if (screen_locked() == PadScreen::World) {
+      const auto action = controls_.action_of(scancode);
+      if (action == controls::Action::Sprint) sprint_keys_.insert(scancode);
+      if (action == controls::Action::Sneak && !controls_.sneak_toggle && stance_taken_) {
+        sneak_keys_.insert(scancode);
+        return;
+      }
+    }
     const auto e = pad_element_for_key(scancode, screen_locked(), shift_, controls_);
     if (!e) return;
     keys_.emplace(scancode, *e);
@@ -240,6 +256,8 @@ std::optional<PadElement> Input::next_diverted() {
 void Input::release_all() {
   std::lock_guard lock(mutex_);
   keys_.clear();
+  sneak_keys_.clear();
+  sprint_keys_.clear();
   shift_ = false;
   mouse_.clear();
   pointer_ = view_ = {};
@@ -330,6 +348,22 @@ Input::PointerMotion Input::take_pointer_motion() {
   return m;
 }
 
+void Input::set_pointer_target(bool on) {
+  std::lock_guard lock(mutex_);
+  pointer_target_ = on;
+}
+
+Input::Stance Input::take_stance() {
+  std::lock_guard lock(mutex_);
+  stance_taken_ = true;
+  Stance s;
+  const bool sneak = !sneak_keys_.empty();
+  if (std::exchange(sneaked_, sneak) || sneak) s.sneak = sneak;
+  constexpr int kForward = 16384;
+  s.sprint = !sprint_keys_.empty() && state_.ly > kForward;
+  return s;
+}
+
 Input::PointerMotion Input::take_view_motion() {
   std::lock_guard lock(mutex_);
   PointerMotion m = std::exchange(view_, {});
@@ -390,9 +424,9 @@ void Input::set_script(std::vector<ScriptedPress> script) {
   connected_ = true;
 }
 
-void Input::press_next(PadElement element, uint64_t swaps) {
+void Input::press_next(PadElement element, uint64_t swaps, uint64_t after) {
   std::lock_guard lock(mutex_);
-  script_.push_back({swaps_ + 1, element, swaps});
+  script_.push_back({swaps_ + 1 + after, element, swaps});
   connected_ = true;
 }
 
@@ -403,6 +437,7 @@ void Input::on_swap(uint64_t swaps) {
   scripted_ = 0;
   for (const ScriptedPress& p : script_)
     if (swaps >= p.swap && swaps - p.swap < p.duration) scripted_ |= bit(p.element);
+  std::erase_if(script_, [&](const ScriptedPress& p) { return swaps >= p.swap && swaps - p.swap >= p.duration; });
   refresh();
 }
 

@@ -28,7 +28,7 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 **Skins do jogador** (2026-12-23): o launcher importa skins (botão da camiseta, `src/common/skins.*`, `app_skins.cpp`) e o jogo
 as mostra em **Alterar Skin**, aba **Minhas Skins** (`src/runtime/kernel/skin_package.*`,
 `docs/reverse-engineering/skin-packs.md`). Conferido no jogo com `tools/play.sh`: a skin aparece no menu, é escolhida, é
-vestida (braço e boneco do inventário) e continua escolhida depois de reiniciar. O mouse não clica na tela de skins do jogo. Ficam de fora: capas, a segunda camada
+vestida (braço e boneco do inventário) e continua escolhida depois de reiniciar. O mouse também escolhe nessa tela. Ficam de fora: capas, a segunda camada
 dos membros esquerdos e braços finos de verdade (são alargados). O seletor de arquivo real (`zenity`/`kdialog`) não foi
 aberto nos testes, que usaram um substituto sem janela.
 
@@ -43,10 +43,18 @@ título". Falta, em ordem de valor:
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
 - launcher: o logo é um bloco com rosto, escolhido em **Personalização** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
   troca teclas e botões (`src/common/controls.*`); falta o volume nas opções;
-- no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
-- na tela de **criar itens** o clique vale A no item já selecionado: os quadros dela não são controles da interface;
 - experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),
   sem vibração.
+
+**Inventários, corrida e névoa** (2026-12-23): o ponteiro dos inventários anda pela tela inteira, as abas do criativo e as dicas
+do rodapé respondem ao clique, as páginas do criativo começam no primeiro espaço e dá para criar itens com o mouse. Agachar vale
+enquanto a tecla está apertada, há uma tecla de **correr** e a opção **Tirar a névoa** (`docs/reverse-engineering/title-hooks.md`).
+Alt+F4 fecha o jogo.
+
+**Queda ao criar um mundo** (aberto): voltou a acontecer com o dono em 2026-12-23, logo depois do aviso do modo Criativo, sem
+nenhuma mensagem do jogo. Não foi reproduzida em dez tentativas. Um processo que some assim foi morto por um sinal (palpite); o
+jogo agora ignora SIGPIPE, um dos candidatos, e o launcher escreve no fim de `work/logs/game.log` como o jogo terminou (código ou
+sinal): é a primeira coisa a olhar se acontecer de novo.
 
 **Mouse nos menus** (2026-12-23): uma cruz nossa aparece desde a abertura e escolhe botões, linhas, caixas, barras e dicas do rodapé
 (`src/runtime/guest_menu.*`, `title_hooks.cpp`, `docs/reverse-engineering/title-hooks.md`). Nada muda nos arquivos do jogo; os endereços são
