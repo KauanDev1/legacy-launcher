@@ -503,6 +503,10 @@ struct DrawPath::Impl {
   uint64_t bound_generation = 0;  // the stream generation whose command buffer has our descriptor sets bound
   uint64_t bound_transfers = 0;  // Edram::transfers() then: a transfer since has replaced our sets and pipeline
   VkPipeline bound_pipeline = VK_NULL_HANDLE;
+  // The last draw's pipeline and its key: most draws repeat the state, and comparing one key is cheaper than the
+  // cache's maps.
+  PipelineKey last_key;
+  VkPipeline last_pipeline = VK_NULL_HANDLE;
   DrawStats stats;
   std::set<std::string> warned;
 
@@ -833,9 +837,14 @@ struct DrawPath::Impl {
 
     // The pipeline.
     PipelineKey key = pipeline_key(regs, shaders, ps, p, indices.restart, pass_key, first, depth != nullptr);
-    LR_TRY(pipelines->add_shader(shaders.vs_key, *shaders.vs));
-    if (ps) LR_TRY(pipelines->add_shader(shaders.ps_key, *ps));
-    LR_TRY_ASSIGN(pipeline, pipelines->get(key));
+    if (last_pipeline == VK_NULL_HANDLE || key != last_key) {
+      LR_TRY(pipelines->add_shader(shaders.vs_key, *shaders.vs));
+      if (ps) LR_TRY(pipelines->add_shader(shaders.ps_key, *ps));
+      LR_TRY_ASSIGN(found, pipelines->get(key));
+      last_key = key;
+      last_pipeline = found;
+    }
+    const VkPipeline pipeline = last_pipeline;
     LR_TRY_ASSIGN(pass, pipelines->render_pass(pass_key));
     LR_TRY_ASSIGN(fb, framebuffer(pass, views, extent));
 

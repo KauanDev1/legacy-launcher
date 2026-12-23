@@ -424,3 +424,13 @@ Formato: o quê, por quê, custo se estiver errada.
 - Custo se errado: um dispositivo perdido durante a apresentação só é notado no swap seguinte; o processo continua
   saindo com 5.
 
+### M24. Tradução de endereço físico sem lock e pipeline repetido (desempenho, 2026-12-23)
+- O quê: o `PhysicalHeap` responde `guest_from_physical` e `physical_allocation_end` de uma tabela por página lida sem
+  lock; o desenho reaproveita o pipeline do draw anterior quando a chave é igual; os interpoladores referenciados pelo
+  PS são consultados uma vez por `IM_LOAD`.
+- Por quê: um perfil por amostragem da thread da GPU mostrou 12% em `guest_from_physical` (mutex e duas buscas em
+  `std::map`, três vezes por vertex fetch de cada um dos 1 900 draws) e cerca de 3% comparando chaves de pipeline.
+  Medido com a mesma carga, em duas rodadas alternadas: 32 para 42 a 45 quadros por segundo.
+- Custo se errado: 1 MiB a mais; uma leitura concorrente com uma liberação vê a página como estava ou já liberada, como
+  antes com o lock.
+

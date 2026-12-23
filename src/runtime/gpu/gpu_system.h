@@ -215,6 +215,7 @@ class GpuSystem {
     bool loaded = false;
     uint64_t hash = 0;
     uint32_t dwords = 0;
+    uint32_t inputs = 0;  // ShaderCache::referenced_interpolators, looked up once per load
   };
   Active active_[2];  // by ShaderStage
   mutable std::mutex shader_mutex_;

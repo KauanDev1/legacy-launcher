@@ -132,7 +132,9 @@ Os cinco últimos valores são constantes que o `GraphicsSystem::ReadRegister` d
 
 `PhysicalHeap::guest_from_physical(phys)` converte um endereço físico no endereço de vista da alocação dona da
 página (linear dentro da alocação; `nullopt` se não alocado). Cada página física pertence a uma única vista
-(decisão do M2), então a resposta não é ambígua; na vista `0xE0` vale o deslocamento de `0x1000`.
+(decisão do M2), então a resposta não é ambígua; na vista `0xE0` vale o deslocamento de `0x1000`. Essa conversão e a
+do fim da alocação (`physical_allocation_end`) são feitas várias vezes por draw, então leem sem lock uma tabela com uma
+entrada atômica por página de 4 KiB, escrita sob o mutex do heap (ADR 0005 M24).
 `Kernel::gpu_memory_access()` monta o `gpu::MemoryAccess` do processador de comandos sobre essa conversão.
 
 **Modo estrito** (`--strict-memory`): no `init_kernel` os dois heaps virtuais e o de pilhas ficam `PROT_NONE`

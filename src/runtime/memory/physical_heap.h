@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -48,7 +49,8 @@ class PhysicalHeap {
   uint32_t used_pages() const;
   // View address of the allocation that owns physical address `phys` (the exact byte: view base of the allocation
   // + offset inside it, linear across the whole allocation); nullopt when the page is unallocated or phys is
-  // outside the 512 MiB. The answer is the allocation's own view (the other views alias the same bytes). The GPU uses this.
+  // outside the 512 MiB. The answer is the allocation's own view (the other views alias the same bytes). The GPU uses
+  // this and the next one several times per draw: they read pages_ without taking the lock.
   std::optional<uint32_t> guest_from_physical(uint32_t phys) const;
   // Physical address one past the last byte of the allocation that owns `phys`; nullopt when the page is
   // unallocated or phys is outside the 512 MiB. Bounds GPU writes (EDRAM resolves) to one allocation.
@@ -60,10 +62,14 @@ class PhysicalHeap {
     uint32_t first_page;  // 4 KiB page index in physical space
   };
 
+  void set_pages(uint32_t first_page, uint32_t bytes, uint32_t guest_address);
+
   mutable std::mutex mu_;
   std::vector<uint8_t> used_;         // one entry per 4 KiB physical page
   std::map<uint32_t, Alloc> allocs_;  // keyed by guest address
-  std::map<uint32_t, uint32_t> by_phys_;  // first physical byte of each allocation -> its guest address
+  // One entry per 4 KiB physical page: 0 when unallocated, else the guest address of the page's first byte (high half)
+  // and the physical end of its allocation (low half; a guest address of 0 is in no view). Written under mu_.
+  std::vector<std::atomic<uint64_t>> pages_;
 };
 
 }  // namespace lr::runtime
