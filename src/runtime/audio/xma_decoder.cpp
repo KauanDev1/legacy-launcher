@@ -126,12 +126,13 @@ void XmaDecoder::clear(uint32_t index) {
   std::lock_guard<std::mutex> lock(s.mutex);
   reset_locked(s);
   uint8_t* const memory = context_memory(index);
-  XmaContext c = XmaContext::load(memory);
+  const XmaContext loaded = XmaContext::load(memory);
+  XmaContext c = loaded;
   c.input_valid[0] = c.input_valid[1] = false;
   c.output_valid = false;
   c.read_offset = 0;
   c.output_write_offset = 0;
-  c.store_state(memory);
+  c.store_state(memory, loaded);
 }
 
 void XmaDecoder::kick(uint32_t index) {
@@ -206,7 +207,8 @@ bool XmaDecoder::next_frame_locked(State& s, XmaContext& c) {
 }
 
 void XmaDecoder::decode_locked(State& s, uint8_t* context) {
-  XmaContext c = XmaContext::load(context);
+  const XmaContext loaded = XmaContext::load(context);
+  XmaContext c = loaded;
   const uint32_t channels = c.stereo ? 2 : 1;
   const uint64_t ring_bytes = uint64_t{c.output_blocks} * kBlockBytes;
   if (!c.output_valid || c.output_blocks < channels || c.output_address == 0 ||
@@ -247,7 +249,7 @@ void XmaDecoder::decode_locked(State& s, uint8_t* context) {
   }
   c.output_write_offset = write;
   if (wrote && write == read) c.output_valid = false;
-  c.store_state(context);
+  c.store_state(context, loaded);
   s.wrote = true;
   s.write_offset = c.output_write_offset;
   s.output_address = c.output_address;

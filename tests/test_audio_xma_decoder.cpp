@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -33,6 +34,7 @@ constexpr uint32_t kArray = 0xA0100000, kArrayPhysical = 0x00100000;
 constexpr uint32_t kInput0 = 0x00200000, kInput1 = 0x00300000, kRing = 0x00400000;
 
 int g_decoders = 0;
+std::function<void()> g_during_decode;  // what a guest thread does while the decoder works
 
 // Left channel: id / 1000 in every sample; right: -id / 1000.
 class IdDecoder final : public FrameDecoder {
@@ -41,6 +43,7 @@ class IdDecoder final : public FrameDecoder {
   bool decode(std::span<const uint8_t> frame, uint32_t, XmaPcm& out) override {
     const uint32_t id = get_bits(frame.data(), 15, 16);
     out = XmaPcm{};
+    if (g_during_decode) g_during_decode();
     if (id == 666) return false;
     for (uint32_t c = 0; c < channels_; ++c) out.samples[c].fill((c == 0 ? 1.0f : -1.0f) * id / 1000.0f);
     return true;
@@ -64,6 +67,7 @@ struct Rig {
 
   Rig() {
     g_decoders = 0;
+    g_during_decode = nullptr;
     xma.set_backend(std::make_unique<IdBackend>());
     xma.set_context_array(kArray, kArrayPhysical);
     context = xma.allocate().value();
@@ -238,6 +242,34 @@ TEST_CASE("refilling buffer 0 keeps the decoder; a rewritten output ring drops i
   r.kick();
   CHECK(g_decoders == 2);
   CHECK(r.sample(0, 0) == pcm(100));
+}
+
+// The title writes its context without locking it: what it changes while a kick is decoding must survive the write
+// back of what the decoder changed.
+TEST_CASE("fields the title writes during a decode are kept", "[unit][audio][xma]") {
+  Rig r;
+  XmaContext c = r.prepare(xma_packets(frames(1, 12)), 31);
+  c.loop_count = 255;
+  c.loop_start = 32;
+  c.loop_end = 32 + 100 * 3000;  // never reached
+  r.store(c);
+  g_during_decode = [&r] {
+    g_during_decode = nullptr;
+    XmaContext x = r.load();
+    x.input_address[1] = kInput1;
+    x.input_packets[1] = 2;
+    x.input_valid[1] = true;  // the second buffer handed over
+    x.loop_count = 0;         // and the loop ended
+    x.output_read_offset = 3;
+    r.store(x);
+  };
+  r.kick();
+  c = r.load();
+  CHECK(c.input_valid[1]);
+  CHECK(c.loop_count == 0);
+  CHECK(c.output_read_offset == 3);
+  CHECK(c.output_write_offset == 0);  // 31 blocks: full again at the offset it started from
+  CHECK_FALSE(c.output_valid);
 }
 
 TEST_CASE("a loop goes back from its last frame", "[unit][audio][xma]") {

@@ -60,12 +60,16 @@ std::optional<uint32_t> AudioDriver::register_client(uint32_t callback, uint32_t
   if (word == 0) return std::nullopt;
   *kernel_.memory().translate<runtime::be<uint32_t>>(word) = argument;
   std::lock_guard<std::mutex> lock(mutex_);
-  const auto it = std::find_if(clients_.begin(), clients_.end(), [](const Client& c) { return !c.used; });
+  const auto it =
+      std::find_if(clients_.begin(), clients_.end(), [](const Client& c) { return !c.used && !c.closing; });
   if (it == clients_.end() || (enabled_ && !start_thread_locked())) {
     kernel_.pool_free(word);
     return std::nullopt;
   }
-  *it = Client{true, callback, word, {}};
+  *it = Client{};
+  it->used = true;
+  it->callback = callback;
+  it->argument_word = word;
   if (enabled_) {
     ever_registered_ = true;
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -80,6 +84,7 @@ bool AudioDriver::unregister_client(uint32_t handle) {
   std::unique_lock<std::mutex> lock(mutex_);
   if (index >= kMaxClients || !clients_[index].used) return false;
   clients_[index].used = false;
+  clients_[index].closing = true;  // the wait below lets go of the lock: nobody else may take the slot meanwhile
   // Waits for a running callback, but not forever: the caller may hold a lock that callback is waiting for.
   const bool idle = current_thread() == guest_thread_.get() ||
                     idle_cv_.wait_for(lock, kUnregisterWait, [&] { return running_callback_ != index; });

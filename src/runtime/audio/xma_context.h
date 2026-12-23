@@ -33,9 +33,10 @@ struct XmaContext {
   }
 
   static XmaContext load(const uint8_t* context);
-  // Writes back the fields the hardware changes (read position, current buffer, input buffers given up, loop count,
-  // output write offset and validity), each word read again so nothing else in it is touched.
-  void store_state(uint8_t* context) const;
+  // Writes back what the hardware changed since `loaded` (read position, current buffer, input buffers given up,
+  // loop count, output write offset and validity): only the fields that differ, merged into each word atomically, so
+  // what the title wrote meanwhile stays.
+  void store_state(uint8_t* context, const XmaContext& loaded) const;
   // Writes every field (tests and the context's initial state).
   void store_all(uint8_t* context) const;
 };

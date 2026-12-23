@@ -86,6 +86,7 @@ class AudioDriver {
  private:
   struct Client {
     bool used = false;
+    bool closing = false;  // being unregistered: not used any more, and not free yet
     uint32_t callback = 0;
     uint32_t argument_word = 0;  // guest address of the word holding the argument
     std::deque<audio::StereoFrame> queue;

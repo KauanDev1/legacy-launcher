@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "runtime/audio/xma_context.h"
 
+#include <atomic>
 #include <cstring>
 
 namespace lr::audio {
@@ -49,16 +50,36 @@ XmaContext XmaContext::load(const uint8_t* c) {
   return x;
 }
 
-void XmaContext::store_state(uint8_t* c) const {
-  uint32_t w0 = word(c, 0);
-  w0 = put(w0, 12, 8, loop_count);
-  w0 = put(w0, 20, 1, input_valid[0]);
-  w0 = put(w0, 21, 1, input_valid[1]);
-  w0 = put(w0, 27, 5, output_write_offset);
-  set_word(c, 0, w0);
-  set_word(c, 1, put(word(c, 1), 31, 1, output_valid));
-  set_word(c, 2, put(word(c, 2), 0, 26, read_offset));
-  set_word(c, 4, put(word(c, 4), 31, 1, current_buffer));
+void XmaContext::store_state(uint8_t* c, const XmaContext& loaded) const {
+  // Replaces the bits of `mask` in big-endian word i with those of `bits`.
+  auto merge = [c](int i, uint32_t mask, uint32_t bits) {
+    if (mask == 0) return;
+    std::atomic_ref<uint32_t> word(*reinterpret_cast<uint32_t*>(c + 4 * i));
+    uint32_t old = word.load();
+    while (!word.compare_exchange_weak(
+        old, __builtin_bswap32((__builtin_bswap32(old) & ~mask) | (bits & mask)))) {
+    }
+  };
+  uint32_t mask = 0, bits = 0;
+  auto change = [&mask, &bits](uint32_t at, uint32_t width, uint32_t was, uint32_t now) {
+    if (was == now) return;
+    mask = put(mask, at, width, ~0u);
+    bits = put(bits, at, width, now);
+  };
+  change(12, 8, loaded.loop_count, loop_count);
+  change(20, 1, loaded.input_valid[0], input_valid[0]);
+  change(21, 1, loaded.input_valid[1], input_valid[1]);
+  change(27, 5, loaded.output_write_offset, output_write_offset);
+  merge(0, mask, bits);
+  mask = bits = 0;
+  change(31, 1, loaded.output_valid, output_valid);
+  merge(1, mask, bits);
+  mask = bits = 0;
+  change(0, 26, loaded.read_offset, read_offset);
+  merge(2, mask, bits);
+  mask = bits = 0;
+  change(31, 1, loaded.current_buffer, current_buffer);
+  merge(4, mask, bits);
 }
 
 void XmaContext::store_all(uint8_t* c) const {

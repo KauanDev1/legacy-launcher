@@ -1458,7 +1458,8 @@ endereço físico, bit de válido, buffer atual, posição em bits), laço (cont
 bits), anel de saída (blocos de 256 bytes de PCM 16 bits big-endian, estéreo intercalado; offsets de escrita e
 leitura; bit de válido), `subframe_decode_count`, taxa (24/32/44,1/48 kHz) e estéreo. O decodificador só altera a
 posição, o buffer atual, os bits de válido dos buffers consumidos, a contagem do laço, o offset de escrita e o bit de
-válido da saída (zerado quando o anel enche).
+válido da saída (zerado quando o anel enche); grava só os campos que mudou, com compare-and-swap por palavra, porque o
+jogo escreve o contexto sem lock enquanto outra thread decodifica.
 
 **Fluxo** (`xma_stream.h`): cabeçalho de 32 bits por pacote (quadros que começam nele, offset do primeiro, metadados,
 pacotes de outros fluxos a pular); quadros com o próprio tamanho em 15 bits, que podem atravessar pacotes e buffers.

@@ -217,6 +217,30 @@ TEST_CASE("unregistering never waits forever for a callback", "[unit][kernel][au
   releaser.join();
 }
 
+TEST_CASE("a client registered while another is unregistering survives it", "[unit][kernel][audio]") {
+  KernelFixture f;
+  std::atomic<bool> entered{false}, release{false};
+  std::atomic<uint32_t> second_calls{0};
+  g_callback = [&](uint32_t arg_ptr) {
+    if (*f.mem.translate<be<uint32_t>>(arg_ptr) == 2) {
+      ++second_calls;
+      return;
+    }
+    entered = true;
+    while (!release) std::this_thread::sleep_for(1ms);
+  };
+  const uint32_t first = register_client(f, 1);
+  REQUIRE(wait_until([&] { return entered.load(); }));
+  std::thread unregistering([&] { CHECK(kernel().audio().unregister_client(first)); });
+  std::this_thread::sleep_for(20ms);  // inside its wait for the callback
+  const uint32_t second = register_client(f, 2);
+  CHECK(second != first);
+  release = true;
+  unregistering.join();
+  REQUIRE(wait_until([&] { return second_calls >= 3; }));
+  CHECK(kernel().audio().unregister_client(second));
+}
+
 TEST_CASE("a disabled driver takes clients and never calls them", "[unit][kernel][audio]") {
   KernelFixture f;
   kernel().audio().set_enabled(false);
