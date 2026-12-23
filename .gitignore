@@ -15,6 +15,15 @@ generated/
 ppc_recomp.*.cpp
 ppc_func_mapping.cpp
 ppc_config.h
+# Captures of the running game (tools/play.sh, --screenshot, --audio-wav) and dumps; our own images live in docs/assets
+# and packaging
+*.wav
+*.bin
+*.spv
+*.png
+*.bmp
+!docs/assets/*.png
+!packaging/appimage/*.png
 
 # --- Build artifacts --------------------------------------------------------
 # AppImage packaging: pinned downloads, toolchain builds, AppDir and the AppImage itself
