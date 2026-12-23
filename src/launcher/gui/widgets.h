@@ -35,11 +35,6 @@ void card_title(const char* title, const char* right_note = nullptr);
 ImVec2 status_pill_size(StatusPill pill);
 void status_pill(StatusPill pill, ImVec2 top_left);
 
-// The app mark: a rounded green tile with an isometric block, `size` (scaled px) square at `top_left`.
-void logo_mark(ImVec2 top_left, float size);
-// Isometric block (the mark's glyph) of nominal `size` centred near `c`, one colour per visible face.
-void iso_block(ImDrawList* dl, ImVec2 c, float size, ImU32 top_col, ImU32 left_col, ImU32 right_col);
-
 // Drop-zone field of `size` (scaled) at the cursor: dashed rounded outline, `primary` text (large) and `secondary`
 // (muted, may be empty) centred. `secondary_color` colours the secondary line. Returns true when clicked
 // (only when `clickable`).

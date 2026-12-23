@@ -12,6 +12,19 @@ ISO do jogo, clique em **Instalar** e, quando todas as etapas estiverem concluí
   (o botão só aparece se um dos dois estiver instalado);
 - ou clique em **Digitar caminho** e digite o caminho completo (Enter confirma, Esc desfaz).
 
+## Personalizar o logo
+
+O logo é um bloco com rosto e o nome cortado nos mesmos materiais; o padrão é a grama com boca de fogo. **Personalizar**, no
+topo, troca o bloco (18) e o rosto (4). A escolha vale na hora para o launcher, o ícone da janela, o ícone do jogo (da
+próxima vez que ele abrir pelo launcher) e o atalho, e fica em `~/.config/legacyrecomp/launcher.toml`.
+
+**Criar atalho no menu** grava `~/.local/share/applications/legacyrecomp.desktop` e o ícone em
+`~/.local/share/icons/hicolor/256x256/apps/`. No Wayland é por esse atalho que a janela ganha o ícone. O atalho aponta para o
+executável em uso (ou para o AppImage); se ele mudar de lugar, clique de novo.
+
+Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo de imagem e sem nada do jogo.
+`legacyrecomp-gui --export-brand <pasta>` gera `packaging/appimage/legacyrecomp.png` e `docs/assets/banner.svg`.
+
 ## Opções de linha de comando
 
 | Opção | Efeito |
@@ -19,6 +32,8 @@ ISO do jogo, clique em **Instalar** e, quando todas as etapas estiverem concluí
 | `--root <pasta>` | Pasta de dados. Padrão: `$LEGACYRECOMP_ROOT`, senão `$XDG_DATA_HOME/legacyrecomp` (ou `~/.local/share/legacyrecomp`). |
 | `--iso <arquivo>` | Preenche a ISO. |
 | `--install` | Começa a instalação ao abrir. |
+| `--customize` | Abre na personalização do logo. |
+| `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |
 
 Exemplo: `legacyrecomp-gui --iso ~/Jogos/minecraft.iso --install`.

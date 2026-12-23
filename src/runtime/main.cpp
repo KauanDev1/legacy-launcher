@@ -471,6 +471,9 @@ bool glue_has_function(uint32_t fn) {
 // handlers stay off: the exit signals belong to the watcher thread.
 SDL_Window* create_window(bool vulkan) {
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+  // The launcher's application id, whose menu entry gives the window its icon on Wayland.
+  for (const char* name : {"SDL_APP_ID", "SDL_VIDEO_WAYLAND_WMCLASS", "SDL_VIDEO_X11_WMCLASS"})
+    setenv(name, "legacyrecomp", 0);
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
     std::fprintf(stderr, "error: SDL_Init failed: %s (use --headless to run without a window)\n", SDL_GetError());
     return nullptr;
@@ -482,6 +485,12 @@ SDL_Window* create_window(bool vulkan) {
     SDL_Quit();
     return nullptr;
   }
+  // The icon chosen in the launcher (a BMP it wrote).
+  if (const char* icon = std::getenv("LEGACYRECOMP_ICON"); icon && *icon)
+    if (SDL_Surface* s = SDL_LoadBMP(icon)) {
+      SDL_SetWindowIcon(win, s);
+      SDL_FreeSurface(s);
+    }
   return win;
 }
 

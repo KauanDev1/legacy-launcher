@@ -34,6 +34,9 @@ título". Falta, em ordem de valor:
   CPU na thread da GPU, cerca de 15 ms para 1 900 desenhos (cópia de 17 MiB de vértices por quadro, gravação no driver,
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
+- launcher: o logo é um bloco com rosto, escolhido em **Personalizar** (`src/launcher/gui/brand.*`, `docs/gui.md`); faltam
+  volume, tela cheia e troca de teclas nas opções;
+- no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
 - defeitos visuais: o controle deslizante de dificuldade mais largo
   que o painel;
 - experimentar um controle físico de verdade (o código existe, com vibração, mas nunca viu um aparelho).

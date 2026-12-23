@@ -5,6 +5,8 @@
 #include <atomic>
 #include <deque>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -12,6 +14,8 @@
 #include <thread>
 #include <vector>
 
+#include "imgui.h"
+#include "launcher/gui/brand.h"
 #include "launcher/gui/queue_sink.h"
 #include "launcher/gui/ui_model.h"
 #include "pipeline/types.h"
@@ -25,6 +29,11 @@ class App {
   struct Settings {
     std::filesystem::path root;
     std::filesystem::path iso;  // prefilled ISO field
+    // The logo (brand.h): its settings file, $XDG_DATA_HOME for the menu entry, and the program that entry runs.
+    std::filesystem::path brand_file, data_home, executable;
+    std::function<ImTextureID(const brand::Image&)> make_texture;  // sampled without smoothing; freed by the caller
+    std::function<void(const brand::Image&)> set_icon;             // the window's, and the game's from then on
+    bool customize = false;                                        // start with the customization open
   };
 
   explicit App(Settings settings);
@@ -71,8 +80,19 @@ class App {
   void draw_install_card(float height);
   void draw_play_card(float height);
   void draw_log_panel(float height);
+  void draw_customize();  // the "Personalizar" dialog
+
+  // The logo.
+  void choose(brand::Choice choice);
+  void draw_block(ImDrawList* dl, brand::Choice choice, ImVec2 top_left, float size, ImU32 tint = IM_COL32_WHITE);
+  void draw_wordmark(ImDrawList* dl, int block, ImVec2 top_left, float height);
 
   Settings settings_;
+  brand::Choice brand_;
+  std::map<int, ImTextureID> block_textures_, wordmark_textures_;  // made when first drawn
+  bool open_customize_ = false;
+  std::string brand_status_;
+  bool brand_failed_ = false;
   std::array<char, 1024> iso_buf_{};
   std::vector<StageRow> stages_;
   std::deque<LogLine> log_;

@@ -291,27 +291,6 @@ void status_pill(StatusPill pill, ImVec2 top_left) {
             label);
 }
 
-void logo_mark(ImVec2 p, float size) {
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  const ImVec2 end(p.x + size, p.y + size);
-  const int vtx0 = dl->VtxBuffer.Size;
-  dl->AddRectFilled(p, end, rgb(theme::kAccent), size * 0.26f);
-  ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, vtx0, dl->VtxBuffer.Size, p, end, rgb(theme::kAccent),
-                                                rgb(theme::kAccentPressed));
-  iso_block(dl, ImVec2(p.x + size * 0.5f, p.y + size * 0.53f), size, rgb(0xFFFFFF, 235), rgb(theme::kOnAccent, 215),
-            rgb(theme::kOnAccent, 150));
-}
-
-void iso_block(ImDrawList* dl, ImVec2 c, float size, ImU32 top_col, ImU32 left_col, ImU32 right_col) {
-  const float w = size * 0.27f, h = size * 0.155f, d = size * 0.30f;
-  const ImVec2 top(c.x, c.y - h * 2.0f), l(c.x - w, c.y - h), r(c.x + w, c.y - h), mid(c.x, c.y);
-  const ImVec2 lb(l.x, l.y + d), rb(r.x, r.y + d), mb(mid.x, mid.y + d);
-  const ImVec2 top_face[4] = {top, r, mid, l}, left_face[4] = {l, mid, mb, lb}, right_face[4] = {mid, r, rb, mb};
-  dl->AddConvexPolyFilled(top_face, 4, top_col);
-  dl->AddConvexPolyFilled(left_face, 4, left_col);
-  dl->AddConvexPolyFilled(right_face, 4, right_col);
-}
-
 bool drop_zone(const char* id, ImVec2 size, std::string_view primary, std::string_view secondary, bool has_file,
                bool clickable, ImU32 secondary_color) {
   const auto& f = theme::fonts();
