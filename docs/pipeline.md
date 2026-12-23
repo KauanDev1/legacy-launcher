@@ -116,6 +116,8 @@ fingerprint = "..."
   faz uma instalação existente rodar todas as etapas de novo uma vez): ele é cacheado como as outras etapas, então mudanças
   no ambiente (instalar/remover clang) só são notadas se uma etapa posterior rodar e falhar, ou com
   `--force doctor`. `legacyrecomp doctor` sempre confere o sistema.
+- O fingerprint do `build` inclui os arquivos gerados, os recursos do runtime e a major do libavcodec dos
+  cabeçalhos da máquina (`ffmpeg=63` ou `ffmpeg=none`): o jogo compila a cola do FFmpeg contra eles (ADR 0006).
 - `legacyrecomp build` roda `recompile` + `build` sem ISO. Sem `--iso`, o `extract` só vale se já estiver
   completo com as saídas presentes; senão o erro pede `legacyrecomp install --iso <arquivo>`.
   `--force extract` sem `--iso` é erro de uso.

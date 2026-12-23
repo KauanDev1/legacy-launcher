@@ -163,6 +163,21 @@ TEST_CASE("a period without a submitted frame is silence; two clients are added"
   CHECK(recorded->samples[512 * 30] == Approx(0.5f));
 }
 
+TEST_CASE("clipping made by adding two clients is counted", "[unit][kernel][audio]") {
+  KernelFixture f;
+  const uint32_t frame = make_frame(f, 0.75f, 0.0f);
+  std::atomic<uint32_t> first{0}, second{0};
+  g_callback = [&](uint32_t arg_ptr) {
+    const uint32_t which = *f.mem.translate<be<uint32_t>>(arg_ptr);
+    const uint32_t h = which == 1 ? first.load() : second.load();
+    if (h != 0) (void)f.call("XAudioSubmitRenderDriverFrame", h, frame);
+  };
+  first = register_client(f, 1);
+  second = register_client(f, 2);
+  REQUIRE(wait_until([&] { return kernel().audio().stats().mix.clipped >= 256; }));
+  CHECK(kernel().audio().stats().mix.peak == Approx(1.5f));
+}
+
 TEST_CASE("the render driver imports refuse bad arguments", "[unit][kernel][audio]") {
   KernelFixture f;
   set_guest_glue({call, has});

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 
 #include "runtime/audio/pacer.h"
@@ -152,7 +153,12 @@ void AudioDriver::write_period_locked() {
   for (Client& c : clients_) {
     if (!c.used || c.queue.empty()) continue;
     const audio::StereoFrame& f = c.queue.front();
-    for (size_t i = 0; i < out.size(); ++i) out[i] = std::clamp(out[i] + f[i], -1.0f, 1.0f);
+    for (size_t i = 0; i < out.size(); ++i) {
+      const float sum = out[i] + f[i];
+      if (std::fabs(sum) > 1.0f) ++stats_.mix.clipped;
+      stats_.mix.peak = std::max(stats_.mix.peak, std::fabs(sum));
+      out[i] = std::clamp(sum, -1.0f, 1.0f);
+    }
     c.queue.pop_front();
     any = true;
   }

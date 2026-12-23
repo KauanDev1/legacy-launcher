@@ -47,6 +47,11 @@ Para clonar, use `tools/dev/init-submodules.sh` em vez de `git submodule update 
 os submódulos e, só dentro do `thirdparty/XenonRecomp`, os aninhados que usamos. O `container.sh` sincroniza o que
 está inicializado na árvore de trabalho.
 
+**FFmpeg (opcional, ADR 0006).** Os sons comprimidos do jogo (XMA) são decodificados pelo libavcodec da máquina.
+Para o jogo ter esse som, os cabeçalhos precisam estar instalados quando ele é compilado (Arch: `ffmpeg`;
+Debian/Ubuntu: `libavcodec-dev`); sem eles tudo compila e roda, com um aviso e sem esses sons. O teste do
+decodificador faz `SKIP` sem a biblioteca.
+
 Não há compilador para os shaders do jogo: o XenosRecomp, o DXC e a `lr_zstd` saíram no plano B (ADR 0005, M8), e o
 runtime traduz o microcódigo para SPIR-V ele mesmo (Tarefas 15.2 em diante). O único compilador de shaders é o
 `glslangValidator`, e só para o nosso GLSL, na compilação do launcher. Os shaders do renderizador (blit,

@@ -68,6 +68,12 @@ if(TARGET SDL2::SDL2)
   set_tests_properties(template_compiles_with_staged_headers PROPERTIES LABELS unit)
 endif()
 
+# The game template compiles ffmpeg_decoder.cpp on machines with and without FFmpeg (ADR 0006): the other branch.
+add_test(NAME "ffmpeg_decoder builds without FFmpeg"
+  COMMAND ${CMAKE_CXX_COMPILER} -std=c++20 -Wall -Wextra -Werror -fsyntax-only -DLR_NO_FFMPEG
+          -I${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/runtime/audio/ffmpeg_decoder.cpp)
+set_tests_properties("ffmpeg_decoder builds without FFmpeg" PROPERTIES LABELS unit)
+
 # --- GPL tripwire: the binutils disassembler (GPL-2.0-or-later) must stay out of our binaries (ADR 0002) ---
 set(_lr_tripwire_bins "$<TARGET_FILE:legacyrecomp>")
 foreach(_t legacyrecomp-gui lr_fake_game legacyrecomp-vkprobe)

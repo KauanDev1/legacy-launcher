@@ -10,7 +10,8 @@
 
 #include "runtime/audio/wmapro_packet.h"
 
-#if __has_include(<libavcodec/avcodec.h>)
+// LR_NO_FFMPEG builds without it even where the headers are installed.
+#if !defined(LR_NO_FFMPEG) && __has_include(<libavcodec/avcodec.h>)
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/log.h>
