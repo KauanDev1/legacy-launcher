@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "runtime/guest_thread.h"
+#include "runtime/kernel/audio_driver.h"
 #include "runtime/kernel/kernel.h"
 #include "runtime/kernel/objects.h"
 #include "runtime/kernel/registry.h"
@@ -102,7 +103,7 @@ void DeadlockDetector::loop(uint32_t seconds) {
     std::vector<uint32_t> tokens;
     for (const auto& t : kernel_.threads().live()) tokens.push_back(t->kthread());
     const std::vector<WaitInfo> waits = d.snapshot();
-    const bool pending = kernel_.timers().has_pending_work();
+    const bool pending = kernel_.timers().has_pending_work() || kernel_.audio().has_pending_work(waits);
     activity = d.activity();
     return a1 == activity && all_threads_blocked(tokens, waits, pending);
   };

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Silent audio driver (M3): the render driver client API answers like a working driver but never calls the
-// registered callback and plays nothing; real output is M4. XMA decoder contexts exist but are never decoded.
-// Argument orders follow Xenia's xboxkrnl_audio.cc and xboxkrnl_audio_xma.cc (semantic reference only, no code
-// copied).
+// The XAudio render driver imports (runtime/kernel/audio_driver.h) and the XMA context imports. XMA contexts exist
+// but are never decoded yet. Argument orders follow Xenia's xboxkrnl_audio.cc and xboxkrnl_audio_xma.cc (semantic
+// reference only, no code copied).
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
+#include "runtime/kernel/audio_driver.h"
 #include "runtime/kernel/kernel.h"
 #include "runtime/kernel/marshal.h"
 #include "runtime/kernel/registry.h"
@@ -15,25 +17,36 @@ namespace lr::kernel {
 namespace {
 using U32Ptr = GuestPtr<be<uint32_t>>;
 using F32Ptr = GuestPtr<be<float>>;
-constexpr uint32_t kDriverHandle = 0x41550000;  // 'AU' << 16 | client index 0
 constexpr uint32_t kXmaContextSize = 64;        // one hardware XMA context
 }  // namespace
 
 namespace exports {
 
-// XAudioRegisterRenderDriverClient(callback*, driver*): {callback, argument} is read by a real driver; ours keeps
-// no client, never reads it (so, as Xenia, it is not validated) and hands out the fixed handle.
-uint32_t XAudioRegisterRenderDriverClient(GuestCall& c, U32Ptr /*callback*/, U32Ptr driver_out) {
-  if (!driver_out.valid_range(4)) return X_E_INVALIDARG;
-  *driver_out.get(c.base) = kDriverHandle;
+// XAudioRegisterRenderDriverClient(callback*, driver*): *callback = {function, argument}; the function is then
+// called once per 256 samples with a pointer to a word holding the argument. X_E_INVALIDARG for bad pointers or a
+// null function, X_E_FAIL when every client is taken.
+uint32_t XAudioRegisterRenderDriverClient(GuestCall& c, U32Ptr callback, U32Ptr driver_out) {
+  if (!callback.valid_range(8) || !driver_out.valid_range(4)) return X_E_INVALIDARG;
+  const uint32_t function = callback.get(c.base)[0], argument = callback.get(c.base)[1];
+  if (function == 0) return X_E_INVALIDARG;
+  const auto handle = kernel().audio().register_client(function, argument);
+  if (!handle) return X_E_FAIL;
+  *driver_out.get(c.base) = *handle;
   return 0;
 }
 
-// XAudioUnregisterRenderDriverClient(driver): nothing was registered.
-uint32_t XAudioUnregisterRenderDriverClient(uint32_t /*driver*/) { return 0; }
+// XAudioUnregisterRenderDriverClient(driver): the callback is not called again once this returns.
+uint32_t XAudioUnregisterRenderDriverClient(uint32_t driver) {
+  return kernel().audio().unregister_client(driver) ? 0 : X_E_INVALIDARG;
+}
 
-// XAudioSubmitRenderDriverFrame(driver, samples*): the frame is dropped (silent output).
-uint32_t XAudioSubmitRenderDriverFrame(uint32_t /*driver*/, uint32_t /*samples*/) { return 0; }
+// XAudioSubmitRenderDriverFrame(driver, samples*): one mixed frame, 6 channels x 256 big-endian floats.
+uint32_t XAudioSubmitRenderDriverFrame(GuestCall& c, uint32_t driver, F32Ptr samples) {
+  if (!samples.valid_range(audio::kRenderFrameBytes)) return X_E_INVALIDARG;
+  const std::span<const std::byte> frame(reinterpret_cast<const std::byte*>(samples.get(c.base)),
+                                         audio::kRenderFrameBytes);
+  return kernel().audio().submit(driver, frame) ? 0 : X_E_INVALIDARG;
+}
 
 // XAudioGetVoiceCategoryVolume(category, volume*): full volume for every category.
 uint32_t XAudioGetVoiceCategoryVolume(GuestCall& c, uint32_t /*category*/, F32Ptr volume_out) {
@@ -70,9 +83,9 @@ uint32_t XMAReleaseContext(uint32_t context) {
 
 }  // namespace exports
 
-LR_KERNEL_STUB_FN(XAudioRegisterRenderDriverClient);    // handle 0x41550000, callback never invoked (silent, M4)
-LR_KERNEL_STUB_FN(XAudioUnregisterRenderDriverClient);  // nothing was registered
-LR_KERNEL_STUB_FN(XAudioSubmitRenderDriverFrame);       // frames dropped, no output device
+LR_KERNEL(XAudioRegisterRenderDriverClient);
+LR_KERNEL(XAudioUnregisterRenderDriverClient);
+LR_KERNEL(XAudioSubmitRenderDriverFrame);
 LR_KERNEL_STUB_FN(XAudioGetVoiceCategoryVolume);        // constant 1.0f
 LR_KERNEL_STUB_FN(XMACreateContext);                    // zeroed physical block, never decoded (silent, M4)
 LR_KERNEL_STUB_FN(XMAReleaseContext);                   // frees that block, once; nothing else

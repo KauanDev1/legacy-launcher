@@ -66,20 +66,12 @@ void wr32(KernelFixture& f, uint32_t a, uint32_t v) { *f.mem.translate<be<uint32
 
 }  // namespace
 
-TEST_CASE("silent audio driver answers like a driver", "[unit][kernel][audio]") {
+// The render driver imports are tested in test_audio_driver.cpp.
+TEST_CASE("every voice category plays at full volume", "[unit][kernel][audio]") {
   KernelFixture f;
-  const uint32_t cb = f.alloc(8), drv = f.alloc(4), vol = f.alloc(4);
-  CHECK(f.call("XAudioRegisterRenderDriverClient", cb, drv) == 0);
-  CHECK(rd(f, drv) == 0x41550000);
-  CHECK(f.call("XAudioSubmitRenderDriverFrame", 0x41550000u, f.alloc(16)) == 0);
-  CHECK(f.call("XAudioUnregisterRenderDriverClient", 0x41550000u) == 0);
+  const uint32_t vol = f.alloc(4);
   CHECK(f.call("XAudioGetVoiceCategoryVolume", 1u, vol) == 0);
   CHECK(*f.mem.translate<be<float>>(vol) == 1.0f);
-  // The callback pointer is never read (as Xenia, nothing validates it); only the handle output must be writable.
-  wr32(f, drv, 0);
-  CHECK(f.call("XAudioRegisterRenderDriverClient", 0x1234u, drv) == 0);
-  CHECK(rd(f, drv) == 0x41550000);
-  CHECK(static_cast<uint32_t>(f.call("XAudioRegisterRenderDriverClient", cb, 0u)) == X_E_INVALIDARG);
 }
 
 // The game creates XMA decoder contexts before its title screen. No decoder runs them (silent, M4): a context is a

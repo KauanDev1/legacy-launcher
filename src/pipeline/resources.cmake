@@ -60,14 +60,14 @@ set(_lr_runtime_dir "${LR_RESOURCES_DIR}/runtime")
 file(GLOB _lr_runtime_headers CONFIGURE_DEPENDS RELATIVE "${_lr_src_root}/src"
   "${_lr_src_root}/src/runtime/*.h" "${_lr_src_root}/src/runtime/kernel/*.h" "${_lr_src_root}/src/runtime/memory/*.h"
   "${_lr_src_root}/src/runtime/gpu/*.h" "${_lr_src_root}/src/runtime/gpu/shader/*.h"
-  "${_lr_src_root}/src/runtime/gpu/vk/*.h"
+  "${_lr_src_root}/src/runtime/gpu/vk/*.h" "${_lr_src_root}/src/runtime/audio/*.h"
   "${_lr_src_root}/src/common/*.h"
   "${_lr_src_root}/src/formats/xex2.h")
 set(_lr_runtime_files "")
 foreach(_h IN LISTS _lr_runtime_headers)
   list(APPEND _lr_runtime_files "src/${_h}=include/${_h}")
 endforeach()
-list(APPEND _lr_runtime_files "src/runtime/main.cpp=src/main.cpp" "src/runtime/template/CMakeLists.txt=template/CMakeLists.txt")
+list(APPEND _lr_runtime_files "src/runtime/main.cpp=src/main.cpp" "src/runtime/audio/sdl_output.cpp=src/sdl_output.cpp" "src/runtime/template/CMakeLists.txt=template/CMakeLists.txt")
 # SPIRV-Headers: runtime/gpu/shader/spirv_builder.h includes <spirv/unified1/spirv.hpp>; with its license.
 set(_lr_spirv "thirdparty/SPIRV-Headers")
 list(APPEND _lr_runtime_files "${_lr_spirv}/include/spirv/unified1/spirv.hpp=include/spirv/unified1/spirv.hpp"

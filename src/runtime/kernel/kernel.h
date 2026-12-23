@@ -37,6 +37,8 @@ class GpuSystem;     // runtime/gpu/gpu_system.h; same reason
 
 namespace lr::kernel {
 
+class AudioDriver;  // runtime/kernel/audio_driver.h
+
 struct KernelConfig {
   std::filesystem::path game_dir, user_dir;
   std::string language;
@@ -151,6 +153,9 @@ class Kernel {
   // Kernel variable name -> guest address of its block (filled by resolve_variable_imports).
   std::map<std::string, uint32_t, std::less<>>& variable_blocks() { return variable_blocks_; }
 
+  // The XAudio render driver (runtime/kernel/audio_driver.h).
+  AudioDriver& audio() { return *audio_; }
+
   // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
   Input& input() { return input_; }
 
@@ -210,6 +215,7 @@ class Kernel {
   DeadlockDetector deadlock_;
   // Stopped first by ~Kernel (its interrupts go to timers_).
   std::unique_ptr<gpu::GpuSystem> gpu_;
+  std::unique_ptr<AudioDriver> audio_;
 };
 
 // Creates the process-wide Kernel over `mem`, which must outlive all guest code and span the whole 4 GiB guest

@@ -39,6 +39,7 @@ endif()
 
 add_executable(legacyrecomp-game
   "${_rt}/src/main.cpp"
+  "${_rt}/src/sdl_output.cpp"
   ${_lr_recomp_sources}
   "${LR_GENERATED}/ppc_func_mapping.cpp"
   "${LR_GENERATED}/import_stubs.cpp")

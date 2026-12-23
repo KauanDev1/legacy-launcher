@@ -303,9 +303,9 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XAudioGetDuckerThreshold | function | missing |
 | XAudioGetSpeakerConfig | function | stub |
 | XAudioGetVoiceCategoryVolume | function | stub |
-| XAudioRegisterRenderDriverClient | function | stub |
-| XAudioSubmitRenderDriverFrame | function | stub |
-| XAudioUnregisterRenderDriverClient | function | stub |
+| XAudioRegisterRenderDriverClient | function | implemented |
+| XAudioSubmitRenderDriverFrame | function | implemented |
+| XAudioUnregisterRenderDriverClient | function | implemented |
 | XGetAVPack | function | stub |
 | XGetGameRegion | function | implemented |
 | XGetLanguage | function | implemented |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 198, stub 127, missing 134 / 459
+Functions: implemented 201, stub 124, missing 134 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

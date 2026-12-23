@@ -14,6 +14,7 @@
 #include "runtime/gpu/gpu_system.h"
 #include "runtime/gpu/mmio.h"
 #include "runtime/gpu/pm4.h"
+#include "runtime/kernel/audio_driver.h"
 #include "runtime/kernel/guest_structs.h"
 #include "runtime/kernel/glue.h"
 #include "runtime/kernel/registry.h"
@@ -46,6 +47,7 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
       content_(vfs_, cfg_.user_dir.empty() ? std::filesystem::path() : cfg_.user_dir / "content"),
       deadlock_(*this) {
   vfs_.mount_defaults(cfg_.game_dir, cfg_.user_dir);
+  audio_ = std::make_unique<AudioDriver>(*this);
   gpu::GpuHooks hooks;
   hooks.queue_interrupt = [this](uint32_t callback, uint32_t source, uint32_t user_data, uint32_t cpu,
                                  std::function<void()> done) {
@@ -78,6 +80,7 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
 }
 
 Kernel::~Kernel() {
+  audio_->shutdown();  // no more guest callbacks
   gpu_->stop();
   deadlock_.stop();
   timers_.shutdown();
@@ -191,6 +194,7 @@ void reset_kernel_for_tests() {
   wait_for_guest_threads_for_tests();
   // The worker may still be running guest DPC code, which needs kernel(): stop it before the instance goes away.
   if (Kernel* k = g_kernel.load(std::memory_order_acquire)) {
+    k->audio().shutdown();
     k->gpu().stop();  // no new interrupts for the worker
     k->timers().shutdown();
   }

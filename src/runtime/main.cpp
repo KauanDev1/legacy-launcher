@@ -8,7 +8,7 @@
 //        [--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>]
 //        [--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] [--dump-shaders]
 //        [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]...
-//        [--answer <n>] [--remote <fifo>]
+//        [--answer <n>] [--remote <fifo>] [--audio sdl|null] [--audio-wav <wav>] [--volume <0-100>]
 // --trace-imports logs every import call (runtime/kernel/trace.h) to --trace-file, or stderr without one; the
 // launcher always passes --trace-file, which alone does nothing. --trace-gpu logs the GPU's PM4 packets, draws,
 // swaps and per-second counters (runtime/gpu/gpu_system.h) to --gpu-trace-file, or stderr without one (capped at
@@ -42,6 +42,10 @@
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
 // thread and taken by one watcher thread (sigwait). The orderly exit is bounded: a second signal, or 5 s, ends the
 // process at once ("[game] shutdown timed out"). --gpu test-stall (tests only) hangs the GPU thread in its first swap.
+// --audio picks the sound output: sdl (the default with a window; runtime/audio/sdl_output.h) or null (the default
+// with --headless: no device, the guest still mixes at real time). Without a usable audio device the game runs
+// silent after one warning. --audio-wav <wav> (a diagnostic) also writes the final mix, 48 kHz 16-bit stereo, to a
+// file; --volume <0-100> scales the mix (default 100). The exit report adds "[audio] ..." lines.
 // Exit codes: 0 ok (also: window closed by the user, SIGTERM/SIGINT/SIGHUP), 2 usage/load error (also: no usable
 // Vulkan device), 3 unimplemented import, 4 fault, 5 guest fatal (lr::kernel::guest_fatal), 6 deadlock.
 
@@ -73,12 +77,14 @@
 
 #include "ppc_config.h"
 #include "ppc_context.h"
+#include "runtime/audio/sdl_output.h"
 #include "runtime/fault.h"
 #include "runtime/func_table.h"
 #include "runtime/gpu/gpu_system.h"
 #include "runtime/gpu/vk/vk_backend.h"
 #include "runtime/guest_memory.h"
 #include "runtime/guest_thread.h"
+#include "runtime/kernel/audio_driver.h"
 #include "runtime/kernel/glue.h"
 #include "runtime/kernel/input.h"
 #include "runtime/kernel/kernel.h"
@@ -120,6 +126,9 @@ struct Options {
   std::vector<lr::kernel::ScriptedPress> presses;  // --press
   std::string remote;   // --remote: empty: off
   uint64_t answer = 0;  // --answer: 1-based button of every message box; 0: ask the player (headless: the focus)
+  std::string audio;        // --audio: "sdl", "null" or empty (sdl with a window, null headless)
+  std::string audio_wav;    // --audio-wav: empty: off
+  uint32_t volume = 100;    // --volume, percent
 };
 
 int usage(const char* msg) {
@@ -128,7 +137,8 @@ int usage(const char* msg) {
                "usage: game --image <xex> [--data <dir>] [--user <dir>] [--headless] [--gpu vulkan|null] [--coverage] "
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
-               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>]\n");
+               "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>] "
+               "[--audio sdl|null] [--audio-wav <wav>] [--volume <0-100>]\n");
   return kExitUsage;
 }
 
@@ -304,9 +314,18 @@ void print_shader_summary() {
   std::fflush(stderr);
 }
 
-// The exit report: the shader summary and the --watch-guest summary (runtime/write_watch.h).
+// Completes the --audio-wav file and prints the render driver's summary.
+void print_audio_summary() {
+  const std::string line = lr::kernel::kernel().audio().finish();
+  if (line.empty()) return;
+  std::fprintf(stderr, "%s\n", line.c_str());
+  std::fflush(stderr);
+}
+
+// The exit report: the shader and audio summaries and the --watch-guest summary (runtime/write_watch.h).
 void print_exit_reports() {
   print_shader_summary();
+  print_audio_summary();
   write_watch_report();
 }
 
@@ -548,6 +567,16 @@ int main(int argc, char** argv) {
       const std::optional<uint64_t> n = parse_count(argv[++i]);
       if (!n) return usage("--answer needs a positive integer (decimal digits only)");
       opt.answer = *n;
+    } else if (a == "--audio") {
+      if (i + 1 >= argc) return usage("missing value for --audio");
+      opt.audio = argv[++i];
+      if (opt.audio != "sdl" && opt.audio != "null") return usage("--audio must be sdl or null");
+    } else if (a == "--volume") {
+      if (i + 1 >= argc) return usage("missing value for --volume");
+      const std::string v = argv[++i];
+      const std::optional<uint64_t> n = v == "0" ? std::optional<uint64_t>(0) : parse_count(v.c_str());
+      if (!n || *n > 100) return usage("--volume needs an integer from 0 to 100");
+      opt.volume = static_cast<uint32_t>(*n);
     } else if (a == "--gpu") {
       if (i + 1 >= argc) return usage("missing value for --gpu");
       const std::string v = argv[++i];
@@ -555,7 +584,7 @@ int main(int argc, char** argv) {
       opt.null_gpu = v == "null" || v == "test-stall";
       opt.stall_gpu = v == "test-stall";
     } else if (a == "--image" || a == "--data" || a == "--user" || a == "--trace-file" || a == "--gpu-trace-file" ||
-               a == "--shader-cache-dir" || a == "--remote") {
+               a == "--shader-cache-dir" || a == "--remote" || a == "--audio-wav") {
       if (i + 1 >= argc) return usage(("missing value for " + a).c_str());
       (a == "--image"            ? opt.image
        : a == "--data"           ? opt.data
@@ -563,6 +592,7 @@ int main(int argc, char** argv) {
        : a == "--trace-file"     ? opt.trace_file
        : a == "--gpu-trace-file" ? opt.gpu_trace_file
        : a == "--remote"         ? opt.remote
+       : a == "--audio-wav"      ? opt.audio_wav
                                  : opt.shader_cache_dir) = argv[++i];
     } else {
       return usage(("unknown argument " + a).c_str());
@@ -706,6 +736,20 @@ int main(int argc, char** argv) {
     lr::kernel::kernel().gpu().set_backend(std::move(backend.value()));
   } else if (opt.stall_gpu) {
     lr::kernel::kernel().gpu().set_backend(std::make_unique<StallBackend>());
+  }
+  // Sound: before the guest registers its render driver. A missing device is not fatal.
+  lr::kernel::AudioDriver& audio = lr::kernel::kernel().audio();
+  audio.set_volume(static_cast<float>(opt.volume) / 100.0f);
+  if (!opt.audio_wav.empty()) {
+    if (auto r = audio.open_wav(opt.audio_wav); !r) {
+      std::fprintf(stderr, "error: %s\n", r.error().message.c_str());
+      exit_now(kExitUsage);
+    }
+  }
+  if (opt.audio == "sdl" || (opt.audio.empty() && !opt.headless)) {
+    auto output = lr::audio::make_sdl_output();
+    if (output) audio.set_output(std::move(output.value()));
+    else std::fprintf(stderr, "warning: no sound: %s\n", output.error().message.c_str());
   }
   start_signal_watcher();
   if (!opt.remote.empty()) start_remote(opt.remote);

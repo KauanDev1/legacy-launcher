@@ -519,8 +519,7 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   aperta um botão por 10 swaps, também sem janela. Sem nenhum dos dois não há controle
   (`ERROR_DEVICE_NOT_CONNECTED`). `XamInputGetKeystrokeEx` entrega uma entrada por aperto e por soltura, sem repetição, e
   `ERROR_EMPTY` quando não há nada; a vibração é aceita e ignorada.
-- **M3 (áudio silencioso e UI)**: `exports/audio.cpp` — `XAudioRegisterRenderDriverClient` escreve o handle `0x41550000` e nunca chama o
-  callback, `XAudioUnregisterRenderDriverClient`/`XAudioSubmitRenderDriverFrame` → 0 (quadro descartado),
+- **Áudio e UI**: `exports/audio.cpp` — o driver de render está na seção "Áudio";
   `XAudioGetVoiceCategoryVolume` escreve `1.0f`, `XMACreateContext` entrega um bloco zerado de 64 bytes em memória
   física (uma página de 4 KiB só dele) que nenhum decodificador lê e `XMAReleaseContext` o libera, uma vez só: o
   kernel guarda os contextos que entregou e ignora qualquer outro valor, como uma segunda liberação ou a base de
@@ -1399,7 +1398,39 @@ segundo, ou os últimos com `provoking_vtx_last`), e o quarto canto é extrapola
 com `provoking_vtx_last` não é garantido (silencioso). A partir da Tarefa 15.9 o
 tradutor aceita todo o controle de fluxo, toda a ALU, o vertex fetch e o texture fetch.
 
+## Áudio
+
+O jogo mistura o próprio som (XAudio2/XACT ligados no executável) e entrega ao kernel o quadro pronto. O kernel faz
+o papel do driver de render do console (`runtime/kernel/audio_driver.h`, `exports/audio.cpp`):
+
+- `XAudioRegisterRenderDriverClient(&{função, argumento}, &driver)`: o handle é `0x41550000 | índice` (8 clientes,
+  como no Xenia). O argumento é copiado para uma palavra na memória do convidado, e a função recebe em `r3` o
+  endereço dessa palavra. Ponteiro inválido ou função nula → `X_E_INVALIDARG`; sem cliente livre → `X_E_FAIL`.
+- Enquanto há cliente, uma thread interna do convidado (id `0x10001`, `current_cpu` 5, um palpite: o processador só
+  precisa ser diferente do da thread de DPC) chama o callback uma vez a cada 256 amostras de 48 kHz (187,5 Hz) no
+  relógio monotônico (`runtime/audio/pacer.h`): sem deriva; com dispositivo, o passo adianta ou atrasa um quarto de
+  período conforme a fila dele (abaixo de 1024 ou acima de 3072 amostras); atraso de mais de 8 períodos não é
+  recuperado em rajada, é contado como pulado (e vira silêncio no WAV, para a linha do tempo continuar certa).
+- `XAudioSubmitRenderDriverFrame(driver, amostras)`: 6 canais (FL FR FC LFE BL BR) × 256 floats big-endian, um canal
+  depois do outro. Vira estéreo na hora (ITU: centro e traseiros a -3 dB, LFE fora, saturação em ±1; NaN e infinito
+  contam como silêncio, `runtime/audio/mix.h`) e entra na fila do cliente (no máximo 32 quadros). A cada período a
+  thread soma um quadro de cada cliente e escreve na saída; sem quadro, silêncio.
+- `XAudioUnregisterRenderDriverClient`: só volta quando o callback não está rodando, e ele não é mais chamado.
+- **Saída** (`runtime/audio/output.h`): com janela, um dispositivo SDL2 (48 kHz estéreo float, períodos de 512
+  amostras, `runtime/audio/sdl_output.cpp`, compilado pelo template junto com o `main.cpp` porque o `lr_runtime_core`
+  não liga o SDL). Sem janela não há dispositivo: o callback corre igual, em tempo real. `--audio sdl|null` escolhe;
+  sem dispositivo utilizável o jogo segue mudo com um aviso. `--volume 0-100` (100 por padrão: ganho unitário).
+- **Impasse**: a thread de áudio é um sinalizador do host, então conta como trabalho pendente enquanto há cliente e
+  ela mesma não está numa espera infinita (`AudioDriver::has_pending_work`).
+- **Fim do processo**: ninguém espera a thread; o relatório de saída completa o WAV e imprime
+  `[audio] driver: periods= callbacks= submitted= silent= skipped= dropped= underruns= peak= clipped= invalid=
+  channel_peaks=`.
+
 ## Diagnóstico
+
+- `--audio-wav <arquivo>`: grava a mistura final (48 kHz, 16 bits, estéreo) junto com a saída normal. O cabeçalho é
+  atualizado uma vez por segundo e no fim, então o arquivo vale mesmo se o jogo morrer. É o jeito de julgar o som
+  sem ouvir (`tools/wav_stats.py`). Os arquivos são dados do jogo: nunca entram no repositório.
 
 Os modos de falha do ciclo "rodar, ver onde para, implementar" são importação faltando (saída 3), falha (4), erro
 fatal pedido pelo convidado (5) e impasse (6). Além do relatório de cada um, há o trace de importações.
