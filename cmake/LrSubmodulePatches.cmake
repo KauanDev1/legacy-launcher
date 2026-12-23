@@ -130,12 +130,13 @@ function(lr_apply_submodule_patches name src patch_dir out_dir_var)
     # The copy lives inside the build tree, which may sit inside our own work tree: the ceiling keeps git from
     # discovering that repository, so `git apply` works on plain files relative to the copy. Inside a repository
     # `git apply` run from a subdirectory would skip the paths outside it and still exit 0, so every patch must also
-    # report each file it touches as applied (`-v`: "Applied patch <path> cleanly."), or configure stops.
+    # report each file it touches as applied (`-v`: "Applied patch <path> cleanly."), or configure stops. LC_ALL=C:
+    # git translates that line in other locales.
     get_filename_component(_parent "${_copy}" DIRECTORY)
     foreach(_p IN LISTS _patches)
       get_filename_component(_n "${_p}" NAME)
       execute_process(
-        COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${_parent}"
+        COMMAND ${CMAKE_COMMAND} -E env LC_ALL=C "GIT_CEILING_DIRECTORIES=${_parent}"
                 "${GIT_EXECUTABLE}" apply -v --whitespace=nowarn "${_p}"
         WORKING_DIRECTORY "${_copy}"
         RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
