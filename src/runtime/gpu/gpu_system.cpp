@@ -330,21 +330,26 @@ void GpuSystem::stop() {
   if (trace_) trace_->flush();
 }
 
-void GpuSystem::request_frame_log(std::string path) {
+void GpuSystem::request_frame_log(std::string path, uint32_t frames) {
   std::lock_guard<std::mutex> lock(frame_log_mutex_);
   frame_log_path_ = std::move(path);
+  frame_log_frames_ = frames;
 }
 
 void GpuSystem::next_frame_log() {
+  std::string path;
+  {
+    std::lock_guard<std::mutex> lock(frame_log_mutex_);
+    if (frame_log_ && frame_log_path_.empty() && frame_log_frames_ > 1) {
+      --frame_log_frames_;
+      return;
+    }
+    path.swap(frame_log_path_);
+  }
   if (frame_log_) {
     std::fclose(frame_log_);
     frame_log_ = nullptr;
     std::fprintf(stderr, "[gpu] frame logged\n");
-  }
-  std::string path;
-  {
-    std::lock_guard<std::mutex> lock(frame_log_mutex_);
-    path.swap(frame_log_path_);
   }
   if (!path.empty()) frame_log_ = std::fopen(path.c_str(), "we");
 }

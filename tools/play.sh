@@ -7,7 +7,7 @@
 #   tools/play.sh mouse <dx> <dy> [n]    n motions of (dx, dy) pixels, 10 ms apart
 #   tools/play.sh key <key> [ms]         e q r c esc space enter click rclick, through the keyboard map
 #   tools/play.sh shot <name>            writes $LR_PLAY_DIR/<name>.png (game data: never commit it)
-#   tools/play.sh frame                  writes $LR_PLAY_DIR/frame.txt: one frame's draws and their state
+#   tools/play.sh frame [n]              writes $LR_PLAY_DIR/frame.txt: the draws of n frames (1) and their state
 #   tools/play.sh fps [seconds]          swaps per second
 #   tools/play.sh world                  from "start": creates a new world (about 45 s)
 #   tools/play.sh load [n]               from "start": loads the n-th save (default 1)
@@ -68,7 +68,7 @@ case $cmd in
     done
     exit 1
     ;;
-  frame) rm -f "$dir/frame.txt"; send "frame $dir/frame.txt"; sleep 1.5; echo "$dir/frame.txt" ;;
+  frame) rm -f "$dir/frame.txt"; send "frame $dir/frame.txt ${1:-1}"; sleep 1.5; echo "$dir/frame.txt" ;;
   fps)
     send swaps; sleep "${1:-5}"; send swaps; sleep 0.3
     grep "remote: swaps" "$log" | tail -2 | awk '{n[NR]=$4; t[NR]=$6} END {printf "%.1f fps\n", (n[2]-n[1])/(t[2]-t[1])}'

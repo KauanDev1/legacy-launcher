@@ -161,7 +161,7 @@ class GpuSystem {
   void flush_trace();
   // Any thread: the next whole frame's draws, resolves and swap go to `path`, one line each with the state that decides
   // where they land (surface, targets, copy, viewport, shaders). A diagnostic (--remote "frame <file>").
-  void request_frame_log(std::string path);
+  void request_frame_log(std::string path, uint32_t frames = 1);
   // A copy of the shader statistics (new_keys_last_100_swaps computed now). Any thread.
   ShaderLoadStats shader_stats() const;
   // --shader-cache-dir: the disk cache of translated shaders (ShaderCache::set_disk_dir; nullopt: memory only), and
@@ -225,6 +225,7 @@ class GpuSystem {
   // backend gets no more draws, resolves or swaps (tests: the hook returns).
   std::mutex frame_log_mutex_;
   std::string frame_log_path_;     // requested, not started yet
+  uint32_t frame_log_frames_ = 0;  // how many frames the request, or the log being written, still has
   std::FILE* frame_log_ = nullptr;  // GPU thread only: the frame being logged
   void next_frame_log();            // at every swap
   std::atomic<bool> shader_fatal_{false};
