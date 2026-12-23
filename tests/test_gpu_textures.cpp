@@ -708,6 +708,45 @@ TEST_CASE("modified guest memory invalidates the texture", "[unit][vulkan]") {
   CHECK(vk_errors.errors.empty());
 }
 
+TEST_CASE("binding a slot again sees what changed since", "[unit][vulkan]") {
+  auto h = lr::testing::ShaderHarness::create();
+  if (!h.ok()) SKIP("no Vulkan ICD installed");
+  ValidationErrors vk_errors;
+  {
+    Guest g(1 << 20);
+    g.put_be32(0x5000, 0x11111111u);
+    g.put_be32(0x6000, 0x44444444u);
+    auto cache = vk::TextureCache::create(h.value().device(), g.access());
+    REQUIRE(cache.ok());
+    vk::TextureCache& tc = *cache.value();
+    const TextureFetch a = make_fetch({.w = 4, .h = 4, .endian = 2, .base = 0x5000});
+    const TextureFetch b = make_fetch({.w = 4, .h = 4, .endian = 2, .base = 0x6000});
+    REQUIRE(tc.bind(0, a).ok());
+    const uint32_t index_a = tc.heap_index(0).texture_2d;
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.uploads() == 1);
+    CHECK(tc.heap_index(0).texture_2d == index_a);
+    REQUIRE(tc.bind(0, b).ok());  // another texture in the slot
+    CHECK(tc.uploads() == 2);
+    CHECK(tc.heap_index(0).texture_2d != index_a);
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.heap_index(0).texture_2d == index_a);
+    g.put_be32(0x5000, 0x22222222u);
+    tc.invalidate_range(0x5000, 4);  // a resolve wrote there
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.uploads() == 3);
+    g.put_be32(0x5000, 0x33333333u);
+    tc.begin_frame();
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.uploads() == 4);
+    CHECK_FALSE(tc.bind(0, make_fetch({.format = XenosFormat::k_24_8, .w = 4, .h = 4, .base = 0x3000})).ok());
+    CHECK(tc.heap_index(0).texture_2d == 0);
+    REQUIRE(tc.bind(0, a).ok());
+    CHECK(tc.heap_index(0).texture_2d == index_a);
+  }
+  CHECK(vk_errors.errors.empty());
+}
+
 // --- fix round 1 -------------------------------------------------------------------------------------------------------
 
 TEST_CASE("tiled 3D offset matches hand-worked values", "[unit][gpu]") {

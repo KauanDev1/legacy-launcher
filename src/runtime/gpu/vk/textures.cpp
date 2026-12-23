@@ -146,6 +146,14 @@ struct TextureCache::Impl {
   std::array<NullTexture, 3> nulls{};
   std::map<std::vector<uint32_t>, Entry> entries;
   std::array<TextureHeapIndices, kShaderConstantFetchCount> slots{};
+  // What bind() last did for each slot: the same fetch constant in the same frame, with no texture changed or dropped
+  // since (`epoch`), gives the same indices without looking the texture up again.
+  struct Bound {
+    std::array<uint32_t, 6> dwords{};
+    uint64_t frame = 0, epoch = 0;  // epoch 0: nothing bound
+  };
+  std::array<Bound, kShaderConstantFetchCount> bound{};
+  uint64_t epoch = 1;
   uint64_t frame = 0;
   uint64_t created = 0, upload_count = 0;
   uint64_t resident_bytes = 0;
@@ -195,6 +203,7 @@ struct TextureCache::Impl {
 
   void destroy(Entry& e) {
     const VkDevice d = device.device();
+    ++epoch;
     for (View& v : e.views) {
       if (v.view) vkDestroyImageView(d, v.view, nullptr);
       if (v.heap_index != 0) {
@@ -590,16 +599,22 @@ Result<VkImageView> TextureCache::get(const TextureFetch& fetch_constant) {
 }
 
 Result<void> TextureCache::bind(uint32_t fetch_slot, const TextureFetch& fetch_constant) {
-  TextureHeapIndices& slot = impl_->slots[fetch_slot % kShaderConstantFetchCount];
+  const uint32_t n = fetch_slot % kShaderConstantFetchCount;
+  Impl::Bound& bound = impl_->bound[n];
+  if (bound.epoch == impl_->epoch && bound.frame == impl_->frame && bound.dwords == fetch_constant.dwords) return {};
+  bound = {};
+  TextureHeapIndices& slot = impl_->slots[n];
   slot = TextureHeapIndices{};
   LR_TRY_ASSIGN(found, impl_->resolve(fetch_constant));
-  if (!found.second) return {};
-  slot.filter_linear = impl_->filterable(found.first->format);
-  switch (heap_of(found.first->desc)) {
-    case kHeap2D: slot.texture_2d = found.second->heap_index; break;
-    case kHeap3D: slot.texture_3d = found.second->heap_index; break;
-    case kHeapCube: slot.texture_cube = found.second->heap_index; break;
+  if (found.second) {
+    slot.filter_linear = impl_->filterable(found.first->format);
+    switch (heap_of(found.first->desc)) {
+      case kHeap2D: slot.texture_2d = found.second->heap_index; break;
+      case kHeap3D: slot.texture_3d = found.second->heap_index; break;
+      case kHeapCube: slot.texture_cube = found.second->heap_index; break;
+    }
   }
+  bound = {fetch_constant.dwords, impl_->frame, impl_->epoch};
   return {};
 }
 
@@ -610,7 +625,10 @@ TextureHeapIndices TextureCache::heap_index(uint32_t fetch_slot) const {
 void TextureCache::invalidate_range(uint32_t phys, uint32_t size) {
   const uint64_t lo = phys & pm4::kPhysicalMask, hi = lo + size;
   for (auto& [key, e] : impl_->entries)
-    if (overlaps(e.footprint.base, lo, hi) || overlaps(e.footprint.mips, lo, hi)) e.dirty = true;
+    if (overlaps(e.footprint.base, lo, hi) || overlaps(e.footprint.mips, lo, hi)) {
+      e.dirty = true;
+      ++impl_->epoch;
+    }
 }
 
 void TextureCache::begin_frame() { ++impl_->frame; }

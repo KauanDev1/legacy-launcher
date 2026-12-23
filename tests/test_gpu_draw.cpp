@@ -1008,6 +1008,53 @@ TEST_CASE("a draw through a 4x surface that varies across a pixel keeps its samp
   CHECK(vk_errors.errors().empty());
 }
 
+TEST_CASE("constants changed between draws, or kept across a submission, are the ones drawn with", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    f.vertices(fullscreen());
+    f.ps_constant(0, {1, 0, 0, 1});
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_constant());
+    CHECK(at(f.read(), 8, 8) == kRed);
+    // The same constants again, after other draws' data took over the space the first upload used.
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_interpolated());
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_constant());
+    CHECK(at(f.read(), 8, 8) == kRed);
+    f.ps_constant(0, {0, 1, 0, 1});
+    f.draw(vk::prim::kTriangleList, 3, vs_position_color(), ps_constant());
+    CHECK(at(f.read(), 8, 8) == kGreen);
+    REQUIRE(f.fatals.empty());
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
+TEST_CASE("quad lists without indices draw every quad, few or many", "[unit][vulkan][draw]") {
+  ValidationErrors vk_errors;
+  {
+    Fixture f;
+    if (!f.ok) SKIP("no Vulkan ICD installed");
+    // `n` quads, each a horizontal strip of the target, in vertex order (corner, corner, opposite, corner).
+    const auto strips = [&](uint32_t n, std::array<float, 4> color) {
+      std::vector<Vertex> vs;
+      for (uint32_t i = 0; i < n; ++i) {
+        const float y0 = 1.0f - 2.0f * float(i) / float(n), y1 = 1.0f - 2.0f * float(i + 1) / float(n);
+        for (auto [px, py] : {std::pair{-1.0f, y0}, {1.0f, y0}, {1.0f, y1}, {-1.0f, y1}}) vs.push_back(vert(px, py, color));
+      }
+      f.vertices(vs);
+      f.draw(vk::prim::kQuadList, 4 * n, vs_position_color(), ps_interpolated());
+    };
+    strips(1, {1, 0, 0, 1});
+    CHECK(at(f.read(), 30, 30) == kRed);
+    strips(32, {0, 1, 0, 1});
+    const std::vector<uint32_t> px = f.read();
+    for (uint32_t y : {0u, 15u, 31u})
+      for (uint32_t x0 : {0u, 31u}) CHECK(at(px, x0, y) == kGreen);
+    REQUIRE(f.fatals.empty());
+  }
+  CHECK(vk_errors.errors().empty());
+}
+
 TEST_CASE("alpha test greater-equal discards", "[unit][vulkan][draw]") {
   ValidationErrors vk_errors;
   {

@@ -157,7 +157,11 @@ VkBlendOp blend_op(uint32_t op) {
 uint32_t compare_op(uint32_t xenos) { return uint32_t(VK_COMPARE_OP_NEVER) + (xenos & 7); }
 uint32_t stencil_op(uint32_t xenos) { return uint32_t(VK_STENCIL_OP_KEEP) + (xenos & 7); }
 
-constexpr VkDeviceSize kRingInitialBytes = VkDeviceSize{8} << 20;
+// Large enough that a frame's draws seldom fill it: a full ring submits and waits for the GPU.
+constexpr VkDeviceSize kRingInitialBytes = VkDeviceSize{32} << 20;
+// Indices of the quad list 0 .. kMostQuadVertices - 1 as triangles, shared by every quad list drawn without indices of
+// its own (the packet's count has 16 bits).
+constexpr uint32_t kMostQuadVertices = 0x10000;
 constexpr VkDeviceSize kRingMaxBytes = VkDeviceSize{512} << 20;
 
 constexpr uint32_t kBlendControl[kColorSlots] = {RB_BLENDCONTROL0, RB_BLENDCONTROL1, RB_BLENDCONTROL2,
@@ -330,11 +334,11 @@ ScissorRect scissor_rect(const RegisterFile& regs, uint32_t target_width, uint32
 }
 
 std::vector<uint32_t> expand_quads(const std::vector<uint32_t>& q) {
-  std::vector<uint32_t> out;
-  out.reserve(q.size() / 4 * 6);
-  for (size_t i = 0; i + 4 <= q.size(); i += 4) {
+  std::vector<uint32_t> out(q.size() / 4 * 6);
+  uint32_t* o = out.data();
+  for (size_t i = 0; i + 4 <= q.size(); i += 4, o += 6) {
     const uint32_t a = q[i], b = q[i + 1], c = q[i + 2], d = q[i + 3];
-    out.insert(out.end(), {a, b, c, a, c, d});
+    o[0] = a, o[1] = b, o[2] = c, o[3] = a, o[4] = c, o[5] = d;
   }
   return out;
 }
@@ -363,23 +367,34 @@ Result<GuestIndices> read_indices(const DrawInfo& info, const RegisterFile& regs
   std::vector<uint32_t> words((bytes + 3) / 4, 0);
   if (bytes > 0) std::memcpy(words.data(), mem.base + m.value().guest, bytes);
   const bool reset_enabled = bits(regs.read(PA_SU_SC_MODE_CNTL), 21, 1) != 0;
-  uint32_t reset = regs.read(VGT_MULTI_PRIM_IB_RESET_INDX) & 0xFFFFFFu;
+  const uint32_t reset = regs.read(VGT_MULTI_PRIM_IB_RESET_INDX) & 0xFFFFFFu;
   const bool reset_possible = reset_enabled && (size == 4 || reset <= 0xFFFFu);
   out.indices.resize(count);
-  for (uint32_t i = 0; i < count; ++i) {
-    uint32_t v;
+  // One loop per endian mode, so each is a plain loop the compiler turns into vector code.
+  const auto convert = [&](auto swapped) {
     if (size == 4) {
-      v = pm4::gpu_swap(words[i], info.index_endian) & 0xFFFFFFu;
+      for (uint32_t i = 0; i < count; ++i) out.indices[i] = swapped(words[i]) & 0xFFFFFFu;
     } else {
-      const uint32_t w = pm4::gpu_swap(words[i / 2], info.index_endian);
-      v = (i & 1) ? (w >> 16) : (w & 0xFFFFu);
+      for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t w = swapped(words[i / 2]);
+        out.indices[i] = (i & 1) ? (w >> 16) : (w & 0xFFFFu);
+      }
     }
-    if (reset_possible && v == reset) {
-      v = 0xFFFFFFFFu;
-      out.restart = true;
-    }
-    out.indices[i] = v;
+  };
+  switch (info.index_endian & 3) {
+    case pm4::kEndian8in16:
+      convert([](uint32_t v) { return ((v << 8) & 0xFF00FF00u) | ((v >> 8) & 0x00FF00FFu); });
+      break;
+    case pm4::kEndian8in32: convert([](uint32_t v) { return __builtin_bswap32(v); }); break;
+    case pm4::kEndian16in32: convert([](uint32_t v) { return (v << 16) | (v >> 16); }); break;
+    default: convert([](uint32_t v) { return v; }); break;
   }
+  if (reset_possible)
+    for (uint32_t& v : out.indices)
+      if (v == reset) {
+        v = 0xFFFFFFFFu;
+        out.restart = true;
+      }
   if (out.restart && p.list) {
     char b[64];
     std::snprintf(b, sizeof b, "0x%X", reset);
@@ -454,6 +469,26 @@ struct DrawPath::Impl {
   VkDeviceAddress ring_address = 0;
   VkDeviceSize ring_capacity = 0;
   VkDeviceSize ring_offset = 0;
+  uint64_t ring_epoch = 1;  // bumped when the ring starts over: what was in it is gone
+
+  // A stage's float constants as last put in the ring: the next draw with the same ones uses that copy.
+  struct Constants {
+    std::array<uint32_t, sc::kFloatConstantCount * 4> words{};
+    VkDeviceSize offset = 0;
+    uint64_t epoch = 0;  // ring_epoch of the copy
+  };
+  std::array<Constants, 2> constants;  // vertex, pixel
+
+  VkBuffer quads = VK_NULL_HANDLE;  // the shared quad list index buffer (kMostQuadVertices)
+  VmaAllocation quads_alloc = nullptr;
+
+  // Sampler heap indices by fetch slot, for the fetch constant they were made from (samplers live as long as the cache).
+  struct SlotSampler {
+    std::array<uint32_t, 6> dwords{};
+    uint32_t index = 0;
+    bool nearest = false, valid = false;
+  };
+  std::array<SlotSampler, kShaderConstantFetchCount> slot_samplers{};
 
   struct Framebuffer {
     VkFramebuffer framebuffer = VK_NULL_HANDLE;
@@ -480,6 +515,7 @@ struct DrawPath::Impl {
     const VkDevice d = device.device();
     for (auto& [k, fb] : framebuffers) vkDestroyFramebuffer(d, fb.framebuffer, nullptr);
     if (ring) vmaDestroyBuffer(device.allocator(), ring, ring_alloc);
+    if (quads) vmaDestroyBuffer(device.allocator(), quads, quads_alloc);
     pipelines.reset();
   }
 
@@ -493,7 +529,8 @@ struct DrawPath::Impl {
     LR_TRY_ASSIGN(p, PipelineCache::create(device, sets));
     pipelines = std::move(p);
     LR_TRY(create_ring(kRingInitialBytes));
-    flush_listener = stream.add_flush_listener([this] { ring_offset = 0; });
+    LR_TRY(create_quad_indices());
+    flush_listener = stream.add_flush_listener([this] { restart_ring(); });
     edram.set_evict_observer([this](const RenderTarget& rt) { forget(rt.attachment_view); });
     return {};
   }
@@ -512,6 +549,49 @@ struct DrawPath::Impl {
     }
   }
 
+  void restart_ring() {
+    ring_offset = 0;
+    ++ring_epoch;
+  }
+
+  Result<void> create_quad_indices() {
+    VkBufferCreateInfo bci = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
+    bci.size = VkDeviceSize{kMostQuadVertices} / 4 * 6 * 4;
+    bci.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO;
+    aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo info{};
+    if (VkResult r = vmaCreateBuffer(device.allocator(), &bci, &aci, &quads, &quads_alloc, &info); r != VK_SUCCESS)
+      return vk_error("vmaCreateBuffer (quad indices)", r);
+    uint32_t* out = static_cast<uint32_t*>(info.pMappedData);
+    for (uint32_t a = 0; a + 4 <= kMostQuadVertices; a += 4)
+      for (uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u}) *out++ = a + corner;
+    vmaFlushAllocation(device.allocator(), quads_alloc, 0, VK_WHOLE_SIZE);
+    return {};
+  }
+
+  // The ring offset of `stage`'s 256 float constants from register `first`: the copy of the last draw when nothing
+  // changed, a new one otherwise. The caller has reserved room for it.
+  VkDeviceSize constants_in_ring(const RegisterFile& regs, uint32_t stage, uint32_t first) {
+    Constants& c = constants[stage];
+    const uint32_t* const now = regs.data(first);
+    static_assert(sizeof(c.words) == sc::kFloatConstantBytes);
+    if (c.epoch == ring_epoch && std::memcmp(c.words.data(), now, sc::kFloatConstantBytes) == 0) return c.offset;
+    std::memcpy(c.words.data(), now, sc::kFloatConstantBytes);
+    c.offset = ring_alloc_bytes(sc::kFloatConstantBytes, 16);
+    c.epoch = ring_epoch;
+    std::memcpy(ring_map + c.offset, c.words.data(), sc::kFloatConstantBytes);
+    return c.offset;
+  }
+
+  uint32_t sampler_index(uint32_t slot, const TextureFetch& fetch, bool nearest) {
+    SlotSampler& s = slot_samplers[slot];
+    if (!s.valid || s.nearest != nearest || s.dwords != fetch.dwords)
+      s = {fetch.dwords, samplers.heap_index(fetch, nearest), nearest, true};
+    return s.index;
+  }
+
   Result<void> create_ring(VkDeviceSize bytes) {
     VkBufferCreateInfo bci = make<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
     bci.size = bytes;
@@ -528,7 +608,7 @@ struct DrawPath::Impl {
     bdai.buffer = ring;
     ring_address = vkGetBufferDeviceAddress(device.device(), &bdai);
     ring_capacity = bytes;
-    ring_offset = 0;
+    restart_ring();
     return {};
   }
 
@@ -537,7 +617,7 @@ struct DrawPath::Impl {
   Result<void> ring_reserve(VkDeviceSize bytes) {
     if (ring_offset + bytes <= ring_capacity) return {};
     if (stream.recording()) LR_TRY(stream.flush());
-    ring_offset = 0;
+    restart_ring();
     if (bytes <= ring_capacity) return {};
     VkDeviceSize cap = ring_capacity;
     while (cap < bytes) cap *= 2;
@@ -637,7 +717,7 @@ struct DrawPath::Impl {
       heaps.texture_2d[t] = idx.texture_2d;
       heaps.texture_3d[t] = idx.texture_3d;
       heaps.texture_cube[t] = idx.texture_cube;
-      heaps.sampler[t] = samplers.heap_index(fetch, !idx.filter_linear);
+      heaps.sampler[t] = sampler_index(t, fetch, !idx.filter_linear);
     }
 
     // Render targets. At most five keys are bound here and the EDRAM keeps eight, evicting the least recently used:
@@ -733,11 +813,19 @@ struct DrawPath::Impl {
     }
     if (depth) LR_TRY(edram.own(*depth, row0, row1));
 
-    LR_TRY_ASSIGN(indices, read_indices(info, regs, mem, p));
+    // A quad list without indices of its own uses the shared pattern.
+    const bool shared_quads = p.quads && !info.indexed && info.index_count <= kMostQuadVertices;
+    GuestIndices indices;
+    if (!shared_quads) {
+      LR_TRY_ASSIGN(read, read_indices(info, regs, mem, p));
+      indices = std::move(read);
+    }
     if (info.indexed && info.index_count > info.index_words)
       warn_once("an index count above the index buffer size (VGT_DMA_SIZE) was cut to the buffer");
-    const bool use_indices = info.indexed || p.quads;
-    const uint32_t vertex_count = use_indices ? uint32_t(indices.indices.size()) : info.index_count;
+    const bool use_indices = !shared_quads && (info.indexed || p.quads);
+    const uint32_t vertex_count = shared_quads  ? info.index_count / 4 * 6
+                                  : use_indices ? uint32_t(indices.indices.size())
+                                                : info.index_count;
     if (vertex_count == 0) return skip();
 
     // The pipeline.
@@ -768,12 +856,9 @@ struct DrawPath::Impl {
                                sc::kVertexFetchSlots * sc::kVertexFetchEntryBytes + vertex_bytes + index_bytes + 128;
     LR_TRY(ring_reserve(total));
     const VkDeviceSize start = ring_offset;
-    const VkDeviceSize vs_constants = ring_alloc_bytes(sc::kFloatConstantBytes, 16);
-    const VkDeviceSize ps_constants = ring_alloc_bytes(sc::kFloatConstantBytes, 16);
-    for (uint32_t i = 0; i < sc::kFloatConstantCount * 4; ++i) {
-      put32(ring_map + vs_constants, 4 * i, regs.read(kShaderConstantFloatBase + i));
-      put32(ring_map + ps_constants, 4 * i, regs.read(kShaderConstantFloatBase + sc::kFloatConstantCount * 4 + i));
-    }
+    const VkDeviceSize vs_constants = constants_in_ring(regs, 0, kShaderConstantFloatBase);
+    const VkDeviceSize ps_constants =
+        constants_in_ring(regs, 1, kShaderConstantFloatBase + sc::kFloatConstantCount * 4);
     const VkDeviceSize shared = ring_alloc_bytes(sc::kSharedBlockBytes, 16);
     const std::array<uint8_t, 736> block = shared_block(regs, heaps, vp);
     std::memcpy(ring_map + shared, block.data(), block.size());
@@ -825,8 +910,8 @@ struct DrawPath::Impl {
     const VkRect2D rect{{scissor.x, scissor.y}, {scissor.width, scissor.height}};
     vkCmdSetScissor(cmd, 0, 1, &rect);
     set_dynamic_state(cmd, regs, p, depth);
-    if (use_indices) {
-      vkCmdBindIndexBuffer(cmd, ring, index_offset, VK_INDEX_TYPE_UINT32);
+    if (use_indices || shared_quads) {
+      vkCmdBindIndexBuffer(cmd, shared_quads ? quads : ring, index_offset, VK_INDEX_TYPE_UINT32);
       vkCmdDrawIndexed(cmd, vertex_count, 1, 0, 0, 0);
     } else {
       vkCmdDraw(cmd, vertex_count, 1, 0, 0);

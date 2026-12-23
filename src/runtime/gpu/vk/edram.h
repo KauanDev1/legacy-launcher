@@ -129,6 +129,10 @@ struct RenderTarget {
   VkRenderPass render_pass = VK_NULL_HANDLE;     // one attachment, load/store, GENERAL layout
   VkFramebuffer framebuffer = VK_NULL_HANDLE;
   uint64_t last_use = 0;
+  // The last Edram::own of this target: rows [owned_y0, owned_y1) within owned_tiles of its base were its own while
+  // no tile of its aspect changed owner (owned_version; 0: never).
+  uint32_t owned_y0 = 0, owned_y1 = 0, owned_tiles = 0;
+  uint64_t owned_version = 0;
 
   // Host sample of guest sample s, from the Xenos order (2x: top, bottom; 4x: TL, BL, TR, BR) to Vulkan's standard
   // patterns: native 2x 1 - s; 4x {0, 2, 1, 3}[s]; guest 2x on a 4x host image: guest sample s covers host samples

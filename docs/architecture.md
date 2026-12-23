@@ -749,7 +749,9 @@ até 8192 linhas. A imagem nasce zerada e fica sempre em `VK_IMAGE_LAYOUT_GENERA
 anexo (load/store) e um framebuffer, que a Tarefa 20 usa para desenhar. Ficam no máximo 8: a usada há mais tempo é
 destruída. Duas chaves que cobrem os mesmos tiles compartilham o conteúdo por **posse** (ADR 0005 M18):
 cada tile guarda qual imagem o escreveu por último, e `Edram::own`, chamado antes de todo desenho, limpeza e resolve,
-copia para a imagem em uso os tiles que outra detém, amostra por amostra no endereço da EDRAM (`transfer_*.frag`). Cor e
+copia para a imagem em uso os tiles que outra detém, amostra por amostra no endereço da EDRAM (`transfer_*.frag`). Um
+`own` que repete o anterior da mesma imagem, sem que nenhum tile do aspecto tenha mudado de dono desde então, volta
+sem percorrer os tiles. Cor e
 profundidade têm donos separados: ler uma como a outra, ou 32 bits como 64, não é emulado (um aviso). O estêncil vai
 junto com `VK_EXT_shader_stencil_export`, ou em oito passadas a mais sem ela. Não há o caminho preciso por interlock.
 
@@ -923,7 +925,9 @@ conferido, e o resultado é testável sem dispositivo. A cópia para a imagem é
 buffer de staging.
 
 **Cache de texturas.** Chave: a descrição da textura sem o swizzle (endereços, formato, dimensões, tiling, endian,
-pitch, mips, gamma). `get(fetch)` devolve a view (`Result<VkImageView>`); `bind(slot, fetch)` guarda os índices do
+pitch, mips, gamma). O `bind` de um slot que repete a fetch constant do anterior, no mesmo quadro e sem textura
+marcada ou descartada desde então, reaproveita os índices sem procurar a textura (o mesmo vale para o índice do sampler,
+no desenho). `get(fetch)` devolve a view (`Result<VkImageView>`); `bind(slot, fetch)` guarda os índices do
 slot, e `heap_index(slot)` devolve `{texture_2d, texture_3d, texture_cube}`: o heap da dimensão aponta para a view, os
 outros dois para o índice 0, que em todo heap é uma textura nula 1×1 zerada que lê (0, 0, 0, 0). Fetch constant vazio
 ou sem endereço, ou um `bind` que falhou, deixa os três em 0. A Tarefa 20 escreve esses índices nas tabelas do bloco
@@ -1036,8 +1040,9 @@ pass tem o anexo de cor i no slot i (`VK_ATTACHMENT_UNUSED` nos outros, então a
 em `GENERAL` com load/store, como os passes da EDRAM. O framebuffer é cacheado pelas views e esquecido (destruição
 adiada) quando a EDRAM despeja um alvo.
 
-**Anel de envio.** Um buffer visível pelo host com endereço de dispositivo, de 8 MiB que dobram até 512 MiB quando um
+**Anel de envio.** Um buffer visível pelo host com endereço de dispositivo, de 32 MiB que dobram até 512 MiB quando um
 draw pede mais; quando enche, o fluxo é enviado e o anel recomeça (zerado a cada envio concluído, com a GPU parada).
+As constantes float de um estágio iguais às do draw anterior reaproveitam a cópia que já está no anel (ADR 0005 M20).
 Por draw: as 256 constantes float do VS e as 256 do PS (registradores 0..255 e 256..511, como estão), o bloco
 compartilhado (índices dos heaps de textura e sampler de cada fetch constant usada, 0 nas outras; booleanos; laços;
 `ndc_scale`/`ndc_offset`; `RB_ALPHA_REF`; as flags do VTE, bits 8..10 de `PA_CL_VTE_CNTL`; `VGT_INDX_OFFSET`;
@@ -1063,7 +1068,8 @@ o bit ligado mas sem índice de reinício desenha normalmente. O deslocamento e 
 (`r0.x`), então o draw usa `vertexOffset = 0`; draws sem índice usam `vkCmdDraw`.
 
 **Primitivas.** Listas, faixas e leques de pontos, linhas e triângulos vão direto. Lista de quads: índices
-(a, b, c), (a, c, d) por quad (gerados num draw sem índice). Lista de retângulos: lista de triângulos com o geometry
+(a, b, c), (a, c, d) por quad; num draw sem índice eles vêm de um buffer fixo, criado uma vez com o padrão dos 65536
+vértices que um pacote pode pedir. Lista de retângulos: lista de triângulos com o geometry
 shader `rect_list.geom`, que emite cada retângulo como uma faixa de dois triângulos com o quarto canto (posição e os 16
 interpoladores) em v_a + v_b − v_r, sendo r o vértice oposto à aresta mais longa, mantendo o sentido do triângulo do
 convidado. Exige `geometryShader` (sem ele, um draw de retângulos é fatal). Qualquer outro tipo é fatal e nomeia o

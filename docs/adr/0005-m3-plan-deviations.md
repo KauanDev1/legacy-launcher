@@ -382,3 +382,15 @@ Formato: o quê, por quê, custo se estiver errada.
 - Custo se errado: se a análise aceitasse um interpolador que varia, o desenho sairia com um valor por pixel em vez de
   um por bloco de 2×2. As bordas de um retângulo que não caiam em meio pixel da 4x podem diferir em um pixel 1x (o
   D3D limpa em pixels inteiros).
+
+### M20. Trabalho da CPU por desenho (desempenho, 2026-12-23)
+- O quê: o anel de envio passa de 8 para 32 MiB; constantes float iguais às do draw anterior não são copiadas de novo;
+  listas de quads sem índice usam um buffer de índices fixo; `Edram::own` e `TextureCache::bind` voltam cedo quando
+  nada mudou; a leitura de índices é um laço por modo de endian.
+- Por quê: no mundo são cerca de 1 900 desenhos por quadro, e cada um copiava 8 KiB de constantes registro a registro,
+  gerava e expandia índices, percorria os tiles da EDRAM e procurava as texturas de novo. O anel cheio ainda parava a
+  CPU várias vezes por quadro para esperar a GPU. Medido por quadro (i5-1235U, máquina com outras cargas): a thread da
+  GPU caiu de cerca de 52 ms de CPU para 16 ms, as esperas de 7 para 2, e os quadros por segundo de 12 para 24.
+- Custo se errado: um cache que não é invalidado desenha com dados velhos. Cada um tem a sua regra de invalidação
+  (anel reiniciado; quadro novo, `invalidate_range` ou despejo; mudança de dono de um tile) e um teste.
+

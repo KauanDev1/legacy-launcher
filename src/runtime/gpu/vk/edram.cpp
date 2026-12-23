@@ -385,6 +385,7 @@ struct Edram::Impl {
   std::map<std::tuple<TransferPass, bool, VkFormat, VkSampleCountFlagBits>, VkPipeline> transfer_pipelines;
   // The target holding each tile's contents, for colour [0] and depth [1]; null: nobody (still zero).
   std::array<std::array<RenderTarget*, edram::kTileCount>, 2> owners{};
+  std::array<uint64_t, 2> owners_version{1, 1};  // bumped when a tile of the aspect changes owner
 
   uint64_t transfer_count = 0;
 
@@ -719,6 +720,12 @@ struct Edram::Impl {
     y1 = std::min(y1, target.height);
     if (y0 >= y1 || pitch == 0) return {};
     max_tiles = std::min(max_tiles, edram::kTileCount);
+    // Draws repeat their targets: nothing to walk when all of this was already this target's and nothing moved since.
+    uint64_t& version = owners_version[target.key.depth ? 1 : 0];
+    if (target.owned_version == version && y0 >= target.owned_y0 && y1 <= target.owned_y1 &&
+        max_tiles <= target.owned_tiles)
+      return {};
+    bool moved = false;
 
     // What to copy: per source, runs of tiles of one row, merged with the same run of the row above.
     std::map<RenderTarget*, std::vector<VkRect2D>> copies;
@@ -731,6 +738,7 @@ struct Edram::Impl {
         while (end < pitch && row * pitch + end < max_tiles) {
           RenderTarget*& o = owner[(target.key.base_tiles + row * pitch + end) % edram::kTileCount];
           if (o != source) break;
+          moved = moved || o != &target;
           o = &target;
           ++end;
         }
@@ -747,6 +755,11 @@ struct Edram::Impl {
           rects.push_back(rect);
       }
     }
+    if (moved) ++version;
+    target.owned_version = version;
+    target.owned_y0 = y0;
+    target.owned_y1 = y1;
+    target.owned_tiles = max_tiles;
     std::erase_if(copies, [&](const auto& c) { return !transferable(*c.first, target); });
     if (copies.empty()) return {};
     LR_TRY(begin());
@@ -990,6 +1003,7 @@ struct Edram::Impl {
                                   [](const auto& a, const auto& b) { return a->last_use < b->last_use; });
       if (on_evict) on_evict(**lru);
       for (auto& owner : owners) std::replace(owner.begin(), owner.end(), lru->get(), static_cast<RenderTarget*>(nullptr));
+      for (uint64_t& v : owners_version) ++v;
       std::shared_ptr<RenderTarget> victim(std::move(*lru));
       targets.erase(lru);
       stream->defer([this, victim] { destroy_target(*victim); });
