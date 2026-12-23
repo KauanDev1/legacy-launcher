@@ -47,6 +47,34 @@ std::string to_utf8(std::u16string_view s) {
   return out;
 }
 
+// Malformed UTF-8 bytes are dropped.
+std::u16string to_utf16(std::string_view s) {
+  std::u16string out;
+  for (size_t i = 0; i < s.size();) {
+    const auto b = static_cast<unsigned char>(s[i]);
+    const size_t n = b < 0x80 ? 1 : (b >> 5) == 6 ? 2 : (b >> 4) == 14 ? 3 : (b >> 3) == 30 ? 4 : 0;
+    uint32_t cp = n == 1 ? b : n == 0 ? 0 : b & (0x7Fu >> n);
+    bool ok = n != 0 && i + n <= s.size();
+    for (size_t k = 1; ok && k < n; ++k) {
+      const auto t = static_cast<unsigned char>(s[i + k]);
+      ok = (t & 0xC0) == 0x80;
+      cp = cp << 6 | (t & 0x3Fu);
+    }
+    if (!ok) {
+      ++i;
+      continue;
+    }
+    i += n;
+    if (cp >= 0x10000) {
+      out.push_back(static_cast<char16_t>(0xD800 + ((cp - 0x10000) >> 10)));
+      out.push_back(static_cast<char16_t>(0xDC00 + ((cp - 0x10000) & 0x3FF)));
+    } else {
+      out.push_back(static_cast<char16_t>(cp));
+    }
+  }
+  return out;
+}
+
 std::string wide_at(const GuestCall& c, uint32_t addr) {
   return addr == 0 ? std::string() : to_utf8(read_guest_wstring(c.base, addr, kMaxChars));
 }
@@ -93,18 +121,23 @@ uint32_t XamShowMessageBoxUI(GuestCall& c, uint32_t /*user*/, uint32_t title, ui
   return ERROR_IO_PENDING;
 }
 
-// XamShowKeyboardUI(user, flags, default*, title*, description*, buffer*, length, overlapped*): there is no virtual
-// keyboard yet, so the default text is accepted as it is. `length` counts UTF-16 units, the terminator included.
-uint32_t XamShowKeyboardUI(GuestCall& c, uint32_t /*user*/, uint32_t /*flags*/, uint32_t default_text,
-                           uint32_t /*title*/, uint32_t /*description*/, GuestPtr<be<uint16_t>> buffer, uint32_t length,
-                           uint32_t overlapped) {
+// XamShowKeyboardUI(user, flags, default*, title*, description*, buffer*, length, overlapped*): the player types into
+// Kernel::text_prompt_handler, or without one the default text is accepted. `length` counts UTF-16 units, the
+// terminator included; what does not fit is cut. Giving up is ERROR_CANCELLED and leaves the buffer alone.
+uint32_t XamShowKeyboardUI(GuestCall& c, uint32_t /*user*/, uint32_t /*flags*/, uint32_t default_text, uint32_t title,
+                           uint32_t description, GuestPtr<be<uint16_t>> buffer, uint32_t length, uint32_t overlapped) {
   if (length == 0 || length > kMaxChars || !buffer.valid_range(size_t{length} * 2)) return ERROR_INVALID_PARAMETER;
-  const std::u16string text = default_text == 0 ? std::u16string() : read_guest_wstring(c.base, default_text, length - 1);
+  if (OverlappedPtr ov{overlapped}; ov.valid_range(sizeof(XAM_OVERLAPPED))) ov.get(c.base)->result = ERROR_IO_PENDING;
+  const TextPrompt prompt{wide_at(c, title), wide_at(c, description), wide_at(c, default_text)};
+  const TextPromptHandler& handler = kernel().text_prompt_handler();
+  const std::optional<std::string> typed = handler ? handler(prompt) : prompt.text;
+  if (!typed) return finish_overlapped(overlapped, ERROR_CANCELLED);
+  std::u16string text = to_utf16(*typed);
+  if (text.size() >= length) text.resize(length - 1);
+  if (!text.empty() && text.back() >= 0xD800 && text.back() < 0xDC00) text.pop_back();  // half a character
   be<uint16_t>* out = buffer.get(c.base);
   for (size_t i = 0; i < length; ++i) out[i] = i < text.size() ? static_cast<uint16_t>(text[i]) : uint16_t{0};
-  if (overlapped == 0) return ERROR_SUCCESS;
-  complete_overlapped(overlapped, ERROR_SUCCESS, 0);
-  return ERROR_IO_PENDING;
+  return finish_overlapped(overlapped, ERROR_SUCCESS);
 }
 
 // XamLoaderLaunchTitle(image*, flags): relaunching another title (or the dashboard) is not possible here.
@@ -115,7 +148,7 @@ void XamLoaderLaunchTitle(uint32_t /*image*/, uint32_t /*flags*/) {
 }  // namespace exports
 
 LR_KERNEL(XamShowMessageBoxUI);
-LR_KERNEL_STUB_FN(XamShowKeyboardUI);  // no virtual keyboard yet: the default text
+LR_KERNEL(XamShowKeyboardUI);
 LR_KERNEL_STUB(XamShowSigninUI, ERROR_SUCCESS);  // the one local profile is always signed in; LIVE does not exist
 LR_KERNEL(XamLoaderLaunchTitle);
 // The console's own screens (achievements, friends, messages, store...) do not exist here: each fails to open, and the

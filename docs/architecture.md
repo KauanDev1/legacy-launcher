@@ -514,11 +514,11 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   `XAudioGetSpeakerConfig` estéreo (`0x00010001`) e
   `XamShowDirtyDiscErrorUI` encerra com `guest_fatal("dirty disc")` (saída 5).
 - **Entrada** (`runtime/kernel/input.h`, `exports/input.cpp`): um controle virtual no usuário 0, de `Kernel::input()`. Com
-  janela, o laço SDL do `main.cpp` o alimenta com o teclado (a tabela de teclas está em
-  `docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`); perder o foco solta tudo. `--press <swap>:<botão>`
+  janela, `HostInput` (`main.cpp`) o alimenta com o teclado, o mouse e um controle físico do SDL, somados (a tabela está
+  em `docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`); perder o foco solta tudo. `--press <swap>:<botão>`
   aperta um botão por 10 swaps, também sem janela. Sem nenhum dos dois não há controle
   (`ERROR_DEVICE_NOT_CONNECTED`). `XamInputGetKeystrokeEx` entrega uma entrada por aperto e por soltura, sem repetição, e
-  `ERROR_EMPTY` quando não há nada; a vibração é aceita e ignorada.
+  `ERROR_EMPTY` quando não há nada; a vibração (`XamInputSetState`) vai para o controle físico, se houver.
 - **M3 (áudio silencioso e UI)**: `exports/audio.cpp` — `XAudioRegisterRenderDriverClient` escreve o handle `0x41550000` e nunca chama o
   callback, `XAudioUnregisterRenderDriverClient`/`XAudioSubmitRenderDriverFrame` → 0 (quadro descartado),
   `XAudioGetVoiceCategoryVolume` escreve `1.0f`, `XMACreateContext` entrega um bloco zerado de 64 bytes em memória
@@ -529,8 +529,9 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   `[game] message box: <título> — <texto> [<botões>]` no stderr e pergunta a `Kernel::message_box_handler`: com janela,
   um diálogo do SDL na thread principal (a thread do jogo espera; fechar sem responder dá `ERROR_CANCELLED`); sem janela,
   vale o botão em foco, ou o `n`-ésimo com `--answer <n>`. `XamShowSigninUI` dá sucesso (o perfil local já está
-  conectado), `XamShowKeyboardUI` aceita o texto padrão e `XamShowDeviceSelectorUI` responde "cancelado" (não há
-  armazenamento: o jogo segue sem salvar).
+  conectado), `XamShowKeyboardUI` pergunta a `Kernel::text_prompt_handler`: com janela, uma caixa do zenity ou do kdialog
+  (`runtime/text_dialog.h`; cancelar dá `ERROR_CANCELLED`); sem janela, ou sem nenhum dos dois, vale o texto padrão.
+  `XamShowDeviceSelectorUI` responde "cancelado" (não há armazenamento: o jogo segue sem salvar).
 
 ## GPU emulada: ring buffer, write-back e interrupções (M3)
 

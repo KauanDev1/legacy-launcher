@@ -411,7 +411,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamShowGameVoiceChannelUI | function | stub |
 | XamShowGamerCardUIForXUID | function | stub |
 | XamShowGoldUpgradeUI | function | stub |
-| XamShowKeyboardUI | function | stub |
+| XamShowKeyboardUI | function | implemented |
 | XamShowMarketplaceDownloadItemsUI | function | stub |
 | XamShowMarketplaceUI | function | stub |
 | XamShowMessageBoxUI | function | implemented |

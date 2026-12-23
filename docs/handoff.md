@@ -31,10 +31,10 @@ inventário, salvar e carregar, com o teclado como controle. A história está e
 título". Falta, em ordem de valor:
 - **desempenho**: cerca de 26 quadros/s numa Iris Xe a 1280x720. Medido: a GPU trabalha 16 ms por quadro, 9 deles em
   transferências da EDRAM, e a CPU nunca trabalha ao mesmo tempo que ela (o fluxo é esperado a cada envio, M12);
-- **som** (XMA e XAudio; hoje mudo) e controle físico pelo SDL;
+- **som** (XMA e XAudio; hoje mudo);
 - defeitos visuais: lixo no fim de "Jogar Tutorial" na lista de mundos, o controle deslizante de dificuldade mais largo
   que o painel, a miniatura preta dos saves;
-- teclado virtual para dar nome ao mundo (hoje fica o nome padrão).
+- experimentar um controle físico de verdade (o código existe, com vibração, mas nunca viu um aparelho).
 
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca
@@ -509,7 +509,8 @@ falhas do recompilador (os 14 `bctr` sem guarda).
 
 Catálogo: gamepad do SDL2 → `XINPUT_STATE`/`XINPUT_CAPABILITIES` em big-endian, vibração por `XamInputSetState`,
 `XamInputGetKeystrokeEx` para chat e teclado virtual. `XamShowKeyboardUI` (nomes de mundos) é M4. A janela SDL já
-existe no `main.cpp`. Teclado e mouse mapeados para o controle são uma decisão de spec ainda não tomada.
+existe no `main.cpp`. **Feito em 2026-12-23** (teclado, mouse, controle do SDL, vibração, `XamShowKeyboardUI`):
+`docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`.
 
 ### Saves (fato sobre o catálogo)
 

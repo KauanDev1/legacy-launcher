@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
-// The one controller the guest sees (user 0), fed by the host keyboard or by a script (--press). XamInput*
+// The one controller the guest sees (user 0), fed by the host's keyboard, mouse and gamepad, or by a script (--press). XamInput*
 // (exports/input.cpp) answers from it. No SDL here: keys are USB HID usages, the values of SDL_Scancode.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -24,7 +26,11 @@ enum class PadElement : uint8_t {
 
 inline constexpr const char* kKeyboardHelp =
     "WASD left stick, IJKL right stick (camera), arrows D-pad, Space/Enter A, Q/Backspace B, C X, E Y, "
-    "U/O triggers, 1/2 bumpers, V/Left Shift stick clicks, Esc Start, Tab Back";
+    "U/O triggers, 1/2 bumpers, V/Left Shift stick clicks, Esc Start, Tab Back; click the window for the mouse: camera, "
+    "left RT, right LT, wheel bumpers (Esc gives it back)";
+
+// Mouse buttons as keys (Input::key), past every USB HID usage.
+inline constexpr uint32_t kMouseLeft = 0x10001, kMouseRight = 0x10002, kMouseMiddle = 0x10003;
 
 // The element a key presses, or nullopt for a key with no meaning.
 std::optional<PadElement> pad_element_for_key(uint32_t scancode);
@@ -46,6 +52,7 @@ struct PadState {
   uint16_t buttons = 0;  // XINPUT_GAMEPAD_*
   uint8_t left_trigger = 0, right_trigger = 0;
   int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+  bool operator==(const PadState&) const = default;
 };
 
 struct PadKeystroke {
@@ -60,7 +67,16 @@ class Input {
   bool connected() const;
 
   void key(uint32_t scancode, bool down);  // unmapped keys and the host's key repeat change nothing
-  void release_all();                      // every key (the window lost the focus); not the script
+  void release_all();  // every key and the mouse's motion (the window lost the focus); not the script or the gamepad
+  // Relative mouse motion, in pixels. The right stick follows the mouse's speed over the last kMouseWindow: the guest
+  // turns at a rate that grows with the square of the deflection and reads the stick 20 times a second.
+  void mouse_move(int dx, int dy);
+  static constexpr std::chrono::milliseconds kMouseWindow{50};
+  // A physical gamepad's state (`packet` ignored), added to the keys; the default PadState when it is unplugged.
+  void gamepad(const PadState& pad);
+  // XamInputSetState's motor speeds; the handler runs on a guest thread.
+  void set_rumble_handler(std::function<void(uint16_t left, uint16_t right)> handler);
+  void rumble(uint16_t left, uint16_t right);
   void set_script(std::vector<ScriptedPress> script);  // connects the controller
   // Adds a press of `element` that starts at the next swap and lasts `swaps` of them (--remote).
   void press_next(PadElement element, uint64_t swaps);
@@ -78,6 +94,15 @@ class Input {
   mutable std::mutex mutex_;
   bool connected_ = false;
   std::set<uint32_t> keys_;  // held, mapped keys
+  using Clock = std::chrono::steady_clock;
+  struct Motion {
+    Clock::time_point at;
+    int dx, dy;
+  };
+  PadState pad_;  // the physical gamepad
+  mutable std::deque<Motion> mouse_;
+  mutable uint32_t mouse_packet_ = 0;  // the right stick moves without an event: a packet per read while it does
+  std::function<void(uint16_t, uint16_t)> rumble_;
   std::vector<ScriptedPress> script_;
   uint64_t swaps_ = 0;
   uint32_t scripted_ = 0;  // elements the script holds, one bit per PadElement

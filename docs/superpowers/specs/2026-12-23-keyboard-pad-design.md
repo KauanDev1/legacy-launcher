@@ -5,8 +5,8 @@
 
 ## Objetivo
 
-Com o jogo numa janela, as teclas viram um controle do Xbox 360 no índice 0. Fora do escopo: mouse, controle físico pelo
-SDL, vibração, teclado virtual do sistema (`XamShowKeyboardUI`), remapear teclas pela GUI.
+Com o jogo numa janela, as teclas viram um controle do Xbox 360 no índice 0. Fora do escopo: remapear teclas pela GUI. O
+mouse, o controle físico, a vibração e a caixa de texto entraram na segunda fatia, no mesmo dia (abaixo).
 
 ## Abordagens
 
@@ -36,6 +36,18 @@ SDL, vibração, teclado virtual do sistema (`XamShowKeyboardUI`), remapear tecl
 | V / Shift esquerdo | clique do analógico esquerdo / direito | Tab | Back |
 
 Sem janela e sem `--press` não há controle, como antes, e os testes da tela de título não mudam.
+
+## Segunda fatia: mouse, controle físico e texto
+
+- **Mouse:** clicar na janela prende o ponteiro; Esc o solta (e também aperta Start, que pausa), e perder o foco ou abrir
+  uma caixa de mensagem também. Movimento vira analógico direito: `mouse_stick` leva a velocidade dos últimos 50 ms ao
+  analógico, começando na borda da zona morta (8689), com resposta em raiz quadrada e o máximo a 1500 px/s.
+  Botão esquerdo = RT (minerar), direito = LT (usar), do meio = RS; roda = LB/RB (trocar de item).
+- **Controle físico:** o primeiro que o SDL reconhece, somado ao teclado e ao mouse; conectar e desconectar com o jogo
+  aberto vale. `XamInputSetState` aciona os motores dele.
+- **Texto:** `XamShowKeyboardUI` abre uma caixa do zenity ou do kdialog por `posix_spawn`, na thread do jogo que pediu.
+  Sem nenhum dos dois fica o texto padrão, com um aviso no stderr.
+- `--remote` ganha `mouse <dx> <dy>`, que `tools/play.sh mouse` usa.
 
 ## Risco
 

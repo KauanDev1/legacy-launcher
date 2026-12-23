@@ -35,8 +35,8 @@
 // them); losing the focus releases every key. --press <swap>:<button> (repeatable; a diagnostic) connects the same
 // controller, headless too, and holds a button for 10 swaps from that swap on. --answer <n> (n >= 1; a diagnostic)
 // presses the n-th button of every message box instead of showing it. --remote <fifo> (a diagnostic) connects the
-// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "shot <png>", "frame <file>"
-// (the next frame's draws and their state), "swaps" (count and time, for a frame rate), "quit".
+// controller and obeys the lines written to a named pipe: "press <button> [swaps]", "mouse <dx> <dy>", "shot <png>",
+// "frame <file>" (the next frame's draws and their state), "swaps" (count and time, for a frame rate), "quit".
 // SIGTERM, SIGINT and SIGHUP (and closing the window) end the run in order with exit code 0: the GPU thread stops
 // (any frame in flight finishes or, after 100 ms slices, is abandoned), the Vulkan backend waits for the device to be
 // idle and destroys everything ("[gpu] vulkan: shut down"), then the process exits. The signals are blocked in every
@@ -87,6 +87,7 @@
 #include "runtime/kernel/trace.h"
 #include "runtime/kernel/variables.h"
 #include "runtime/loader.h"
+#include "runtime/text_dialog.h"
 #include "runtime/write_watch.h"
 #include "runtime/xex_imports.h"
 
@@ -273,6 +274,11 @@ void start_remote(const std::string& path) {
         } else if (verb == "shot" && !arg.empty() && g_vk_backend != nullptr) {
           g_vk_backend->request_shot(arg);
           continue;
+        } else if (verb == "mouse") {
+          int dy = 0;
+          words >> dy;
+          lr::kernel::kernel().input().mouse_move(std::atoi(arg.c_str()), dy);
+          continue;
         } else if (verb == "frame" && !arg.empty()) {
           lr::kernel::kernel().gpu().request_frame_log(arg);
           continue;
@@ -445,6 +451,10 @@ class MessageBoxes {
     answered_.wait(lock, [&] { return box_ == nullptr; });
     return answer_;
   }
+  bool pending() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return box_ != nullptr;
+  }
   // On the main thread, once per event loop turn.
   void show_pending(SDL_Window* window) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -478,6 +488,119 @@ class MessageBoxes {
   std::optional<uint32_t> answer_;
 };
 
+// The host's keyboard, mouse and gamepads, turned into the guest's controller (runtime/kernel/input.h). Main thread.
+class HostInput {
+ public:
+  explicit HostInput(SDL_Window* window) : window_(window) {
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
+      std::fprintf(stderr, "warning: no gamepad support: %s\n", SDL_GetError());
+    input().set_rumble_handler([this](uint16_t left, uint16_t right) {
+      rumble_ = uint32_t{left} << 16 | right;
+      rumble_changed_ = true;
+    });
+  }
+
+  void event(const SDL_Event& ev) {
+    switch (ev.type) {
+      case SDL_KEYDOWN:
+      case SDL_KEYUP:
+        if (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE) capture(false);  // and Start, which pauses
+        input().key(static_cast<uint32_t>(ev.key.keysym.scancode), ev.type == SDL_KEYDOWN);
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+        if (!captured_) {
+          capture(true);  // the click that takes the mouse is not one in the game
+          break;
+        }
+        [[fallthrough]];
+      case SDL_MOUSEBUTTONUP:
+        if (captured_)
+          input().key(ev.button.button == SDL_BUTTON_LEFT    ? lr::kernel::kMouseLeft
+                      : ev.button.button == SDL_BUTTON_RIGHT ? lr::kernel::kMouseRight
+                                                             : lr::kernel::kMouseMiddle,
+                      ev.type == SDL_MOUSEBUTTONDOWN);
+        break;
+      case SDL_MOUSEMOTION:
+        if (captured_) input().mouse_move(ev.motion.xrel, ev.motion.yrel);
+        break;
+      case SDL_MOUSEWHEEL:
+        if (captured_ && ev.wheel.y != 0)
+          input().press_next(ev.wheel.y > 0 ? lr::kernel::PadElement::LeftBumper : lr::kernel::PadElement::RightBumper, 3);
+        break;
+      case SDL_WINDOWEVENT:
+        if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+          capture(false);
+          input().release_all();
+        }
+        break;
+      case SDL_CONTROLLERDEVICEADDED:
+        if (pad_ == nullptr && (pad_ = SDL_GameControllerOpen(ev.cdevice.which)) != nullptr)
+          std::fprintf(stderr, "[game] gamepad: %s\n", SDL_GameControllerName(pad_));
+        break;
+      case SDL_CONTROLLERDEVICEREMOVED:
+        if (pad_ != nullptr && ev.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad_))) {
+          SDL_GameControllerClose(pad_);
+          pad_ = nullptr;
+          input().gamepad({});
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Once per event loop turn: the gamepad's sticks and buttons as they are now, and its motors.
+  void update() {
+    if (pad_ == nullptr) return;
+    auto button = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad_, b) != 0; };
+    auto axis = [&](SDL_GameControllerAxis a) { return SDL_GameControllerGetAxis(pad_, a); };
+    auto up = [&](SDL_GameControllerAxis a) { return static_cast<int16_t>(-1 - axis(a)); };  // SDL's y grows downwards
+    static constexpr std::pair<SDL_GameControllerButton, uint16_t> kButtons[] = {
+        {SDL_CONTROLLER_BUTTON_DPAD_UP, 0x0001},      {SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0x0002},
+        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, 0x0004},    {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0x0008},
+        {SDL_CONTROLLER_BUTTON_START, 0x0010},        {SDL_CONTROLLER_BUTTON_BACK, 0x0020},
+        {SDL_CONTROLLER_BUTTON_LEFTSTICK, 0x0040},    {SDL_CONTROLLER_BUTTON_RIGHTSTICK, 0x0080},
+        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0x0100}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 0x0200},
+        {SDL_CONTROLLER_BUTTON_A, 0x1000},            {SDL_CONTROLLER_BUTTON_B, 0x2000},
+        {SDL_CONTROLLER_BUTTON_X, 0x4000},            {SDL_CONTROLLER_BUTTON_Y, 0x8000}};
+    lr::kernel::PadState s;
+    for (const auto& [b, bit] : kButtons)
+      if (button(b)) s.buttons |= bit;
+    s.left_trigger = static_cast<uint8_t>(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >> 7);
+    s.right_trigger = static_cast<uint8_t>(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7);
+    s.lx = axis(SDL_CONTROLLER_AXIS_LEFTX);
+    s.ly = up(SDL_CONTROLLER_AXIS_LEFTY);
+    s.rx = axis(SDL_CONTROLLER_AXIS_RIGHTX);
+    s.ry = up(SDL_CONTROLLER_AXIS_RIGHTY);
+    input().gamepad(s);
+    if (rumble_changed_.exchange(false)) {
+      const uint32_t r = rumble_;
+      constexpr Uint32 kUntilChanged = 10'000;  // milliseconds; the guest sets 0 to stop
+      SDL_GameControllerRumble(pad_, static_cast<Uint16>(r >> 16), static_cast<Uint16>(r), kUntilChanged);
+    }
+  }
+
+  void capture(bool on) {
+    if (on == captured_ || (on && SDL_SetRelativeMouseMode(SDL_TRUE) != 0)) return;
+    if (!on) {
+      SDL_SetRelativeMouseMode(SDL_FALSE);
+      for (const uint32_t b : {lr::kernel::kMouseLeft, lr::kernel::kMouseRight, lr::kernel::kMouseMiddle})
+        input().key(b, false);
+    }
+    captured_ = on;
+    SDL_SetWindowTitle(window_, on ? "LegacyRecomp (Esc releases the mouse)" : "LegacyRecomp");
+  }
+
+ private:
+  static lr::kernel::Input& input() { return lr::kernel::kernel().input(); }
+
+  SDL_Window* window_;
+  SDL_GameController* pad_ = nullptr;
+  bool captured_ = false;
+  std::atomic<uint32_t> rumble_{0};
+  std::atomic<bool> rumble_changed_{false};
+};
+
 // Runs the main guest thread (waited for on a helper thread) and keeps the SDL window alive on the main thread.
 int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uint32_t stack_size) {
   std::atomic<bool> done{false};
@@ -487,17 +610,18 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
     done = true;
   });
   bool closed = false;
+  HostInput host(window);
   while (!done && !closed) {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
       closed = closed || ev.type == SDL_QUIT;
-      lr::kernel::Input& input = lr::kernel::kernel().input();
-      if (ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP)
-        input.key(static_cast<uint32_t>(ev.key.keysym.scancode), ev.type == SDL_KEYDOWN);
-      else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
-        input.release_all();
+      host.event(ev);
     }
-    boxes.show_pending(window);
+    host.update();
+    if (boxes.pending()) {
+      host.capture(false);
+      boxes.show_pending(window);
+    }
     SDL_Delay(5);
   }
   if (closed && !done) {
@@ -735,6 +859,15 @@ int main(int argc, char** argv) {
     });
   else if (!opt.headless)
     lr::kernel::kernel().set_message_box_handler([&boxes](const lr::kernel::MessageBox& b) { return boxes.ask(b); });
+  if (!opt.headless) {
+    // No SDL here, so it may run on the guest thread that asks. Without a dialog program the default text is kept.
+    lr::kernel::kernel().set_text_prompt_handler([](const lr::kernel::TextPrompt& p) -> std::optional<std::string> {
+      auto typed = ask_text(p.title.empty() ? "LegacyRecomp" : p.title, p.description, p.text);
+      if (typed) return typed.value();
+      std::fprintf(stderr, "warning: %s: \"%s\" kept\n", typed.error().message.c_str(), p.text.c_str());
+      return p.text;
+    });
+  }
   const int rc = opt.headless ? lr::kernel::run_main_thread(entry, stack_size)
                               : run_with_window(window, boxes, entry, stack_size);
   // The main guest thread has returned: end the process now (GPU stopped, Vulkan torn down), taking any other guest

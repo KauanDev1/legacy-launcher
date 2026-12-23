@@ -8,6 +8,8 @@
 
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <optional>
 #include <string>
@@ -18,6 +20,7 @@
 #include "runtime/kernel/status.h"
 #include "runtime/kernel/xam.h"
 #include "runtime/memory_map.h"
+#include "runtime/text_dialog.h"
 #include "support/kernel_fixture.h"
 
 using namespace lr::kernel;
@@ -294,4 +297,59 @@ TEST_CASE("the console's own screens fail to open", "[unit][kernel][xam]") {
   KernelFixture f;
   for (const char* name : {"XamShowAchievementsUI", "XamShowFriendsUI", "XamShowMarketplaceUI"})
     CHECK(f.call(name, 0u, 0u) == ERROR_FUNCTION_FAILED);
+}
+
+TEST_CASE("what the player types reaches the guest", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t text = wstr(f, u"New World"), title = wstr(f, u"Name"), buf = f.alloc(64),
+                 ov = f.alloc(sizeof(XAM_OVERLAPPED));
+  std::optional<std::string> typed = "Caf\xC3\xA9 \xF0\x9F\x8C\x8D!";  // two, then four byte characters
+  TextPrompt seen;
+  kernel().set_text_prompt_handler([&](const TextPrompt& p) {
+    seen = p;
+    CHECK(rd(f, ov) == ERROR_IO_PENDING);
+    return typed;
+  });
+  CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, title, 0u, buf, 32u, ov) == ERROR_IO_PENDING);
+  CHECK(seen.title == "Name");
+  CHECK(seen.text == "New World");
+  CHECK(rd(f, ov) == ERROR_SUCCESS);
+  const auto* p = f.mem.translate<be<uint16_t>>(buf);
+  std::u16string got;
+  for (size_t i = 0; p[i] != 0; ++i) got.push_back(static_cast<char16_t>(static_cast<uint16_t>(p[i])));
+  CHECK(got == u"Caf\u00E9 \U0001F30D!");
+  // Cut inside the surrogate pair: the whole character goes.
+  CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, title, 0u, buf, 7u, ov) == ERROR_IO_PENDING);
+  CHECK(p[4] == u' ');
+  CHECK(p[5] == 0);
+  typed.reset();
+  CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, title, 0u, buf, 32u, ov) == ERROR_IO_PENDING);
+  CHECK(rd(f, ov) == ERROR_CANCELLED);
+  CHECK(p[0] == u'C');  // untouched
+}
+
+TEST_CASE("the text dialog runs zenity, then kdialog", "[unit]") {
+  lr::testing::TempDir bin("lr_dialog");
+  const std::string old = ::getenv("PATH");
+  auto script = [&](const char* name, const std::string& body) {
+    std::ofstream(bin.path / name) << "#!/bin/sh\n" << body;
+    std::filesystem::permissions(bin.path / name, std::filesystem::perms::owner_all);
+  };
+  ::setenv("PATH", bin.path.c_str(), 1);
+  const auto none = lr::runtime::ask_text("T", "L", "x");
+  script("kdialog", "echo \"k:$5\"\n");
+  const auto kde = lr::runtime::ask_text("T", "L", "a b; $(exit 9)");
+  script("zenity", "echo \"z:$4\"\n");
+  const auto gnome = lr::runtime::ask_text("T", "L", "x");
+  script("zenity", "exit 1\n");
+  const auto cancelled = lr::runtime::ask_text("T", "L", "x");
+  ::setenv("PATH", old.c_str(), 1);
+  REQUIRE_FALSE(none.ok());
+  CHECK(none.error().code == lr::ErrorCode::ToolMissing);
+  REQUIRE(kde.ok());
+  CHECK(kde.value() == "k:a b; $(exit 9)");  // no shell in between
+  REQUIRE(gnome.ok());
+  CHECK(gnome.value() == "z:--entry-text=x");
+  REQUIRE(cancelled.ok());
+  CHECK_FALSE(cancelled.value().has_value());
 }

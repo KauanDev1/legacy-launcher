@@ -69,6 +69,13 @@ struct MessageBox {
 // guest thread that asked, which waits for it.
 using MessageBoxHandler = std::function<std::optional<uint32_t>(const MessageBox&)>;
 
+// A line of text XamShowKeyboardUI asks for (UTF-8).
+struct TextPrompt {
+  std::string title, description, text;  // text: what the field starts with
+};
+// The line typed, or nullopt when the player gave up. Runs like MessageBoxHandler.
+using TextPromptHandler = std::function<std::optional<std::string>(const TextPrompt&)>;
+
 class Kernel {
  public:
   Kernel(runtime::GuestMemory& mem, KernelConfig cfg);
@@ -163,6 +170,9 @@ class Kernel {
   // Who answers message boxes; none (the default): the focused button is pressed. Set before the guest runs.
   void set_message_box_handler(MessageBoxHandler handler) { message_box_handler_ = std::move(handler); }
   const MessageBoxHandler& message_box_handler() const { return message_box_handler_; }
+  // Who types into XamShowKeyboardUI; none (the default): the text it starts with is accepted.
+  void set_text_prompt_handler(TextPromptHandler handler) { text_prompt_handler_ = std::move(handler); }
+  const TextPromptHandler& text_prompt_handler() const { return text_prompt_handler_; }
 
   // XMA decoder contexts handed out by XMACreateContext (runtime/kernel/exports/audio.cpp). take_xma_context
   // removes `context` and returns true only when it was handed out and not taken since. Thread-safe.
@@ -191,6 +201,7 @@ class Kernel {
   Input input_;
   ProfileSettings profile_;
   MessageBoxHandler message_box_handler_;
+  TextPromptHandler text_prompt_handler_;
   std::mutex xma_mutex_;
   std::set<uint32_t> xma_contexts_;
   runtime::PageHeap heap4k_;

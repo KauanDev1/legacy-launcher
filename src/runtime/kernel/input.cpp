@@ -2,7 +2,9 @@
 // Button bits and VK_PAD_* codes are the public XInput ones.
 #include "runtime/kernel/input.h"
 
+#include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <iterator>
 #include <string>
 #include <utility>
@@ -48,6 +50,39 @@ uint16_t stick_key(Stick s, uint16_t base) {
   return code == 0xFF ? uint16_t{0} : static_cast<uint16_t>(base + code);
 }
 
+// Stick deflection for a mouse motion of (x, y) pixels in `seconds`. The guest squares the deflection past its dead
+// zone, so the inverse is a square root: twice the speed turns twice as fast. kFullSpeed is the speed of a full turn.
+std::pair<int16_t, int16_t> mouse_stick(double x, double y, double seconds) {
+  constexpr double kFullSpeed = 1500;             // pixels per second
+  constexpr double kDeadZone = 8689.0 / 32767.0;  // XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE
+  auto axis = [&](double d) {
+    if (d == 0) return int16_t{0};
+    const double t = std::min(1.0, std::sqrt(std::fabs(d) / seconds / kFullSpeed));
+    return static_cast<int16_t>(std::copysign((kDeadZone + (1 - kDeadZone) * t) * 32767, d));
+  };
+  return {axis(x), axis(y)};
+}
+
+// The elements a gamepad holds: its buttons, and triggers and sticks past half way (for keystrokes and menus).
+uint32_t elements_of(const PadState& pad) {
+  uint32_t e = 0;
+  for (size_t i = 0; i < std::size(kElements); ++i)
+    if ((pad.buttons & kElements[i].button) != 0) e |= 1u << i;
+  constexpr int kHalf = 16384;
+  auto when = [&](bool on, PadElement p) { e |= on ? bit(p) : 0; };
+  when(pad.left_trigger > 127, PadElement::LeftTrigger);
+  when(pad.right_trigger > 127, PadElement::RightTrigger);
+  when(pad.ly > kHalf, PadElement::LeftUp);
+  when(pad.ly < -kHalf, PadElement::LeftDown);
+  when(pad.lx < -kHalf, PadElement::LeftLeft);
+  when(pad.lx > kHalf, PadElement::LeftRight);
+  when(pad.ry > kHalf, PadElement::RightUp);
+  when(pad.ry < -kHalf, PadElement::RightDown);
+  when(pad.rx < -kHalf, PadElement::RightLeft);
+  when(pad.rx > kHalf, PadElement::RightRight);
+  return e;
+}
+
 }  // namespace
 
 std::optional<PadElement> pad_element_for_key(uint32_t scancode) {
@@ -71,12 +106,15 @@ std::optional<PadElement> pad_element_for_key(uint32_t scancode) {
     case 42: return E::B;            // Backspace
     case 6: return E::X;             // C
     case 8: return E::Y;             // E
-    case 24: return E::LeftTrigger;  // U
-    case 18: return E::RightTrigger; // O
+    case 24:                         // U
+    case kMouseRight: return E::LeftTrigger;
+    case 18:                         // O
+    case kMouseLeft: return E::RightTrigger;
     case 30: return E::LeftBumper;   // 1
     case 31: return E::RightBumper;  // 2
     case 25: return E::LeftStick;    // V
-    case 225: return E::RightStick;  // Left Shift
+    case 225:                        // Left Shift
+    case kMouseMiddle: return E::RightStick;
     case 41: return E::Start;        // Esc
     case 43: return E::Back;         // Tab
     default: return std::nullopt;
@@ -124,7 +162,35 @@ void Input::key(uint32_t scancode, bool down) {
 void Input::release_all() {
   std::lock_guard lock(mutex_);
   keys_.clear();
+  mouse_.clear();
   refresh();
+}
+
+void Input::mouse_move(int dx, int dy) {
+  std::lock_guard lock(mutex_);
+  mouse_.push_back({Clock::now(), dx, dy});
+  if (mouse_.size() > 1024) mouse_.pop_front();  // a guest that never reads
+}
+
+void Input::gamepad(const PadState& pad) {
+  std::lock_guard lock(mutex_);
+  pad_ = pad;
+  connected_ = true;
+  refresh();
+}
+
+void Input::set_rumble_handler(std::function<void(uint16_t, uint16_t)> handler) {
+  std::lock_guard lock(mutex_);
+  rumble_ = std::move(handler);
+}
+
+void Input::rumble(uint16_t left, uint16_t right) {
+  std::function<void(uint16_t, uint16_t)> f;
+  {
+    std::lock_guard lock(mutex_);
+    f = rumble_;
+  }
+  if (f) f(left, right);
 }
 
 void Input::set_script(std::vector<ScriptedPress> script) {
@@ -151,7 +217,22 @@ void Input::on_swap(uint64_t swaps) {
 
 PadState Input::state() const {
   std::lock_guard lock(mutex_);
-  return state_;
+  PadState s = state_;
+  const Clock::time_point since = Clock::now() - kMouseWindow;
+  while (!mouse_.empty() && mouse_.front().at < since) mouse_.pop_front();
+  double x = 0, y = 0;
+  for (const Motion& m : mouse_) {
+    x += m.dx;
+    y += m.dy;
+  }
+  if (x != 0 || y != 0) {
+    const auto [rx, ry] = mouse_stick(x, -y, std::chrono::duration<double>(kMouseWindow).count());  // up is +y
+    s.rx = rx;
+    s.ry = ry;
+    ++mouse_packet_;
+  }
+  s.packet += mouse_packet_;
+  return s;
 }
 
 std::optional<PadKeystroke> Input::next_keystroke() {
@@ -163,24 +244,30 @@ std::optional<PadKeystroke> Input::next_keystroke() {
 }
 
 void Input::refresh() {
-  uint32_t now = scripted_;
-  for (const uint32_t k : keys_) now |= bit(*pad_element_for_key(k));
-  if (now == elements_) return;
-  const uint32_t before = std::exchange(elements_, now);
+  uint32_t held = scripted_;  // digital: the script and the keys
+  for (const uint32_t k : keys_) held |= bit(*pad_element_for_key(k));
 
-  PadState s;
-  s.packet = state_.packet + 1;
+  PadState s = pad_;
+  s.packet = state_.packet;
   for (size_t i = 0; i < std::size(kElements); ++i)
-    if ((now >> i) & 1) s.buttons |= kElements[i].button;
-  s.left_trigger = (now & bit(PadElement::LeftTrigger)) != 0 ? 0xFF : 0;
-  s.right_trigger = (now & bit(PadElement::RightTrigger)) != 0 ? 0xFF : 0;
-  const Stick l = stick(now, PadElement::LeftUp), r = stick(now, PadElement::RightUp);
-  s.lx = axis(l.x, l.y != 0);
-  s.ly = axis(l.y, l.x != 0);
-  s.rx = axis(r.x, r.y != 0);
-  s.ry = axis(r.y, r.x != 0);
+    if ((held >> i) & 1) s.buttons |= kElements[i].button;
+  if ((held & bit(PadElement::LeftTrigger)) != 0) s.left_trigger = 0xFF;
+  if ((held & bit(PadElement::RightTrigger)) != 0) s.right_trigger = 0xFF;
+  const Stick l = stick(held, PadElement::LeftUp), r = stick(held, PadElement::RightUp);
+  if (l.x != 0 || l.y != 0) {
+    s.lx = axis(l.x, l.y != 0);
+    s.ly = axis(l.y, l.x != 0);
+  }
+  if (r.x != 0 || r.y != 0) {
+    s.rx = axis(r.x, r.y != 0);
+    s.ry = axis(r.y, r.x != 0);
+  }
+  if (s == state_) return;
+  ++s.packet;
   state_ = s;
 
+  const uint32_t now = held | elements_of(pad_);
+  const uint32_t before = std::exchange(elements_, now);
   auto push = [this](uint16_t vk, bool down) {
     if (vk == 0) return;
     if (keystrokes_.size() == kMaxKeystrokes) keystrokes_.pop_front();

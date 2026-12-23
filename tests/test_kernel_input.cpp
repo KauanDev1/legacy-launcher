@@ -2,8 +2,12 @@
 // The virtual controller (runtime/kernel/input.h) and the XamInput* imports that answer from it.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <thread>
+#include <vector>
 
 #include "runtime/be.h"
 #include "runtime/kernel/input.h"
@@ -185,4 +189,78 @@ TEST_CASE("scripted presses follow the swap count", "[unit][kernel][input]") {
   CHECK(state(f).buttons == 0x10);
   in.on_swap(310);
   CHECK(state(f).buttons == 0);
+}
+
+TEST_CASE("the mouse turns the right stick for as long as it moves", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  const uint32_t before = state(f).packet;
+  in.mouse_move(10, 0);
+  const Pad slow = state(f);
+  CHECK(slow.rx > 8689);  // past the dead zone
+  CHECK(slow.ry == 0);
+  CHECK(slow.packet != before);
+  in.mouse_move(1000, -1000);
+  const Pad fast = state(f);
+  CHECK(fast.rx == 32767);
+  CHECK(fast.ry == 32767);  // up
+  std::this_thread::sleep_for(Input::kMouseWindow + std::chrono::milliseconds(20));
+  CHECK(state(f).rx == 0);
+  in.mouse_move(50, 0);
+  in.release_all();
+  CHECK(state(f).rx == 0);
+}
+
+TEST_CASE("mouse buttons are the triggers", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  in.key(kMouseLeft, true);
+  CHECK(state(f).rt == 0xFF);
+  in.key(kMouseLeft, false);
+  in.key(kMouseRight, true);
+  CHECK(state(f).rt == 0);
+  CHECK(state(f).lt == 0xFF);
+}
+
+TEST_CASE("a gamepad and the keyboard play together", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  PadState pad;
+  pad.buttons = 0x2000;  // B
+  pad.left_trigger = 100;
+  pad.lx = -12000;
+  pad.ly = 20000;
+  in.gamepad(pad);  // plugging one in connects the controller
+  Pad p = state(f);
+  CHECK(p.buttons == 0x2000);
+  CHECK(p.lt == 100);
+  CHECK(p.lx == -12000);
+  in.key(kKeySpace, true);
+  in.key(kKeyD, true);
+  p = state(f);
+  CHECK(p.buttons == 0x3000);
+  CHECK(p.lx == 32767);  // the key wins over the stick
+  CHECK(p.ly == 0);
+
+  std::vector<uint16_t> virtual_keys;
+  while (const auto k = in.next_keystroke()) virtual_keys.push_back(k->virtual_key);
+  CHECK(std::count(virtual_keys.begin(), virtual_keys.end(), 0x5801) == 1);  // VK_PAD_B once
+  in.gamepad({});
+  in.release_all();
+  CHECK(state(f).buttons == 0);
+  CHECK(state(f).ly == 0);
+}
+
+TEST_CASE("vibration reaches the gamepad's motors", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  uint32_t seen = 0;
+  in.set_rumble_handler([&](uint16_t left, uint16_t right) { seen = uint32_t{left} << 16 | right; });
+  const uint32_t v = f.alloc(4);
+  *f.mem.translate<be<uint32_t>>(v) = 0x12345678;
+  CHECK(f.call("XamInputSetState", 0u, 0u, v) == ERROR_SUCCESS);
+  CHECK(seen == 0x12345678);
 }

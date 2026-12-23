@@ -61,9 +61,11 @@ uint32_t XamInputGetState(GuestCall& c, uint32_t user_index, uint32_t flags, Gue
   return ERROR_SUCCESS;
 }
 
-// XamInputSetState(user, flags, X_INPUT_VIBRATION*): accepted; a keyboard has no motor.
-uint32_t XamInputSetState(uint32_t user_index, uint32_t flags, uint32_t /*vibration*/) {
-  return has_controller(user_index, flags) ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
+// XamInputSetState(user, flags, X_INPUT_VIBRATION* {left, right motor speed}): the gamepad's motors, when there is one.
+uint32_t XamInputSetState(GuestCall& c, uint32_t user_index, uint32_t flags, GuestPtr<be<uint16_t>> vibration) {
+  if (!has_controller(user_index, flags)) return ERROR_DEVICE_NOT_CONNECTED;
+  if (vibration.valid_range(4)) kernel().input().rumble(vibration.get(c.base)[0], vibration.get(c.base)[1]);
+  return ERROR_SUCCESS;
 }
 
 // XamInputGetKeystrokeEx(user*, flags, X_INPUT_KEYSTROKE*): the next press or release; *user (0xFF = any) becomes the

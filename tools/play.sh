@@ -4,6 +4,7 @@
 #
 #   tools/play.sh start [game args]      headless by default; LR_PLAY_WINDOW=1 opens the window (real 60 Hz vblank)
 #   tools/play.sh press <button> [swaps] up down left right start back ls rs lb rb a b x y lt rt, l/r + up down left right
+#   tools/play.sh mouse <dx> <dy> [n]    n motions of (dx, dy) pixels, 10 ms apart
 #   tools/play.sh shot <name>            writes $LR_PLAY_DIR/<name>.png (game data: never commit it)
 #   tools/play.sh frame                  writes $LR_PLAY_DIR/frame.txt: one frame's draws and their state
 #   tools/play.sh fps [seconds]          swaps per second
@@ -44,6 +45,10 @@ case $cmd in
     echo $! > "$pidfile"
     ;;
   press) press "$@" ;;
+  mouse)
+    running || { echo "the game is not running (tools/play.sh log)" >&2; exit 1; }
+    for _ in $(seq "${3:-20}"); do echo "mouse $1 $2"; sleep 0.01; done > "$fifo"
+    ;;
   shot)
     rm -f "$dir/$1.png"; send "shot $dir/$1.png"
     wait_log "shot $dir/$1.png" 60 && [ -s "$dir/$1.png" ] && echo "$dir/$1.png"
@@ -66,5 +71,5 @@ case $cmd in
   log) grep -vE "with no surface|\[gpu\] shot|remote: swaps" "$log" | tail -"${1:-10}"; running && echo "(running)" || echo "(ended)" ;;
   running) running ;;
   quit) send quit; for _ in $(seq 60); do running || exit 0; sleep 0.1; done; exit 1 ;;
-  *) sed -n '3,20p' "$0" ;;
+  *) sed -n '3,21p' "$0" ;;
 esac
