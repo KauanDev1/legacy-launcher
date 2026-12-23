@@ -520,7 +520,11 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   janela, `HostInput` (`main.cpp`) o alimenta com o teclado, o mouse e um controle físico do SDL, somados, como manda
   `common/controls.h` (o arquivo que o launcher edita) (a tabela está
   em `docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`); perder o foco solta tudo. Num menu o mouse move o ponteiro do jogo
-  (`title_hooks.cpp`, compilado só no jogo) e as dicas mostram teclas (`key_glyphs.h`, por `vk::TextureOverride`). `--press <swap>:<botão>`
+  (`title_hooks.cpp`, compilado só no jogo). Nos menus de botões, que não têm ponteiro, a janela desenha uma cruz nossa por
+  cima da imagem (`shaders/screen.frag`, `Presenter::set_pointer`), e `guest_menu.h` lê os controles da tela do jogo: o que
+  está debaixo do mouse ganha o foco, o clique vale A, um slider se arrasta e as dicas do rodapé se clicam. O mouse é do jogo
+  enquanto o jogador anda no mundo ou há um ponteiro do jogo na tela, e fica solto nos outros menus (`HostInput::update_mouse`);
+  depois de trocar de janela, volta com um clique. E as dicas mostram teclas (`key_glyphs.h`, por `vk::TextureOverride`). `--press <swap>:<botão>`
   aperta um botão por 10 swaps, também sem janela. Sem nenhum dos dois não há controle
   (`ERROR_DEVICE_NOT_CONNECTED`). `XamInputGetKeystrokeEx` entrega uma entrada por aperto e por soltura, sem repetição, e
   `ERROR_EMPTY` quando não há nada; a vibração (`XamInputSetState`) vai para o controle físico, se houver.

@@ -5,6 +5,8 @@
 #   tools/play.sh start [game args]      headless by default; LR_PLAY_WINDOW=1 opens the window (real 60 Hz vblank)
 #   tools/play.sh press <button> [swaps] up down left right start back ls rs lb rb a b x y lt rt, l/r + up down left right
 #   tools/play.sh mouse <dx> <dy> [n]    n motions of (dx, dy) pixels, 10 ms apart
+#   tools/play.sh point <x> <y>          the mouse to a place of the window (LR_PLAY_WINDOW=1; 1280x720 off screen)
+#   tools/play.sh click <x> <y> | drag <x> <y> <x> <y>
 #   tools/play.sh key <key> [ms]         e q r c esc space enter click rclick, through the keyboard map
 #   tools/play.sh shot <name>            writes $LR_PLAY_DIR/<name>.png (game data: never commit it)
 #   tools/play.sh screen <name>          the same, as the window shows it (picture settings, performance display)
@@ -58,6 +60,9 @@ case $cmd in
     running || { echo "the game is not running (tools/play.sh log)" >&2; exit 1; }
     for _ in $(seq "${3:-20}"); do echo "mouse $1 $2"; sleep 0.01; done > "$fifo"
     ;;
+  point) send "point $1 $2" ;;
+  click) send "point $1 $2"; sleep 0.1; send "button 1"; sleep 0.1; send "button 0" ;;
+  drag) send "point $1 $2"; sleep 0.1; send "button 1"; sleep 0.1; send "point $3 $4"; sleep 0.2; send "button 0" ;;
   shot)
     # The log may hold an earlier shot of the same name: wait for one more line.
     before=$(grep -cF "shot $dir/$1.png" "$log")
@@ -88,5 +93,5 @@ case $cmd in
   log) grep -vE "with no surface|\[gpu\] shot|remote: swaps" "$log" | tail -"${1:-10}"; running && echo "(running)" || echo "(ended)" ;;
   running) running ;;
   quit) send quit; for _ in $(seq 60); do running || exit 0; sleep 0.1; done; exit 1 ;;
-  *) sed -n '3,23p' "$0" ;;
+  *) sed -n '3,25p' "$0" ;;
 esac

@@ -35,6 +35,7 @@ class ScreenPass {
                       const Picture& picture);
   // The next recording shows this from then on. Empty: nothing.
   void set_overlay(OverlayPixels overlay);
+  void set_pointer(PointerAt pointer) { pointer_ = pointer; }  // the same; over everything
   // Before images given to record() are destroyed (device idle).
   void forget_images();
 
@@ -65,6 +66,7 @@ class ScreenPass {
   VkImageView frame_view_ = VK_NULL_HANDLE;
 
   OverlayPixels overlay_;
+  PointerAt pointer_;
   bool overlay_changed_ = true;  // the first upload makes the empty image the set needs
   VkImage overlay_image_ = VK_NULL_HANDLE;
   VmaAllocation_T* overlay_alloc_ = nullptr;

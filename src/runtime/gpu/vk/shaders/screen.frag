@@ -11,6 +11,7 @@ layout(location = 0) out vec4 o_color;
 layout(push_constant) uniform Settings {
   vec4 picture;  // offset and size, in pixels of the window
   vec4 overlay;  // the same; size 0: none
+  vec4 pointer;  // where the mouse points, and the pixels of a unit of its cross; 0: none
   vec2 frame;    // texels
   float brightness, contrast, saturation, sharpen;
   uint sharp_pixels, antialias;
@@ -56,6 +57,13 @@ vec3 smoothed(vec2 uv, vec2 step_uv) {
   return l < low || l > high ? near : far;
 }
 
+// The pointer: a cross around a ring, in units from its centre.
+bool cross_at(ivec2 p) {
+  ivec2 a = abs(p);
+  int far = max(a.x, a.y);
+  return far == 3 || (min(a.x, a.y) == 0 && far > 3 && far <= 10);
+}
+
 void main() {
   vec2 pixel = gl_FragCoord.xy - s.picture.xy;
   vec3 c = vec3(0.0);
@@ -78,6 +86,16 @@ void main() {
   if (all(greaterThanEqual(o, vec2(0.0))) && all(lessThan(o, s.overlay.zw))) {
     vec4 over = texelFetch(u_overlay, ivec2(o), 0);
     c = mix(c, over.rgb, over.a);
+  }
+  if (s.pointer.z > 0.0) {
+    ivec2 p = ivec2(floor((floor(gl_FragCoord.xy) - s.pointer.xy) / s.pointer.z));
+    if (max(abs(p.x), abs(p.y)) <= 11) {
+      bool edge = false;
+      for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) edge = edge || cross_at(p + ivec2(x, y));
+      if (cross_at(p)) c = vec3(1.0);
+      else if (edge) c = vec3(0.0);
+    }
   }
   o_color = vec4(c, 1.0);
 }

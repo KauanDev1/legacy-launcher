@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -15,12 +16,12 @@ namespace {
 
 // The push constants of shaders/screen.frag.
 struct Push {
-  float picture[4], overlay[4];
+  float picture[4], overlay[4], pointer[4];
   float frame[2];
   float brightness, contrast, saturation, sharpen;
   uint32_t sharp_pixels, antialias;
 };
-static_assert(sizeof(Push) == 64);
+static_assert(sizeof(Push) == 80);
 
 template <class T>
 T make(VkStructureType type) {
@@ -118,6 +119,7 @@ void ScreenPass::swap(ScreenPass& o) noexcept {
   std::swap(frame_, o.frame_);
   std::swap(frame_view_, o.frame_view_);
   std::swap(overlay_, o.overlay_);
+  std::swap(pointer_, o.pointer_);
   std::swap(overlay_changed_, o.overlay_changed_);
   std::swap(overlay_image_, o.overlay_image_);
   std::swap(overlay_alloc_, o.overlay_alloc_);
@@ -375,21 +377,24 @@ Result<void> ScreenPass::record(VkCommandBuffer cmd, VkImage frame, uint32_t w, 
       return vk_error("vkCreateFramebuffer (screen)", r);
   }
 
-  // Fit the frame in the window, aspect kept, on whole pixels.
   const uint32_t tw = target.extent.width, th = target.extent.height;
-  const double scale = std::min(double(tw) / w, double(th) / h);
-  const uint32_t pw = std::max(1u, uint32_t(w * scale)), ph = std::max(1u, uint32_t(h * scale));
+  const Fitted at = fit_picture(w, h, tw, th);
   Push push{};
-  push.picture[0] = float((tw - pw) / 2);
-  push.picture[1] = float((th - ph) / 2);
-  push.picture[2] = float(pw);
-  push.picture[3] = float(ph);
+  push.picture[0] = float(at.x);
+  push.picture[1] = float(at.y);
+  push.picture[2] = float(at.width);
+  push.picture[3] = float(at.height);
   if (!overlay_.rgba.empty()) {
     const uint32_t margin = std::max(4u, th / 90);
     push.overlay[0] = float(!overlay_.centered ? margin : tw > overlay_w_ ? (tw - overlay_w_) / 2 : 0);
     push.overlay[1] = float(!overlay_.centered ? margin : th > overlay_h_ ? (th - overlay_h_) / 2 : 0);
     push.overlay[2] = float(overlay_w_);
     push.overlay[3] = float(overlay_h_);
+  }
+  if (pointer_.shown) {
+    push.pointer[0] = float(pointer_.x);
+    push.pointer[1] = float(pointer_.y);
+    push.pointer[2] = std::max(1.0f, std::floor(float(at.height) / 720.0f + 0.5f));  // whole: its edges stay sharp
   }
   push.frame[0] = float(w);
   push.frame[1] = float(h);

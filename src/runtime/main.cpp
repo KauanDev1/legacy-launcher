@@ -91,6 +91,7 @@
 #include "runtime/gpu/gpu_system.h"
 #include "runtime/gpu/vk/vk_backend.h"
 #include "runtime/guest_memory.h"
+#include "runtime/guest_menu.h"
 #include "runtime/guest_thread.h"
 #include "runtime/kernel/audio_driver.h"
 #include "runtime/kernel/glue.h"
@@ -374,6 +375,26 @@ void start_remote(const std::string& path) {
           int dy = 0;
           words >> dy;
           lr::kernel::kernel().input().mouse_move(std::atoi(arg.c_str()), dy);
+          continue;
+        } else if (verb == "point" || verb == "button") {  // as the window gets them: point <x> <y>, button <0|1>
+          static std::atomic<int> x{0}, y{0};
+          SDL_Event ev{};
+          if (verb == "point") {
+            int to = 0;
+            words >> to;
+            x = std::atoi(arg.c_str());
+            y = to;
+            ev.type = SDL_MOUSEMOTION;
+            ev.motion.x = x;
+            ev.motion.y = y;
+          } else {
+            const bool down = arg == "1";
+            ev.type = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+            ev.button.button = SDL_BUTTON_LEFT;
+            ev.button.x = x;
+            ev.button.y = y;
+          }
+          SDL_PushEvent(&ev);
           continue;
         } else if (verb == "key" && !arg.empty()) {
           const auto k = static_cast<uint32_t>(std::strtoul(arg.c_str(), nullptr, 0));
@@ -729,46 +750,39 @@ class HostInput {
     });
   }
 
-  // `dialog`: one of our own is open, and its Esc is not the game's.
+  // `dialog`: one of our own is open, and the mouse is for it.
   void event(const SDL_Event& ev, bool dialog) {
     switch (ev.type) {
       case SDL_KEYDOWN:
       case SDL_KEYUP:
         if (own_key(ev.key)) break;
-        // Esc pauses (Start) and frees the mouse; in a menu it closes it (B), and the mouse goes back to the game.
-        if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0 && !dialog &&
-            (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE ||
-             controls_.action_of(static_cast<uint32_t>(ev.key.keysym.scancode)) == lr::controls::Action::Pause)) {
-          if (input().screen() == lr::kernel::PadScreen::World) {
-            recapture_ = captured_;
-            capture(false);
-          } else if (recapture_) {
-            capture(true);
-          }
-        }
         input().key(static_cast<uint32_t>(ev.key.keysym.scancode), ev.type == SDL_KEYDOWN);
         break;
       case SDL_MOUSEBUTTONDOWN:
-        if (!captured_) {
-          capture(true);  // the click that takes the mouse is not one in the game
-          break;
-        }
-        [[fallthrough]];
+        away_ = false;
+        if (!captured_) point(ev.button.x, ev.button.y, dialog);
+        // The click that takes the mouse is not one in the game.
+        if (!dialog && (captured_ || !wants_mouse())) input().key(mouse_key(ev.button.button), true);
+        break;
       case SDL_MOUSEBUTTONUP:
-        if (captured_)
-          input().key(mouse_key(ev.button.button), ev.type == SDL_MOUSEBUTTONDOWN);
+        input().key(mouse_key(ev.button.button), false);
         break;
       case SDL_MOUSEMOTION:
         if (captured_) input().mouse_move(ev.motion.xrel, ev.motion.yrel);
+        else point(ev.motion.x, ev.motion.y, dialog);
         break;
       case SDL_MOUSEWHEEL:
-        if (captured_ && ev.wheel.y != 0)
-          input().wheel(ev.wheel.y > 0);
+        if (!dialog && ev.wheel.y != 0 && (captured_ || !wants_mouse())) input().wheel(ev.wheel.y > 0);
         break;
       case SDL_WINDOWEVENT:
         if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+          away_ = true;
           capture(false);
           input().release_all();
+        } else if (ev.window.event == SDL_WINDOWEVENT_LEAVE) {
+          inside_ = false;
+        } else if (ev.window.event == SDL_WINDOWEVENT_ENTER) {
+          inside_ = true;
         }
         break;
       case SDL_CONTROLLERDEVICEADDED:
@@ -790,8 +804,9 @@ class HostInput {
     }
   }
 
-  // Once per event loop turn: the gamepad's sticks and buttons as they are now, and its motors.
-  void update() {
+  // Once per event loop turn: whose the mouse is, the pointer, the gamepad's sticks and buttons as they are now, and its motors.
+  void update(bool dialog) {
+    update_mouse(dialog);
     if (pad_ == nullptr) return;
     auto button = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad_, b) != 0; };
     auto axis = [&](SDL_GameControllerAxis a) { return SDL_GameControllerGetAxis(pad_, a); };
@@ -813,7 +828,59 @@ class HostInput {
     }
   }
 
-  bool captured() const { return captured_; }
+  void release_mouse() { capture(false); }
+
+ private:
+  // The game has it while the player walks around, and in the menus that have a pointer of their own.
+  bool wants_mouse() const { return input().in_world() || input().screen() == lr::kernel::PadScreen::Pointer; }
+
+  void update_mouse(bool dialog) {
+    // A menu that opens is not known at once for one with a pointer: a moment decides, or the mouse would come and go.
+    constexpr auto kSettled = std::chrono::milliseconds(100);
+    const auto now = std::chrono::steady_clock::now();
+    const bool want = !dialog && !away_ && wants_mouse();
+    if (want == captured_) changed_ = now;
+    else if (dialog || now - changed_ > kSettled) capture(want);
+
+    // Ours is drawn on the picture, so it is there once there is one; the system's is for the time before.
+    lr::gpu::vk::PointerAt at;
+    if (g_vk_backend != nullptr) {
+      const auto screen = g_vk_backend->screen_info();
+      int w = 0, h = 0;
+      SDL_GetWindowSize(window_, &w, &h);
+      if (!placed_ && w > 0 && h > 0) {  // before it first moves
+        placed_ = true;
+        x_ = w / 2;
+        y_ = h / 2;
+      }
+      if (screen.frame_width != 0 && w > 0 && h > 0) {
+        at.shown = !captured_ && !want && inside_ && input().keyboard_active();
+        at.x = static_cast<int32_t>(int64_t{x_} * screen.window_width / w);
+        at.y = static_cast<int32_t>(int64_t{y_} * screen.window_height / h);
+        if (std::exchange(system_cursor_, false)) SDL_ShowCursor(SDL_DISABLE);
+      }
+      if (at != shown_) g_vk_backend->set_pointer(at);
+      shown_ = at;
+    }
+  }
+
+  // The mouse is at this place of the window.
+  void point(int x, int y, bool dialog) {
+    x_ = x;
+    y_ = y;
+    placed_ = inside_ = true;
+    if (dialog || g_vk_backend == nullptr) return;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(window_, &w, &h);
+    const auto s = g_vk_backend->screen_info();
+    if (w <= 0 || h <= 0 || s.frame_width == 0) return;
+    const lr::gpu::vk::Fitted p = lr::gpu::vk::fit_picture(s.frame_width, s.frame_height, s.window_width, s.window_height);
+    const float px = static_cast<float>(x) * static_cast<float>(s.window_width) / static_cast<float>(w) - static_cast<float>(p.x);
+    const float py = static_cast<float>(y) * static_cast<float>(s.window_height) / static_cast<float>(h) - static_cast<float>(p.y);
+    input().menu_point(px * static_cast<float>(lr::runtime::kMenuWidth) / static_cast<float>(p.width),
+                       py * static_cast<float>(lr::runtime::kMenuHeight) / static_cast<float>(p.height));
+  }
+
   void capture(bool on) {
     if (on == captured_ || (on && SDL_SetRelativeMouseMode(SDL_TRUE) != 0)) return;
     if (!on) {
@@ -821,10 +888,8 @@ class HostInput {
       for (uint32_t b = lr::controls::kMouseLeft; b <= lr::controls::kMouseForward; ++b) input().key(b, false);
     }
     captured_ = on;
-    SDL_SetWindowTitle(window_, on ? "LegacyRecomp (Esc releases the mouse)" : "LegacyRecomp");
   }
 
- private:
   // The keys that are ours unless the player uses them in the game.
   bool own_key(const SDL_KeyboardEvent& key) {
     const SDL_Scancode code = key.keysym.scancode;
@@ -854,7 +919,11 @@ class HostInput {
   const lr::controls::Controls controls_;  // as the game started
   SDL_GameController* pad_ = nullptr;
   bool captured_ = false;
-  bool recapture_ = false;  // Esc took the mouse from the game: closing the menu gives it back
+  bool away_ = false;      // the window lost the focus: the game gets the mouse back with a click
+  bool inside_ = true, placed_ = false, system_cursor_ = true;
+  int x_ = 0, y_ = 0;  // where the mouse is while it is free, in the window's coordinates
+  lr::gpu::vk::PointerAt shown_;
+  std::chrono::steady_clock::time_point changed_ = std::chrono::steady_clock::now();  // since when the mouse should change hands
   std::atomic<uint32_t> rumble_{0};
   std::atomic<bool> rumble_changed_{false};
 };
@@ -868,26 +937,17 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
     done = true;
   });
   bool closed = false;
-  bool give_back = false;  // a message box took the mouse from the game
   HostInput host(window);
   while (!done && !closed) {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
       closed = closed || ev.type == SDL_QUIT;
       const bool of_mouse = ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP;
+      host.event(ev, boxes.open());
       if (of_mouse && boxes.open()) boxes.mouse(window, ev);
-      else host.event(ev, boxes.open());
     }
-    host.update();
-    const bool captured = host.captured();
-    if (boxes.update(window) && captured) {
-      host.capture(false);
-      give_back = true;
-    }
-    if (give_back && !boxes.open()) {
-      host.capture(true);
-      give_back = false;
-    }
+    host.update(boxes.open());
+    if (boxes.update(window)) host.release_mouse();
     SDL_WaitEventTimeout(nullptr, 5);  // until input: the mouse's motion must reach the next frame
   }
   if (closed && !done) {

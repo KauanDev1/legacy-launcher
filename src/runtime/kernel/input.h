@@ -94,6 +94,21 @@ class Input {
   // default): never.
   void set_menu_probe(std::function<bool()> probe);
   PadScreen screen() const;
+  // Whether the player is walking around in a world: the mouse is the camera's. None (the default): whenever there is no
+  // menu.
+  void set_world_probe(std::function<bool()> probe);
+  bool in_world() const;
+
+  // The mouse over a menu of buttons, in the guest's 1280x720 (runtime/guest_menu.h).
+  void menu_point(float x, float y);
+  struct MenuPoint {
+    float x = -1, y = -1;
+    bool moved = false, pressed = false;  // since the last call
+    bool held = false;
+  };
+  // Called once per frame by whoever makes the guest's menus follow the mouse. While the calls keep coming, the left button
+  // in such a menu is for them; else it is A.
+  MenuPoint take_menu_point();
   struct PointerMotion {
     double dx = 0, dy = 0;  // pixels the mouse moved since the last call
     bool stick = false;     // the left stick is off centre: it has the pointer
@@ -147,6 +162,9 @@ class Input {
   mutable uint32_t mouse_packet_ = 0;  // the right stick moves without an event: a packet per read while it does
   std::function<void(uint16_t, uint16_t)> rumble_;
   std::function<bool()> menu_probe_;
+  std::function<bool()> world_probe_;
+  MenuPoint menu_point_;
+  std::optional<Clock::time_point> menu_point_seen_;
   PointerMotion pointer_;
   std::optional<Clock::time_point> pointer_seen_;
   PointerMotion view_;

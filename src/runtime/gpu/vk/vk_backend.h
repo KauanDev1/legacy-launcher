@@ -89,6 +89,7 @@ class VkBackend final : public Backend {
   void request_screen_shot(std::string path);
   // Any thread: what is shown over the top left corner of the window until the next call; empty: nothing.
   void set_overlay(OverlayPixels overlay);
+  void set_pointer(PointerAt pointer);   // any thread
   void set_dialog(OverlayPixels dialog);  // any thread: shown instead of the overlay until an empty one
   struct ScreenInfo {
     uint32_t frame_width = 0, frame_height = 0;    // of the last frame, at the internal resolution

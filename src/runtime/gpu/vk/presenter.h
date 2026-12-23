@@ -65,6 +65,7 @@ class Presenter {
   }
   void set_overlay(OverlayPixels overlay);  // any thread: over the next frame, until the next one; empty: none
   void set_dialog(OverlayPixels dialog);    // the same, shown instead of the overlay while there is one
+  void set_pointer(PointerAt pointer);      // any thread: where the next frames show the mouse
   VkExtent2D window_extent() const { return extent_; }
   uint32_t frame_width() const { return last_w_; }
   uint32_t frame_height() const { return last_h_; }
@@ -87,6 +88,7 @@ class Presenter {
   struct Shared {
     std::mutex mutex;
     OverlayPixels overlay, dialog;
+    PointerAt pointer;
     bool changed = false;  // since the screen pass took one
   };
   std::unique_ptr<Shared> shared_ = std::make_unique<Shared>();  // movable

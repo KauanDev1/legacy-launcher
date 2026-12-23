@@ -274,7 +274,7 @@ void App::draw_keyboard_page(float height) {
   if (widgets::check("Inverter para cima e para baixo##mouse", controls_.invert_look)) save_controls();
   ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(2));
   widgets::text_wrapped(f.small, rgb(theme::kMuted),
-                        "Nos menus do jogo o mouse move o ponteiro, o clique seleciona, a tecla do inventário e a de pausa fecham, e as "
+                        "Nos menus do jogo o mouse aponta e o clique escolhe; a tecla do inventário e a de pausa fecham, e as "
                         "setas e o Enter sempre funcionam.");
   ImGui::EndChild();
 }

@@ -37,8 +37,14 @@ título". Falta, em ordem de valor:
 - launcher: o logo é um bloco com rosto, escolhido em **Personalização** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
   troca teclas e botões (`src/common/controls.*`); falta o volume nas opções;
 - no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
+- na tela de **criar itens** o clique vale A no item já selecionado: os quadros dela não são controles da interface;
 - experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),
   sem vibração.
+
+**Mouse nos menus** (2026-12-23): uma cruz nossa aparece desde a abertura e escolhe botões, linhas, caixas, barras e dicas do rodapé
+(`src/runtime/guest_menu.*`, `title_hooks.cpp`, `docs/reverse-engineering/title-hooks.md`). Nada muda nos arquivos do jogo; os endereços são
+os da TU1, como os outros ganchos. Conferido no jogo com `tools/play.sh point|click|drag` (janela fora da tela, que não prende o
+mouse: a troca entre câmera e menus numa janela de verdade ainda precisa ser conferida).
 
 **Gráficos** (2026-12-23): o launcher tem a tela **Gráficos** (`src/common/graphics.*`, `app_graphics.cpp`, `docs/gui.md`): pré-definições,
 60 ou 120 fps, resolução interna (ADR 0005 M25), efeitos e mostrador (`src/runtime/overlay.*`, `host_stats.*`). Numa Iris Xe, o

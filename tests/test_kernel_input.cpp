@@ -405,3 +405,46 @@ TEST_CASE("the mouse turns the view by itself, and the stick only tells the gues
   CHECK(in.take_view_motion().dx == 0);
   in.set_menu_probe(nullptr);
 }
+
+TEST_CASE("in a menu that follows the mouse a click is for the menu", "[unit][kernel][input]") {
+  KernelFixture f;
+  auto& in = kernel().input();
+  in.connect();
+  bool menu = true, world = false;
+  in.set_menu_probe([&menu] { return menu; });
+  in.set_world_probe([&world] { return world; });
+  CHECK_FALSE(in.in_world());
+  in.key(kMouseLeft, true);  // nobody moves the menu's focus: A
+  CHECK(state(f).buttons == 0x1000);
+  in.key(kMouseLeft, false);
+  in.take_menu_point();
+  in.menu_point(10, 20);
+  in.key(kMouseLeft, true);
+  CHECK(state(f).buttons == 0);
+  auto p = in.take_menu_point();
+  CHECK(p.x == 10);
+  CHECK(p.y == 20);
+  CHECK(p.moved);
+  CHECK(p.pressed);
+  CHECK(p.held);
+  p = in.take_menu_point();
+  CHECK_FALSE(p.moved);
+  CHECK_FALSE(p.pressed);
+  CHECK(p.held);
+  in.key(kMouseLeft, false);
+  CHECK_FALSE(in.take_menu_point().held);
+  in.key(kMouseLeft, true);
+  in.release_all();
+  p = in.take_menu_point();
+  CHECK_FALSE(p.pressed);
+  CHECK_FALSE(p.held);
+  menu = false;
+  CHECK_FALSE(in.in_world());  // between screens
+  world = true;
+  CHECK(in.in_world());
+  in.key(kMouseLeft, true);  // the player's attack
+  CHECK(state(f).rt == 0xFF);
+  in.key(kMouseLeft, false);
+  in.set_menu_probe(nullptr);
+  in.set_world_probe(nullptr);
+}

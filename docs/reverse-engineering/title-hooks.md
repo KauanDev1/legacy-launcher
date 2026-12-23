@@ -14,11 +14,31 @@ observando o jogo rodando (comparação de memória entre telas e pontos de obse
 | `0x82258A58` | endereço de retorno da chamada acima quando é a do jogador controlado (uma por tick, 20 por segundo) | `lr` na chamada |
 | `+0x88`, `+0x8C`, `+0x90`, `+0x94` | na entidade: guinada, inclinação, e as duas do tick anterior (float, graus) | os valores que mudaram ao virar |
 | `0x8224BE58` | desenha um quadro do mundo | na pilha de todos os leitores do ângulo |
+| `0x82BBBA38` | u32: o controle em foco antes de um jogador entrar; `+4` é o do jogador 0 | única palavra que seguiu "baixo, baixo, cima, cima" no menu principal |
+| `0x82581268` | dá o foco: `r3` = controle, `r4` = jogador (0, ou 0xFF antes de entrar) | pilha de quem grava a palavra acima |
+| `0x82372008` | a vez da interface, uma vez por quadro; entrega os botões ao controle em foco | na mesma pilha, contada por segundo |
+| `0x82BBBB88` | tabela dos objetos da interface: blocos de 512 × 12 bytes, o objeto na 2ª palavra | busca de quem aponta para o objeto |
+| `0x8258E238` | envia uma mensagem: `r3` = controle, `r4` = {0x14, número, 0, tamanho dos dados, dados}; a `0x7D8` com um u32 escolhe a linha de uma lista | mensagens que a lista recebe ao apertar "baixo" |
+| `0x825AC558` | muda o valor de um slider: `r3` = seus dados, `r4` = valor, `r5` = 0 | pilha de quem grava o valor |
 
 O jogo só vira a câmera a cada tick e desenha entre o anterior e o atual: pelo analógico o mouse atrasava uns 100 ms. Agora
 o movimento é somado aos dois ângulos logo antes de cada quadro.
 
 `sub_X` é um apelido fraco de `__imp__sub_X` no código do XenonRecomp: definir `sub_X` põe o nosso código na frente.
+
+## A árvore da interface
+
+`src/runtime/guest_menu.cpp` a lê para o mouse. Um objeto é uma cadeia de partes, da classe mais específica à base; cada
+parte tem a classe em `+0x1C` (o endereço da rotina de mensagens) e os dados em `+0x20`. Classes: elemento `825868A8`,
+controle `825868C8`, tela `823723F8`, botão `825868E0`, caixa de marcar e linha de lista `825868E8`, slider `82586980`,
+campo de texto `82586988`, linha `82586940` e lista `82586958`. A lista não aceita o foco em outra linha: é preciso mandar
+escolher; o índice da linha (`+0x0C` do controle) já conta a rolagem. Nos dados do elemento: largura e altura (`+0x0C`, `+0x10`), primeiro filho (`+0x18`), próximo
+irmão (`+0x20`), pai (`+0x28`), escala e posição na tela (`+0xA4`, `+0xB8`, `+0xD4`, `+0xD8`) e visível (`+0xF0`, bit 0).
+Nos do controle, o bit 0 de `+0x10` é "ativo". Nos do slider: mínimo, máximo e valor (`+0x10`, `+0x14`, `+0x18`).
+
+A tela atual é a mais externa em volta do foco, sem contar a que contém todas; jogando, o foco fica fora de qualquer uma,
+e é assim que se sabe que há um menu aberto, inclusive na abertura. As dicas do rodapé são uma fila de nove botões, dos quais
+só alguns aparecem; do último para o primeiro: A, B, X, Y, e o sétimo é RB (os outros não foram vistos e não respondem ao clique).
 
 ## Imagens dos botões
 

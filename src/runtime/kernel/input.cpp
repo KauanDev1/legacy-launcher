@@ -196,6 +196,15 @@ void Input::key(uint32_t scancode, bool down) {
   std::lock_guard lock(mutex_);
   if (is_quick_modifier(scancode, controls_)) shift_ = down;
   if (down) keyboard_active_ = true;
+  if (scancode == kMouseLeft) {
+    if (!down) {
+      menu_point_.held = false;
+    } else if (!diverting_ && menu_point_seen_ && Clock::now() - *menu_point_seen_ < kPointerTimeout &&
+               screen_locked() == PadScreen::List) {
+      menu_point_.pressed = menu_point_.held = true;
+      return;
+    }
+  }
   if (down) {
     if (keys_.contains(scancode)) return;  // the host's key repeat
     const auto e = pad_element_for_key(scancode, screen_locked(), shift_, controls_);
@@ -215,6 +224,7 @@ void Input::divert(bool on) {
   diverted_.clear();
   mouse_.clear();
   pointer_ = view_ = {};
+  menu_point_.pressed = menu_point_.held = false;
   if (!on) keys_.clear();  // a key means something else to the guest: it counts when pressed again
   refresh();
 }
@@ -233,6 +243,7 @@ void Input::release_all() {
   shift_ = false;
   mouse_.clear();
   pointer_ = view_ = {};
+  menu_point_.pressed = menu_point_.held = false;
   refresh();
 }
 
@@ -269,6 +280,32 @@ bool Input::keyboard_active() const {
 void Input::set_menu_probe(std::function<bool()> probe) {
   std::lock_guard lock(mutex_);
   menu_probe_ = std::move(probe);
+}
+
+void Input::set_world_probe(std::function<bool()> probe) {
+  std::lock_guard lock(mutex_);
+  world_probe_ = std::move(probe);
+}
+
+bool Input::in_world() const {
+  std::lock_guard lock(mutex_);
+  return screen_locked() == PadScreen::World && (!world_probe_ || world_probe_());
+}
+
+void Input::menu_point(float x, float y) {
+  std::lock_guard lock(mutex_);
+  keyboard_active_ = true;
+  menu_point_.x = x;
+  menu_point_.y = y;
+  menu_point_.moved = true;
+}
+
+Input::MenuPoint Input::take_menu_point() {
+  std::lock_guard lock(mutex_);
+  menu_point_seen_ = Clock::now();
+  const MenuPoint p = menu_point_;
+  menu_point_.moved = menu_point_.pressed = false;
+  return p;
 }
 
 PadScreen Input::screen() const {

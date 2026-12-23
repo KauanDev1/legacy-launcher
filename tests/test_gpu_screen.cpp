@@ -313,3 +313,34 @@ TEST_CASE("the performance display sits at the top left", "[unit][vulkan]") {
   s.presenter().set_dialog({});
   CHECK(s.shot().at(10, 10) == Rgb{240, 240, 240});
 }
+
+TEST_CASE("the mouse's cross is drawn where it points", "[unit][vulkan]") {
+  Screen s(320, 180, {}, [](uint32_t, uint32_t) { return Rgb{40, 40, 40}; });
+  if (!s.ok()) SKIP("no Vulkan ICD installed");
+  const Rgb white{255, 255, 255}, black{}, behind{40, 40, 40};
+  CHECK(s.shot().at(100, 50) == behind);
+  s.presenter().set_pointer({true, 100, 50});
+  Shot shot = s.shot();
+  CHECK(shot.at(100, 50) == behind);  // the point itself is seen through the ring
+  CHECK(shot.at(103, 50) == white);
+  CHECK(shot.at(100, 40) == white);
+  CHECK(shot.at(110, 50) == white);
+  CHECK(shot.at(110, 51) == black);
+  CHECK(shot.at(111, 50) == black);
+  CHECK(shot.at(112, 50) == behind);
+  s.presenter().set_pointer({true, 0, 179});  // half outside
+  CHECK(s.shot().at(3, 179) == white);
+  s.presenter().set_pointer({});
+  CHECK(s.shot().at(103, 50) == behind);
+}
+
+TEST_CASE("a frame is fitted in the window with its aspect kept", "[unit]") {
+  using lr::gpu::vk::fit_picture;
+  auto same = [](lr::gpu::vk::Fitted f, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    return f.x == x && f.y == y && f.width == w && f.height == h;
+  };
+  CHECK(same(fit_picture(1280, 720, 1920, 1080), 0, 0, 1920, 1080));
+  CHECK(same(fit_picture(1280, 720, 1920, 1200), 0, 60, 1920, 1080));
+  CHECK(same(fit_picture(3840, 2160, 1600, 720), 160, 0, 1280, 720));
+  CHECK(same(fit_picture(0, 0, 100, 100), 0, 0, 0, 0));
+}

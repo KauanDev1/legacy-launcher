@@ -321,6 +321,7 @@ Result<void> Presenter::draw_screen(const ScreenPass::Target& target) {
     std::lock_guard<std::mutex> lock(shared_->mutex);
     if (std::exchange(shared_->changed, false))
       screen_->set_overlay(shared_->dialog.rgba.empty() ? shared_->overlay : shared_->dialog);
+    screen_->set_pointer(shared_->pointer);
   }
   LR_TRY(screen_->record(cmd_, last_, last_w_, last_h_, target, picture_));
   image_barrier(cmd_, last_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -333,6 +334,11 @@ void Presenter::set_overlay(OverlayPixels overlay) {
   std::lock_guard<std::mutex> lock(shared_->mutex);
   shared_->overlay = std::move(overlay);
   shared_->changed = true;
+}
+
+void Presenter::set_pointer(PointerAt pointer) {
+  std::lock_guard<std::mutex> lock(shared_->mutex);
+  shared_->pointer = pointer;
 }
 
 void Presenter::set_dialog(OverlayPixels dialog) {
