@@ -16,6 +16,7 @@
 
 #include "common/controls.h"
 #include "common/graphics.h"
+#include "common/skins.h"
 #include "imgui.h"
 #include "launcher/gui/brand.h"
 #include "launcher/gui/queue_sink.h"
@@ -43,6 +44,7 @@ class App {
     // The picture settings: their file, and whether to start with them open.
     std::filesystem::path graphics_file;
     bool edit_graphics = false;
+    bool edit_skins = false;  // start with the skins open
     // Gives SDL a mapping for a gamepad it does not know: it comes back as a known one (pad_connected).
     std::function<void(const std::string& mapping)> add_mapping;
   };
@@ -94,7 +96,8 @@ class App {
   void handle_progress(const pipeline::Progress& p);
   void handle_finished(const std::optional<Error>& error);
   void refresh_from_disk();
-  void browse();
+  enum class Pick : uint8_t { Iso, Skin };  // what the file dialog is for
+  void browse(Pick pick = Pick::Iso);
   void play();
   void add_log(std::string line);
   bool has_iso() const { return iso_buf_[0] != 0; }
@@ -140,6 +143,18 @@ class App {
   Dialog settings_dialog_;
   SettingsTab settings_tab_ = SettingsTab::Graphics;
   Tween log_tween_, palette_tween_;
+
+  // The player's skins (app_skins.cpp).
+  void show_skins();
+  void draw_skins();
+  void import_skin(const std::string& path);
+  ImTextureID skin_texture(const skins::Skin& skin);
+  Dialog skins_dialog_;
+  std::vector<skins::Skin> skins_;                // as listed when the window opened or changed
+  std::map<uint32_t, ImTextureID> skin_textures_;  // front views, by skin id
+  std::string skins_status_;
+  bool skins_failed_ = false;
+  Pick picking_ = Pick::Iso;  // set before the file dialog's thread starts
 
   // The picture.
   graphics::Graphics graphics_;

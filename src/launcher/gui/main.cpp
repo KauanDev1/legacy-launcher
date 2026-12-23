@@ -33,7 +33,7 @@ namespace {
 void usage() {
   std::fputs(
       "usage: legacyrecomp-gui [--root <dir>] [--iso <file>] [--install] [--customize] [--controls]\n"
-      "                        [--graphics] [--screenshot <file.bmp>] [--export-brand <dir>]\n"
+      "                        [--graphics] [--skins] [--screenshot <file.bmp>] [--export-brand <dir>]\n"
       "  --root        data root (default: $LEGACYRECOMP_ROOT, then $XDG_DATA_HOME/legacyrecomp)\n"
       "  --iso         prefill the ISO field\n"
       "  --install     start the install immediately\n"
@@ -41,6 +41,7 @@ void usage() {
       "  --customize   open the logo customization\n"
       "  --controls    open the controls\n"
       "  --graphics    open the picture settings\n"
+      "  --skins       open the skins\n"
       "  --events      a diagnostic: plays the events of a file (docs/gui.md), then takes the screenshot\n"
       "  --export-brand  write the project's icon and banner (the default logo) into <dir> and exit\n"
       "environment: LEGACYRECOMP_UI_SCALE=<0.5..4> overrides the UI scale (default: 1, or GDK_SCALE /\n"
@@ -291,7 +292,7 @@ void install_quit_handlers() {
 int main(int argc, char** argv) {
   std::optional<std::filesystem::path> root_flag, iso;
   const char* screenshot = nullptr;
-  bool autostart = false, customize = false, edit_controls = false, edit_graphics = false;
+  bool autostart = false, customize = false, edit_controls = false, edit_graphics = false, edit_skins = false;
   EventScript script;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -302,6 +303,7 @@ int main(int argc, char** argv) {
     else if (a == "--customize") customize = true;
     else if (a == "--controls") edit_controls = true;
     else if (a == "--graphics") edit_graphics = true;
+    else if (a == "--skins") edit_skins = true;
     else if (a == "--events" && i + 1 < argc) script.load(argv[++i]);
     else if (a == "--export-brand" && i + 1 < argc) return export_brand(argv[++i]);
     else {
@@ -376,6 +378,7 @@ int main(int argc, char** argv) {
     settings.controls_file = lr::controls::file_path(std::getenv("LEGACYRECOMP_CONTROLS"), std::getenv("XDG_CONFIG_HOME"),
                                                      std::getenv("HOME"));
     settings.edit_graphics = edit_graphics;
+    settings.edit_skins = edit_skins;
     settings.graphics_file = lr::graphics::file_path(std::getenv("LEGACYRECOMP_GRAPHICS"), std::getenv("XDG_CONFIG_HOME"),
                                                      std::getenv("HOME"));
     settings.layout_name = [](uint32_t key) -> std::string {

@@ -25,6 +25,13 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 ## Estado atual
 
+**Skins do jogador** (2026-12-23): o launcher importa skins (botão da camiseta, `src/common/skins.*`, `app_skins.cpp`) e o jogo
+as mostra em **Alterar Skin**, aba **Minhas Skins** (`src/runtime/kernel/skin_package.*`,
+`docs/reverse-engineering/skin-packs.md`). Conferido no jogo com `tools/play.sh`: a skin aparece no menu, é escolhida, é
+vestida (braço e boneco do inventário) e continua escolhida depois de reiniciar. O mouse não clica na tela de skins do jogo. Ficam de fora: capas, a segunda camada
+dos membros esquerdos e braços finos de verdade (são alargados). O seletor de arquivo real (`zenity`/`kdialog`) não foi
+aberto nos testes, que usaram um substituto sem janela.
+
 **Atualização de 2026-12-23 (vale sobre o que está abaixo):** o PR #2 já juntou `feat/m3` em `main` (`2adf969`). Na
 branch `fix/review-findings` (local, não publicada) **o jogo é jogável**: menus, criar mundo, andar, minerar,
 inventário, salvar e carregar, com teclado e mouse, som, e as dicas na tela com teclas. A história está em `docs/m3-status.md`, "Além da tela de

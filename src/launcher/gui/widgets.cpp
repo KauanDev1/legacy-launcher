@@ -183,6 +183,17 @@ void draw_reset(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
                         ImVec2(tip.x + h * 0.75f, tip.y + h * 0.5f), col);
 }
 
+// A T-shirt: sleeves out, a round neck.
+void draw_shirt(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+  // In units of r from the centre, clockwise from the left of the neck.
+  constexpr ImVec2 kOutline[] = {{-0.38f, -0.86f}, {-0.22f, -0.60f}, {0.0f, -0.52f},  {0.22f, -0.60f},  {0.38f, -0.86f},
+                                 {0.70f, -0.74f},  {1.15f, -0.24f},  {0.80f, 0.12f},  {0.58f, -0.08f},  {0.58f, 0.88f},
+                                 {-0.58f, 0.88f},  {-0.58f, -0.08f}, {-0.80f, 0.12f}, {-1.15f, -0.24f}, {-0.70f, -0.74f}};
+  ImVec2 points[IM_ARRAYSIZE(kOutline)];
+  for (int i = 0; i < IM_ARRAYSIZE(kOutline); ++i) points[i] = ImVec2(c.x + kOutline[i].x * r, c.y + kOutline[i].y * r);
+  dl->AddConcavePolyFilled(points, IM_ARRAYSIZE(kOutline), col);
+}
+
 }  // namespace
 
 ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon) {
@@ -246,7 +257,7 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const ImVec2 end = pos + sz;
   const float rounding = px(8);
   if (bg) dl->AddRectFilled(pos, end, bg, rounding);
-  if (border && icon != ButtonIcon::Gear) dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
+  if (border && icon != ButtonIcon::Gear && icon != ButtonIcon::Shirt) dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
 
   const std::string_view text_label = visible_label(label);
   const ImVec2 ts = measure(font, text_label);
@@ -261,6 +272,7 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const ImVec2 center(pos.x + sz.x * 0.5f, cy);
   if (icon == ButtonIcon::Gear) draw_gear(dl, center, font_size(font) * 0.56f, fg);
   if (icon == ButtonIcon::Reset) draw_reset(dl, center, font_size(font) * 0.46f, fg);
+  if (icon == ButtonIcon::Shirt) draw_shirt(dl, center, font_size(font) * 0.56f, fg);
   draw_text(dl, font, ImVec2(x, cy - ts.y * 0.5f), fg, text_label);
   return clicked && enabled;
 }

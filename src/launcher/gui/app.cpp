@@ -83,6 +83,7 @@ App::App(Settings settings) : settings_(std::move(settings)) {
   if (settings_.edit_controls) show_controls(false);
   graphics_ = graphics::load(settings_.graphics_file);
   if (settings_.edit_graphics) show_settings(SettingsTab::Graphics);
+  if (settings_.edit_skins) show_skins();
   refresh_from_disk();
 }
 
@@ -97,7 +98,8 @@ App::~App() {
 bool App::animating() const {
   if (installing() || ImGui::GetIO().WantTextInput || widgets::moving() || log_tween_.moving() || palette_tween_.moving() ||
       page_tween_.moving() || settings_dialog_.tween.moving() ||
-      settings_dialog_.open != (settings_dialog_.tween.position == 1.0f))
+      settings_dialog_.open != (settings_dialog_.tween.position == 1.0f) || skins_dialog_.tween.moving() ||
+      skins_dialog_.open != (skins_dialog_.tween.position == 1.0f))
     return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
@@ -246,22 +248,26 @@ void App::pump_events() {
   {
     std::lock_guard lock(browse_mutex_);
     if (browse_result_) {
-      set_iso(*browse_result_);
+      if (picking_ == Pick::Skin) import_skin(*browse_result_);
+      else set_iso(*browse_result_);
       browse_result_.reset();
     }
     if (!browse_running_ && browse_thread_.joinable()) browse_thread_.join();
   }
 }
 
-void App::browse() {
+void App::browse(Pick pick) {
   if (browse_running_ || browse_program_.empty()) return;
   if (browse_thread_.joinable()) browse_thread_.join();
   browse_running_ = true;
+  picking_ = pick;
   std::string program = browse_program_;
-  browse_thread_ = std::thread([this, program] {
-    std::vector<std::string> args = program == "zenity"
-                                        ? std::vector<std::string>{"--file-selection", "--file-filter=*.iso"}
-                                        : std::vector<std::string>{"--getopenfilename", ".", "*.iso"};
+  browse_thread_ = std::thread([this, program, pick] {
+    const bool skin = pick == Pick::Skin;
+    std::vector<std::string> args =
+        program == "zenity"
+            ? std::vector<std::string>{"--file-selection", skin ? "--file-filter=*.png *.PNG" : "--file-filter=*.iso"}
+            : std::vector<std::string>{"--getopenfilename", ".", skin ? "*.png *.PNG" : "*.iso"};
     auto out = pipeline::capture_output(program, args);  // non-zero exit = dialog cancelled
     std::lock_guard lock(browse_mutex_);
     if (out && !trim(out.value()).empty()) browse_result_ = trim(out.value());
@@ -512,6 +518,11 @@ void App::draw_header() {
   if (widgets::button("##options", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Gear))
     show_settings(settings_tab_);
   widgets::tooltip_for_last_item("Configurações");
+  // And the player's skins, beside it.
+  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - side * 2 - px(20), top.y + (header_h - side) * 0.5f));
+  if (widgets::button("##skins", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Shirt))
+    show_skins();
+  widgets::tooltip_for_last_item("Skins");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -833,6 +844,7 @@ void App::frame() {
   vertical_gap(gap);
   draw_log_panel(log_h);
   draw_settings();
+  draw_skins();
   ImGui::End();
 }
 

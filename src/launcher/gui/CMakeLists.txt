@@ -8,7 +8,7 @@ target_include_directories(lr_gui_core SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/thirdp
 lr_configure_target(lr_gui_core)
 
 if(TARGET imgui)
-  add_executable(legacyrecomp-gui main.cpp app.cpp app_controls.cpp app_graphics.cpp theme.cpp widgets.cpp)
+  add_executable(legacyrecomp-gui main.cpp app.cpp app_controls.cpp app_graphics.cpp app_skins.cpp theme.cpp widgets.cpp)
   target_link_libraries(legacyrecomp-gui PRIVATE lr_gui_core lr_common lr_pipeline imgui SDL2::SDL2)
   lr_configure_target(legacyrecomp-gui)
 endif()

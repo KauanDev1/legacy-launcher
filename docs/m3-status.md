@@ -252,6 +252,12 @@ sem queda de quadros mensurável (a máquina estava carregada: 10 a 14 quadros/s
 `legacyrecomp build` refaz a recompilação inteira; para só religar o jogo depois de mudar o runtime,
 `legacyrecomp install --iso <arquivo>` aproveita o cache (segundos em vez de minutos).
 
+### Skins do jogador (2026-12-23)
+
+O botão da camiseta no launcher importa PNGs do jogador; o jogo os mostra em **Alterar Skin**, aba **Minhas Skins**, como um
+pacote baixável que o runtime gera em `user/content/00000002/` (`docs/reverse-engineering/skin-packs.md`,
+`docs/architecture.md`, `docs/gui.md`). Nada da ISO ou dos arquivos do jogo muda.
+
 ## Observações de processo
 
 - As sessões e o Docker Desktop caíram várias vezes, e o trabalho foi retomado de onde parou. Agora cada correção é

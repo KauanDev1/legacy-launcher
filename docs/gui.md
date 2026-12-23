@@ -26,6 +26,25 @@ executável em uso (ou para o AppImage); se ele mudar de lugar, clique de novo.
 Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo de imagem e sem nada do jogo.
 `legacyrecomp-gui --export-brand <pasta>` gera `packaging/appimage/legacyrecomp.png` e `docs/assets/banner.svg`.
 
+## Skins
+
+O botão da **camiseta**, ao lado da engrenagem, abre as skins do jogador. A janela fecha em **Concluir**, com Esc ou com um
+clique fora dela.
+
+- **Importar skin** abre o diálogo do `zenity` ou do `kdialog` e aceita um PNG de **64x32** ou **64x64** pixels (até 1 MB).
+  Um arquivo de outro tamanho, ou que não é PNG, é recusado com o motivo escrito ao lado do botão. Sem `zenity` nem
+  `kdialog` o botão fica apagado.
+- Cada skin aparece com a vista de frente, o nome (o do arquivo, até 32 caracteres) e **Remover**.
+- No jogo elas ficam em **Ajuda e Opções → Alterar Skin**, na aba **Minhas Skins** (desça até as abas, mude de aba, suba de
+  volta para a skin e confirme). O jogo lembra a escolha.
+  O mouse ainda não clica nessa tela do jogo: use o teclado ou o controle.
+- A lista é lida quando o jogo abre: importar ou remover vale **na próxima vez que ele abrir**.
+
+As skins ficam em `<pasta de dados>/user/skins/`, junto dos mundos: reinstalar ou atualizar não as apaga. Numa skin 64x64, o
+jogo (que é do formato antigo, 64x32) recebe a metade de cima, com a segunda camada do corpo, do braço e da perna direitos
+pintada por cima; os membros esquerdos são o espelho dos direitos, e os braços finos ("slim", 3 pixels) são alargados para 4.
+Apagar a skin que estava em uso faz o jogo voltar à skin padrão.
+
 ## Controles
 
 A engrenagem abre as **Configurações**: uma tela só, com as abas **Gráficos**, **Controles** e **Personalização** no topo. Ela volta
@@ -87,6 +106,7 @@ erro, o fim dele aparece em **Registro**.
 | `--customize` | Abre na personalização do logo. |
 | `--controls` | Abre nos controles. |
 | `--graphics` | Abre nos gráficos. |
+| `--skins` | Abre nas skins. |
 | `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`, `shot arquivo.bmp`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
 | `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |
