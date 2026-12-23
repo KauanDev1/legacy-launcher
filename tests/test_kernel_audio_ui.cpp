@@ -257,13 +257,12 @@ TEST_CASE("XamShowKeyboardUI accepts the default text", "[unit][kernel][xam]") {
   CHECK(p[0] == 0);  // no default: empty
 }
 
-TEST_CASE("XamShowDeviceSelectorUI is cancelled: there is no storage device", "[unit][kernel][xam]") {
+TEST_CASE("XamShowDeviceSelectorUI chooses the host disk", "[unit][kernel][xam]") {
   KernelFixture f;
   const uint32_t id = f.alloc(4), ov = f.alloc(sizeof(XAM_OVERLAPPED));
-  *f.mem.translate<be<uint32_t>>(id) = 7;
   CHECK(f.call("XamShowDeviceSelectorUI", 0u, 1u, 0u, uint64_t{0}, id, ov) == ERROR_IO_PENDING);
-  CHECK(rd(f, ov) == ERROR_CANCELLED);
-  CHECK(rd(f, id) == 0);
+  CHECK(rd(f, ov) == ERROR_SUCCESS);
+  CHECK(rd(f, id) == 1);
 }
 
 TEST_CASE("NetDll_XNetRandom fills the buffer", "[unit][kernel][xam][net]") {
@@ -289,4 +288,10 @@ TEST_CASE("XamNuiGetDeviceStatus reports no Kinect sensor", "[unit][kernel][xam]
   std::memset(f.mem.translate<uint8_t>(status), 0xAB, 24);
   CHECK(f.call("XamNuiGetDeviceStatus", status) == 0);
   for (uint32_t i = 0; i < 24; i += 4) CHECK(rd(f, status + i) == 0);  // status (offset 12) 0: not connected
+}
+
+TEST_CASE("the console's own screens fail to open", "[unit][kernel][xam]") {
+  KernelFixture f;
+  for (const char* name : {"XamShowAchievementsUI", "XamShowFriendsUI", "XamShowMarketplaceUI"})
+    CHECK(f.call(name, 0u, 0u) == ERROR_FUNCTION_FAILED);
 }

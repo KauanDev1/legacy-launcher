@@ -15,6 +15,7 @@
 
 #include "common/result.h"
 #include "runtime/guest_memory.h"
+#include "runtime/kernel/content.h"
 #include "runtime/kernel/deadlock.h"
 #include "runtime/kernel/dispatcher.h"
 #include "runtime/kernel/input.h"
@@ -153,6 +154,9 @@ class Kernel {
   // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
   Input& input() { return input_; }
 
+  // Saved games (runtime/kernel/content.h).
+  ContentStore& content() { return content_; }
+
   // The local user's stored settings (runtime/kernel/profile.h).
   ProfileSettings& profile() { return profile_; }
 
@@ -201,6 +205,7 @@ class Kernel {
   ObjectTable objects_;
   Dispatcher dispatcher_;
   Vfs vfs_;
+  ContentStore content_;  // mounts its packages in vfs_
   // Last: its watcher reads the members above; ~Kernel stops it first anyway.
   DeadlockDetector deadlock_;
   // Stopped first by ~Kernel (its interrupts go to timers_).

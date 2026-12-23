@@ -167,5 +167,8 @@ Result<uint32_t> create_enumerator(uint32_t item_size, uint32_t items_per_enumer
 
 // Completes the guest XAM_OVERLAPPED at `overlapped` synchronously (see XAM_OVERLAPPED). Ignores an invalid address.
 void complete_overlapped(uint32_t overlapped, uint32_t result, uint32_t length);
+// The return value of a XAM call that ended with `result`: through the overlapped (ERROR_IO_PENDING) when there is one,
+// else directly.
+uint32_t finish_overlapped(uint32_t overlapped, uint32_t result, uint32_t length = 0);
 
 }  // namespace lr::kernel

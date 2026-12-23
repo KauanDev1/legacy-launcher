@@ -107,16 +107,6 @@ uint32_t XamShowKeyboardUI(GuestCall& c, uint32_t /*user*/, uint32_t /*flags*/, 
   return ERROR_IO_PENDING;
 }
 
-// XamShowDeviceSelectorUI(user, content_type, content_flags, bytes (64-bit), device_id*, overlapped*): there is no
-// storage device yet (saves are M4), so the player "cancelled" the choice: ERROR_CANCELLED, *device_id = 0.
-uint32_t XamShowDeviceSelectorUI(GuestCall& c, uint32_t /*user*/, uint32_t /*content_type*/, uint32_t /*flags*/,
-                                 uint64_t /*bytes*/, U32Ptr device_id, uint32_t overlapped) {
-  if (device_id.valid_range(4)) *device_id.get(c.base) = 0;
-  if (overlapped == 0) return ERROR_CANCELLED;
-  complete_overlapped(overlapped, ERROR_CANCELLED, 0);
-  return ERROR_IO_PENDING;
-}
-
 // XamLoaderLaunchTitle(image*, flags): relaunching another title (or the dashboard) is not possible here.
 void XamLoaderLaunchTitle(uint32_t /*image*/, uint32_t /*flags*/) {
   guest_fatal("the game asked to relaunch itself (XamLoaderLaunchTitle)");
@@ -126,8 +116,28 @@ void XamLoaderLaunchTitle(uint32_t /*image*/, uint32_t /*flags*/) {
 
 LR_KERNEL(XamShowMessageBoxUI);
 LR_KERNEL_STUB_FN(XamShowKeyboardUI);  // no virtual keyboard yet: the default text
-LR_KERNEL_STUB_FN(XamShowDeviceSelectorUI);  // no storage device until saves land (M4): cancelled
 LR_KERNEL_STUB(XamShowSigninUI, ERROR_SUCCESS);  // the one local profile is always signed in; LIVE does not exist
 LR_KERNEL(XamLoaderLaunchTitle);
+// The console's own screens (achievements, friends, messages, store...) do not exist here: each fails to open, and the
+// game stays where it was.
+LR_KERNEL_STUB(XamShowAchievementsUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowCustomMessageComposeUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowCustomPlayerListUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowFriendRequestUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowFriendsUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowGameInviteUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowGameVoiceChannelUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowGamerCardUIForXUID, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowGoldUpgradeUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowMarketplaceDownloadItemsUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowMarketplaceUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowMessageComposeUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowMessagesUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowPlayerReviewUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowPlayersUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowQuickChatUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowSigninUIp, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowVoiceMailUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL_STUB(XamShowWordRegisterUI, ERROR_FUNCTION_FAILED);
 
 }  // namespace lr::kernel

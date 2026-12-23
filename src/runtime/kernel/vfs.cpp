@@ -89,6 +89,13 @@ void Vfs::mount(std::string device, fs::path host_dir, bool read_only) {
   mounts_[key_of(p->absolute, p->tokens, p->tokens.size())] = Mount{std::move(host_dir), read_only};
 }
 
+void Vfs::unmount(std::string_view device) {
+  auto p = parse_name(device);
+  if (!p) return;
+  std::lock_guard lk(mu_);
+  mounts_.erase(key_of(p->absolute, p->tokens, p->tokens.size()));
+}
+
 bool Vfs::mount_defaults(const fs::path& game_dir, const fs::path& user_dir) {
   bool ok = true;
   mount("\\Device\\Cdrom0", game_dir, true);

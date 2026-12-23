@@ -47,8 +47,6 @@ constexpr uint32_t kSigninStateLocal = 1;   // eXUserSigninState_SignedInLocally
 // XamUserGetXUID type mask bits the local profile answers: offline (1) and online (2, 4), as Xenia, whose local
 // profile matches every XUID type.
 constexpr uint32_t kUserTypeMask = 1 | 2 | 4;
-constexpr uint32_t kContentDeviceDataSize = 0x50;  // X_CONTENT_DEVICE_DATA (Xenia xam_content_device.cc)
-constexpr uint32_t kFullLicense = 0xFFFFFFFF;
 
 void put(const GuestCall& c, U32Ptr p, uint32_t v) {
   if (p.valid_range(4)) *p.get(c.base) = v;
@@ -199,13 +197,6 @@ const DefaultSetting* default_setting(uint32_t id) {
   return nullptr;
 }
 
-// Answers through the overlapped (ERROR_IO_PENDING) when there is one, else directly.
-uint32_t finish(uint32_t overlapped, uint32_t result, uint32_t length = 0) {
-  if (overlapped == 0) return result;
-  complete_overlapped(overlapped, result, length);
-  return ERROR_IO_PENDING;
-}
-
 }  // namespace
 
 Result<uint32_t> create_enumerator(uint32_t item_size, uint32_t items_per_enumerate, std::vector<uint8_t> items,
@@ -221,6 +212,12 @@ Result<uint32_t> create_enumerator(uint32_t item_size, uint32_t items_per_enumer
   auto obj = std::make_shared<Enumerator>(k, body, item_size, items_per_enumerate, std::move(items));
   obj->set_guest_body(body);
   return k.objects().add(std::move(obj));
+}
+
+uint32_t finish_overlapped(uint32_t overlapped, uint32_t result, uint32_t length) {
+  if (overlapped == 0) return result;
+  complete_overlapped(overlapped, result, length);
+  return ERROR_IO_PENDING;
 }
 
 void complete_overlapped(uint32_t overlapped, uint32_t result, uint32_t length) {
@@ -272,7 +269,7 @@ uint32_t XamEnumerate(GuestCall& c, uint32_t handle, uint32_t /*flags*/, uint32_
   if (!e) return ERROR_INVALID_HANDLE;
   uint32_t count = 0;
   const uint32_t result = buffer == 0 ? ERROR_INVALID_PARAMETER : e->write_items(c.base, buffer, buffer_length, count);
-  if (overlapped != 0) return finish(overlapped, result, count);
+  if (overlapped != 0) return finish_overlapped(overlapped, result, count);
   put(c, items_returned, count);
   return result;
 }
@@ -444,7 +441,7 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
     return ERROR_INSUFFICIENT_BUFFER;
   }
   if (!GuestPtr<uint8_t>{buffer}.valid_range(needed)) return ERROR_INVALID_PARAMETER;
-  if (!xuids && user_index != 0) return finish(overlapped, ERROR_NO_SUCH_USER);
+  if (!xuids && user_index != 0) return finish_overlapped(overlapped, ERROR_NO_SUCH_USER);
 
   std::memset(c.base + buffer, 0, needed);
   auto* out = reinterpret_cast<be<uint32_t>*>(c.base + buffer);
@@ -479,7 +476,7 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
       }
     }
   }
-  return finish(overlapped, ERROR_SUCCESS);
+  return finish_overlapped(overlapped, ERROR_SUCCESS);
 }
 
 // XamUserWriteProfileSettings(title_id, user_index, count, settings*, overlapped*): stored for the local user. A
@@ -488,7 +485,7 @@ uint32_t XamUserWriteProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32
                                      GuestPtr<X_USER_PROFILE_SETTING> settings, uint32_t overlapped) {
   if (count == 0 || count > 32 || !settings.valid_range(count * sizeof(X_USER_PROFILE_SETTING)))
     return ERROR_INVALID_PARAMETER;
-  if (user_index != 0) return finish(overlapped, ERROR_NO_SUCH_USER);
+  if (user_index != 0) return finish_overlapped(overlapped, ERROR_NO_SUCH_USER);
   std::map<uint32_t, std::vector<uint8_t>> values;
   for (uint32_t i = 0; i < count; ++i) {
     const X_USER_PROFILE_SETTING& s = settings.get(c.base)[i];
@@ -499,24 +496,29 @@ uint32_t XamUserWriteProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32
       const uint64_t v = s.data_value;
       const GuestPtr<uint8_t> p{static_cast<uint32_t>(v)};
       size = static_cast<size_t>(v >> 32);
-      if (size > setting_size(id) || (size != 0 && !p.valid_range(size))) return finish(overlapped, ERROR_INVALID_PARAMETER);
+      if (size > setting_size(id) || (size != 0 && !p.valid_range(size))) return finish_overlapped(overlapped, ERROR_INVALID_PARAMETER);
       bytes = p.get(c.base);
     }
     values[id].assign(bytes, bytes + size);
   }
   kernel().profile().set(values);  // a full disk is only a warning: the settings hold for this run
-  return finish(overlapped, ERROR_SUCCESS);
+  return finish_overlapped(overlapped, ERROR_SUCCESS);
 }
 
-// --- Content ----------------------------------------------------------------------------------------------------
-
-// XamContentGetDeviceState(device_id, overlapped*): M2 has no storage device (saves are M4).
-uint32_t XamContentGetDeviceState(uint32_t /*device_id*/, uint32_t overlapped) {
-  return finish(overlapped, ERROR_DEVICE_NOT_CONNECTED);
+// XamUserGetIndexFromXUID(xuid (64-bit), flags, index*).
+uint32_t XamUserGetIndexFromXUID(GuestCall& c, uint64_t xuid, uint32_t /*flags*/, U32Ptr index) {
+  if (!index.valid_range(4)) return X_E_INVALIDARG;
+  if (xuid != kLocalXuid) return X_E_NO_SUCH_USER;
+  *index.get(c.base) = 0;
+  return ERROR_SUCCESS;
 }
 
-// XamContentGetDeviceData(device_id, X_CONTENT_DEVICE_DATA*): same, no device to describe; the data is untouched.
-uint32_t XamContentGetDeviceData(uint32_t /*device_id*/, uint32_t /*data*/) { return ERROR_DEVICE_NOT_CONNECTED; }
+// XamUserAreUsersFriends(user, xuids*, count, result*, overlapped*): nobody is.
+uint32_t XamUserAreUsersFriends(GuestCall& c, uint32_t /*user*/, uint32_t /*xuids*/, uint32_t /*count*/, U32Ptr result,
+                                uint32_t overlapped) {
+  put(c, result, 0);
+  return finish_overlapped(overlapped, ERROR_SUCCESS);
+}
 
 // XamUserCreateAchievementEnumerator(title_id, user_index, xuid, flags, offset, count, buffer_size*, handle*): an
 // empty enumerator of X_ACHIEVEMENT_DETAILS (0x24 bytes) items: achievements are not tracked (no profile storage).
@@ -530,38 +532,6 @@ uint32_t XamUserCreateAchievementEnumerator(GuestCall& c, uint32_t /*title_id*/,
   if (!r) return ERROR_FUNCTION_FAILED;
   put(c, handle_out, r.value());
   return ERROR_SUCCESS;
-}
-
-// XamContentCreateEnumerator(user_index, device_id, content_type, content_flags, max_count, buffer_size*, handle*): an
-// empty enumerator of XCONTENT_DATA (0x134 bytes) items: there is no storage device, so no saves or DLC to list.
-constexpr uint32_t kContentDataSize = 0x134;
-uint32_t XamContentCreateEnumerator(GuestCall& c, uint32_t /*user_index*/, uint32_t /*device_id*/,
-                                    uint32_t /*content_type*/, uint32_t /*content_flags*/, uint32_t max_count,
-                                    U32Ptr buffer_size, U32Ptr handle_out) {
-  if (!handle_out.valid_range(4)) return ERROR_INVALID_PARAMETER;
-  put(c, buffer_size, kContentDataSize * max_count);
-  auto r = create_enumerator(kContentDataSize, max_count, {});
-  if (!r) return ERROR_FUNCTION_FAILED;
-  put(c, handle_out, r.value());
-  return ERROR_SUCCESS;
-}
-
-// XamContentCreateDeviceEnumerator(content_type, content_flags, max_count, buffer_size*, handle*): an empty
-// enumerator of X_CONTENT_DEVICE_DATA (0x50 bytes) items.
-uint32_t XamContentCreateDeviceEnumerator(GuestCall& c, uint32_t /*content_type*/, uint32_t /*content_flags*/,
-                                          uint32_t max_count, U32Ptr buffer_size, U32Ptr handle_out) {
-  if (!handle_out.valid_range(4)) return ERROR_INVALID_PARAMETER;
-  put(c, buffer_size, kContentDeviceDataSize * max_count);
-  auto r = create_enumerator(kContentDeviceDataSize, max_count, {});
-  if (!r) return ERROR_FUNCTION_FAILED;
-  put(c, handle_out, r.value());
-  return ERROR_SUCCESS;
-}
-
-// XamContentGetLicenseMask(mask*, overlapped*): the full game (all license bits).
-uint32_t XamContentGetLicenseMask(GuestCall& c, U32Ptr mask, uint32_t overlapped) {
-  put(c, mask, kFullLicense);
-  return finish(overlapped, ERROR_SUCCESS);
 }
 
 // --- UI, input and audio probes ---------------------------------------------------------------------------------
@@ -593,12 +563,13 @@ LR_KERNEL(XamUserGetName);
 LR_KERNEL(XamUserGetSigninInfo);
 LR_KERNEL(XamUserReadProfileSettings);
 LR_KERNEL(XamUserWriteProfileSettings);
-LR_KERNEL(XamContentGetDeviceState);
-LR_KERNEL(XamContentGetDeviceData);
-LR_KERNEL(XamContentCreateDeviceEnumerator);
-LR_KERNEL(XamContentCreateEnumerator);
 LR_KERNEL(XamUserCreateAchievementEnumerator);
-LR_KERNEL(XamContentGetLicenseMask);
+// Players the local user cannot know (no LIVE) and what LIVE keeps about them.
+LR_KERNEL(XamUserGetIndexFromXUID);
+LR_KERNEL_STUB_FN(XamUserAreUsersFriends);
+LR_KERNEL_STUB(XamUserCreateStatsEnumerator, ERROR_FUNCTION_FAILED);   // leaderboards
+LR_KERNEL_STUB(XamUserGetMembershipTierFromXUID, 0);                   // no membership
+LR_KERNEL_STUB(XamUserGetOnlineCountryFromXUID, 0);                    // unknown
 LR_KERNEL_STUB(XamVoiceIsActiveProcess, 0);  // voice chat is not active in this process (offline, no voice)
 LR_KERNEL_STUB(XamVoiceHeadsetPresent, 0);   // no headset on any controller port
 LR_KERNEL_STUB(XamIsUIActive, 0);  // no system UI (guide, dialogs) ever opens in M2

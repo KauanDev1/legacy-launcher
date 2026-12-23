@@ -46,6 +46,9 @@ class Vfs {
   // `device` such as "\\Device\\Cdrom0" (case-insensitive). Replaces an existing mount of the same name.
   void mount(std::string device, std::filesystem::path host_dir, bool read_only);
 
+  // Paths through `device` stop resolving; files already open stay open.
+  void unmount(std::string_view device);
+
   // Names may carry a leading \??\ and be given with or without the trailing ':' / '\'. NTSTATUS results:
   // STATUS_OBJECT_NAME_COLLISION (link exists), STATUS_OBJECT_NAME_NOT_FOUND (delete), STATUS_INVALID_PARAMETER.
   uint32_t create_symlink(std::string_view link, std::string_view target);

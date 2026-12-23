@@ -148,19 +148,25 @@ TEST_CASE("enumerator returns items then no more files", "[unit][kernel][xam]") 
     CHECK(f.call("XamEnumerate", rd(f, out), 0u, buf, 0x39Cu, count, 0u) == ERROR_NO_MORE_FILES);
     CHECK(f.call("XamContentCreateEnumerator", 0u, 0u, 1u, 0u, 3u, size, 0u) == ERROR_INVALID_PARAMETER);
   }
-  SECTION("XamContentCreateDeviceEnumerator: no storage devices") {
+  SECTION("XamContentCreateDeviceEnumerator: the host disk") {
     const uint32_t size = f.alloc(4), out = f.alloc(4);
     REQUIRE(f.call("XamContentCreateDeviceEnumerator", 1u, 0u, 4u, size, out) == ERROR_SUCCESS);
     CHECK(rd(f, size) == 4 * 0x50u);
-    CHECK(f.call("XamEnumerate", rd(f, out), 0u, buf, 0x140u, count, 0u) == ERROR_NO_MORE_FILES);
-    CHECK(f.call("XamContentGetDeviceState", 1u, 0u) == ERROR_DEVICE_NOT_CONNECTED);
+    CHECK(f.call("XamEnumerate", rd(f, out), 0u, buf, 0x140u, count, 0u) == ERROR_SUCCESS);
+    CHECK(rd(f, count) == 1);
+    CHECK(rd(f, buf) == 1);  // device id
+    CHECK(f.call("XamContentGetDeviceState", 1u, 0u) == ERROR_SUCCESS);
+    CHECK(f.call("XamContentGetDeviceState", 2u, 0u) == ERROR_DEVICE_NOT_CONNECTED);
     const uint32_t ov = f.alloc(sizeof(XAM_OVERLAPPED));
-    CHECK(f.call("XamContentGetDeviceState", 1u, ov) == ERROR_IO_PENDING);
+    CHECK(f.call("XamContentGetDeviceState", 2u, ov) == ERROR_IO_PENDING);
     CHECK(rd(f, ov) == ERROR_DEVICE_NOT_CONNECTED);
     const uint32_t dev = f.alloc(0x50);
     wr(f, dev, 0xABABABAB);
-    CHECK(f.call("XamContentGetDeviceData", 1u, dev) == ERROR_DEVICE_NOT_CONNECTED);  // no storage device either
+    CHECK(f.call("XamContentGetDeviceData", 2u, dev) == ERROR_DEVICE_NOT_CONNECTED);
     CHECK(rd(f, dev) == 0xABABABABu);
+    CHECK(f.call("XamContentGetDeviceData", 1u, dev) == ERROR_SUCCESS);
+    CHECK(rd(f, dev + 4) == 1);                         // a hard disk
+    CHECK((rd(f, dev + 0x10) | rd(f, dev + 0x14)) != 0);  // with room
     const uint32_t mask = f.alloc(4);
     CHECK(f.call("XamContentGetLicenseMask", mask, 0u) == ERROR_SUCCESS);
     CHECK(rd(f, mask) == 0xFFFFFFFFu);
