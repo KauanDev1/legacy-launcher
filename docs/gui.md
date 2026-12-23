@@ -26,6 +26,21 @@ executável em uso (ou para o AppImage); se ele mudar de lugar, clique de novo.
 Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo de imagem e sem nada do jogo.
 `legacyrecomp-gui --export-brand <pasta>` gera `packaging/appimage/legacyrecomp.png` e `docs/assets/banner.svg`.
 
+## Controles
+
+**Controles**, no topo, troca o que cada tecla, botão do mouse e botão do controle faz. Cada mudança é gravada na hora em
+`~/.config/legacyrecomp/controls.toml` (ou no arquivo de `LEGACYRECOMP_CONTROLS`), que o jogo lê ao abrir.
+
+- **Teclado e mouse:** duas teclas por ação. Clique numa e aperte a nova (tecla, botão do mouse ou roda); Esc cancela; clique
+  direito esvazia. Uma tecla já usada sai da ação antiga. Há sensibilidade do mouse e inversão vertical.
+- **Controle:** Xbox, PlayStation e os demais que o SDL conhece funcionam ao conectar, com os símbolos de cada um. Trocar um
+  botão já usado inverte os dois. Dá para trocar os analógicos entre si.
+- **Controle desconhecido:** o launcher pede cada botão uma vez, monta o mapeamento do SDL e o guarda pelo GUID do aparelho.
+- **Restaurar padrão** vale só para a página aberta.
+
+Esc, Enter, Backspace e as setas funcionam nos menus do jogo mesmo sem estar em ação nenhuma, para ninguém ficar preso. As
+dicas na tela do jogo mostram a tecla ou o botão escolhido (`src/runtime/key_glyphs.h`).
+
 ## Opções de linha de comando
 
 | Opção | Efeito |
@@ -34,6 +49,8 @@ Os desenhos são gerados por código (`src/launcher/gui/brand.cpp`), sem arquivo
 | `--iso <arquivo>` | Preenche a ISO. |
 | `--install` | Começa a instalação ao abrir. |
 | `--customize` | Abre na personalização do logo. |
+| `--controls` | Abre nos controles. |
+| `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
 | `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |
 

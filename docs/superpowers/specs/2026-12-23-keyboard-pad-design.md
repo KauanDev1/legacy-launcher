@@ -5,7 +5,7 @@
 
 ## Objetivo
 
-Com o jogo numa janela, as teclas viram um controle do Xbox 360 no índice 0. Fora do escopo: remapear teclas pela GUI. O
+Com o jogo numa janela, as teclas viram um controle do Xbox 360 no índice 0. O remapeamento pela GUI entrou na quarta fatia. O
 mouse, o controle físico, a vibração e a caixa de texto entraram na segunda fatia, no mesmo dia (abaixo).
 
 ## Abordagens
@@ -65,6 +65,16 @@ Tudo acontece no runtime; a ISO não muda.
 - **Dicas:** `src/runtime/key_glyphs.{h,cpp}` reconhece as imagens dos botões pelo hash do conteúdo, na carga da textura
   (`TextureOverride`), e desenha a tecla por cima. Os desenhos são nossos; no repositório ficam só os hashes. Mudou a tela,
   as imagens recarregam. Com um controle em uso voltam os botões originais.
+
+## Quarta fatia: remapear
+
+- `src/common/controls.{h,cpp}`, comum ao launcher e ao jogo: ações com nome ("Inventário"), duas teclas e um botão por ação,
+  opções e mapeamentos do SDL por GUID; o arquivo é TOML, lido com tolerância (o que não se entende mantém o padrão).
+- As teclas valem no mundo; nos menus o mouse, Esc, Enter, Backspace e as setas têm sentido fixo, e a tecla que abriu o
+  inventário ou pausou fecha.
+- O controle físico passa por `map_gamepad`: um gatilho num gatilho continua analógico, num botão vale a partir de 40%.
+- As dicas viram "o que apertar": qualquer tecla (com a letra do layout do teclado), o botão trocado, ou os símbolos do
+  PlayStation e as posições de um controle genérico.
 
 Como os endereços e os hashes foram achados: `docs/reverse-engineering/title-hooks.md`.
 

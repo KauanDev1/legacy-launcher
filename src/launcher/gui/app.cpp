@@ -66,6 +66,8 @@ App::App(Settings settings) : settings_(std::move(settings)) {
   theme::set_palette(palette_to_);
   if (settings_.set_icon) settings_.set_icon(brand::block_image(block_));
   customize_.open = settings_.customize;
+  controls_ = controls::load(settings_.controls_file);
+  if (settings_.edit_controls) show_controls(false);
   refresh_from_disk();
 }
 
@@ -79,7 +81,8 @@ App::~App() {
 
 bool App::animating() const {
   if (installing() || ImGui::GetIO().WantTextInput || widgets::moving() || log_tween_.moving() || palette_tween_.moving() ||
-      customize_.tween.moving() || customize_.open != (customize_.tween.position == 1.0f))
+      page_tween_.moving() || customize_.tween.moving() || customize_.open != (customize_.tween.position == 1.0f) ||
+      controls_dialog_.tween.moving() || controls_dialog_.open != (controls_dialog_.tween.position == 1.0f))
     return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
@@ -429,6 +432,11 @@ void App::draw_header() {
   if (widgets::button("Personalizar", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
     customize_.open = true;
   widgets::tooltip_for_last_item("Escolher o bloco do logo, do ícone e das cores");
+  const ImVec2 cs = widgets::button_size("Controles", f.label);
+  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - bs.x - cs.x - px(20), top.y + (header_h - cs.y) * 0.5f));
+  if (widgets::button("Controles", ImVec2(0, 0), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::None, f.label))
+    show_controls(pad_.has_value());
+  widgets::tooltip_for_last_item("Trocar as teclas, o mouse e os botões do controle");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -744,6 +752,7 @@ void App::frame() {
   vertical_gap(gap);
   draw_log_panel(log_h);
   draw_customize();
+  draw_controls();
   ImGui::End();
 }
 

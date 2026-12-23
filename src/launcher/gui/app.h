@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "common/controls.h"
 #include "imgui.h"
 #include "launcher/gui/brand.h"
 #include "launcher/gui/queue_sink.h"
@@ -34,6 +35,12 @@ class App {
     std::function<ImTextureID(const brand::Image&)> make_texture;  // sampled without smoothing; freed by the caller
     std::function<void(const brand::Image&)> set_icon;             // the window's, and the game's from then on
     bool customize = false;                                        // start with the customization open
+    // The controls: their file, whether to start with them open, and the keyboard layout's name of a key (or "").
+    std::filesystem::path controls_file;
+    bool edit_controls = false;
+    std::function<std::string(uint32_t key)> layout_name;
+    // Gives SDL a mapping for a gamepad it does not know: it comes back as a known one (pad_connected).
+    std::function<void(const std::string& mapping)> add_mapping;
   };
 
   explicit App(Settings settings);
@@ -45,6 +52,18 @@ class App {
   void frame();
   void set_iso(const std::string& path);
   void start_install();
+  // The controls dialog waits for a key, a mouse button or a wheel notch (controls.h): the event is not for ImGui.
+  bool wants_key() const { return listening_ && !controls_gamepad_; }
+  void key_pressed(uint32_t key);
+  // The gamepad: `known` when SDL has a mapping for it, else its raw inputs come through raw_input_pressed ("b3", "h0.1": SDL's
+  // mapping syntax) and raw_axis_moved (past most of its travel; `from_end`: it rests at one end, as triggers do).
+  void pad_connected(const std::string& name, const std::string& guid, controls::PadStyle style, bool known);
+  void pad_disconnected();
+  void pad_pressed(controls::PadInput input);
+  void raw_input_pressed(const std::string& input);
+  void raw_axis_moved(int axis, bool positive, bool from_end);
+  void show_controls(bool gamepad);  // opens the dialog on one of its pages
+
   bool installing() const { return worker_.joinable() && !install_done_; }
   // True while something on screen moves (install running, progress easing, text cursor): the main loop then
   // renders every vsync instead of sleeping until input.
@@ -81,6 +100,13 @@ class App {
   void draw_play_card(float height);
   void draw_log_panel(float height);
   void draw_customize();  // the "Personalizar" dialog
+  void draw_controls();   // the "Controles" dialog
+  void draw_keyboard_page(float height);
+  void draw_gamepad_page(float height);
+  void draw_pad_setup();
+  void save_controls();
+  void stop_listening();
+  std::string key_text(uint32_t key) const;
 
   // The logo.
   void choose(int block);
@@ -99,6 +125,27 @@ class App {
   void end_dialog(Dialog& dialog);
   Dialog customize_;
   Tween log_tween_, palette_tween_;
+
+  // The controls.
+  controls::Controls controls_;
+  Dialog controls_dialog_;
+  bool controls_gamepad_ = false;  // the page shown
+  Tween page_tween_;               // the page fading in
+  bool listening_ = false;         // for what `listen_action_` (and its `listen_slot_`, on the keyboard) will be
+  controls::Action listen_action_{};
+  int listen_slot_ = 0;
+  std::string controls_status_;
+  bool controls_failed_ = false;
+  struct Pad {
+    std::string name, guid;
+    controls::PadStyle style = controls::PadStyle::Xbox;
+    bool known = true;
+  };
+  std::optional<Pad> pad_;
+  controls::PadStyle shown_style_ = controls::PadStyle::Xbox;  // without a gamepad: the names on the page
+  int setup_step_ = -1;  // setting up an unknown gamepad: the input asked for
+  std::vector<std::string> setup_inputs_;
+  double setup_time_ = 0;  // when the last one was taken
   brand::Palette palette_from_, palette_to_;
   std::string brand_status_;
   bool brand_failed_ = false;

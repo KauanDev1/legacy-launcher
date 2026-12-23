@@ -345,6 +345,58 @@ void gradient_rect(ImVec2 a, ImVec2 b, float rounding, uint32_t tint, float stre
                                                 mix(theme::colors().surface, tint, strength), rgb(theme::colors().surface));
 }
 
+void pad_glyph(ImDrawList* dl, ImVec2 c, float size, controls::PadInput input, controls::PadStyle style) {
+  using controls::PadInput;
+  using controls::PadStyle;
+  const float r = size * 0.5f, h = size * 0.2f, line = std::max(1.0f, size * 0.075f);
+  const std::string label = controls::pad_label(input, style);
+  const bool face = input == PadInput::A || input == PadInput::B || input == PadInput::X || input == PadInput::Y;
+  ImU32 sign = rgb(theme::kText);
+  if (face && style == PadStyle::Xbox) {
+    constexpr uint32_t kColors[] = {0x8FD14F, 0xFF6B5E, 0x5FA8FF, 0xFFC83D};
+    sign = rgb(kColors[static_cast<size_t>(input)]);
+  } else if (face && style == PadStyle::PlayStation) {
+    constexpr uint32_t kColors[] = {0x8FB4FF, 0xFF8A80, 0xF2A6D8, 0x6FE0B8};
+    sign = rgb(kColors[static_cast<size_t>(input)]);
+  }
+  if (label.size() < 2) dl->AddCircleFilled(c, r, rgb(theme::colors().background));
+  else dl->AddRectFilled(ImVec2(c.x - r, c.y - r * 0.72f), ImVec2(c.x + r, c.y + r * 0.72f), rgb(theme::colors().background), r * 0.4f);
+  if (!label.empty()) {
+    ImFont* font = theme::fonts().label;
+    const float fs = size * (label.size() < 2 ? 0.62f : 0.46f);
+    const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label.c_str());
+    dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), sign, label.c_str());
+  } else if (input >= PadInput::Up && input <= PadInput::Right) {
+    // A d-pad with one arm lit.
+    const float w = size * 0.13f, l = size * 0.33f;
+    dl->AddRectFilled(ImVec2(c.x - w, c.y - l), ImVec2(c.x + w, c.y + l), rgb(theme::colors().border_hover), w * 0.4f);
+    dl->AddRectFilled(ImVec2(c.x - l, c.y - w), ImVec2(c.x + l, c.y + w), rgb(theme::colors().border_hover), w * 0.4f);
+    const float dx = input == PadInput::Left ? -1.0f : input == PadInput::Right ? 1.0f : 0.0f;
+    const float dy = input == PadInput::Up ? -1.0f : input == PadInput::Down ? 1.0f : 0.0f;
+    const ImVec2 m(c.x + dx * (l + w) * 0.5f, c.y + dy * (l + w) * 0.5f);
+    const float ax = dx != 0.0f ? (l - w) * 0.5f : w, ay = dy != 0.0f ? (l - w) * 0.5f : w;
+    dl->AddRectFilled(ImVec2(m.x - ax, m.y - ay), ImVec2(m.x + ax, m.y + ay), rgb(theme::colors().accent), w * 0.4f);
+  } else if (style == PadStyle::PlayStation) {
+    if (input == PadInput::A) {
+      dl->AddLine(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), sign, line);
+      dl->AddLine(ImVec2(c.x + h, c.y - h), ImVec2(c.x - h, c.y + h), sign, line);
+    } else if (input == PadInput::B) {
+      dl->AddCircle(c, h * 1.15f, sign, 0, line);
+    } else if (input == PadInput::X) {
+      dl->AddRect(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), sign, 0.0f, ImDrawFlags_None, line);
+    } else {
+      dl->AddTriangle(ImVec2(c.x, c.y - h * 1.2f), ImVec2(c.x + h * 1.15f, c.y + h * 0.8f), ImVec2(c.x - h * 1.15f, c.y + h * 0.8f), sign, line);
+    }
+  } else {
+    // The four buttons by position, this one lit.
+    constexpr PadInput kAround[] = {PadInput::A, PadInput::B, PadInput::X, PadInput::Y};
+    constexpr float kAt[][2] = {{0, 1}, {1, 0}, {-1, 0}, {0, -1}};
+    for (int i = 0; i < 4; ++i)
+      dl->AddCircleFilled(ImVec2(c.x + kAt[i][0] * h * 1.2f, c.y + kAt[i][1] * h * 1.2f), size * 0.11f,
+                          rgb(kAround[i] == input ? theme::colors().accent : theme::colors().border_hover));
+  }
+}
+
 void chevron(ImDrawList* dl, ImVec2 c, float size, float open, ImU32 col) {
   const float h = size * 0.5f, angle = open * 1.5707963f, cs = std::cos(angle), sn = std::sin(angle);
   ImVec2 pts[3] = {ImVec2(-h * 0.5f, -h), ImVec2(h * 0.5f, 0), ImVec2(-h * 0.5f, h)};

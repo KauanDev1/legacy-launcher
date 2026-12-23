@@ -34,12 +34,13 @@ título". Falta, em ordem de valor:
   CPU na thread da GPU, cerca de 15 ms para 1 900 desenhos (cópia de 17 MiB de vértices por quadro, gravação no driver,
   resolve). Próximos candidatos: guardar buffers de vértice entre quadros (por hash do conteúdo), adiar o write-back
   do front buffer junto com as fences, separar o PM4 da gravação em duas threads;
-- launcher: o logo é um bloco com rosto, escolhido em **Personalizar** (`src/launcher/gui/brand.*`, `docs/gui.md`); faltam
-  volume, tela cheia e troca de teclas nas opções;
+- launcher: o logo é um bloco com rosto, escolhido em **Personalizar** (`src/launcher/gui/brand.*`, `docs/gui.md`); **Controles**
+  troca teclas e botões (`src/common/controls.*`); faltam volume e tela cheia nas opções;
 - no inventário do **criativo** o mouse não move o ponteiro: é outra rotina do jogo, não coberta por `title_hooks.cpp`;
 - defeitos visuais: o controle deslizante de dificuldade mais largo
   que o painel;
-- experimentar um controle físico de verdade (o código existe, com vibração, mas nunca viu um aparelho).
+- experimentar um controle físico de verdade: Xbox, PlayStation e genérico só foram testados com aparelhos virtuais (uinput),
+  sem vibração.
 
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca

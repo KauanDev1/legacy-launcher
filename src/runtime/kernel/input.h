@@ -13,25 +13,14 @@
 #include <string_view>
 #include <vector>
 
+#include "common/controls.h"
 #include "common/result.h"
 
 namespace lr::kernel {
 
-// Everything on the controller a key can press. The order is that of the table in input.cpp.
-enum class PadElement : uint8_t {
-  DpadUp, DpadDown, DpadLeft, DpadRight, Start, Back, LeftStick, RightStick, LeftBumper, RightBumper, A, B, X, Y,
-  LeftTrigger, RightTrigger,
-  LeftUp, LeftDown, LeftLeft, LeftRight, RightUp, RightDown, RightLeft, RightRight,
-};
-
-inline constexpr const char* kKeyboardHelp =
-    "WASD left stick, IJKL right stick (camera), arrows D-pad, Space/Enter A, Q/Backspace B, C X, E Y, "
-    "U/O triggers, 1/2 bumpers, V/Left Shift stick clicks, Esc Start, Tab Back; click the window for the mouse: camera, "
-    "left RT, right LT, wheel bumpers (Esc gives it back); in the game's menus: E/Esc close, left A, right X, "
-    "Shift+left Y";
-
-// Mouse buttons as keys (Input::key), past every USB HID usage.
-inline constexpr uint32_t kMouseLeft = 0x10001, kMouseRight = 0x10002, kMouseMiddle = 0x10003;
+// Everything on the controller a key can press, and the mouse's buttons as keys (common/controls.h).
+using controls::PadElement;
+using controls::kMouseLeft, controls::kMouseMiddle, controls::kMouseRight;
 
 // What the guest is showing: in a menu some keys do what a computer player expects of them.
 enum class PadScreen : uint8_t {
@@ -40,8 +29,11 @@ enum class PadScreen : uint8_t {
   Pointer,  // a menu with a pointer (inventories): MenuPointer moves it
 };
 
-// The element a key presses, or nullopt for a key with no meaning there. `shift`: Left Shift is held.
-std::optional<PadElement> pad_element_for_key(uint32_t scancode, PadScreen screen = PadScreen::World, bool shift = false);
+// The element a key presses, or nullopt for a key with no meaning there. In a menu the mouse and the keys that opened it
+// do what a computer player expects, whatever they are bound to; Enter, Backspace, Esc and the arrows work even when
+// bound to nothing. `shift`: the key that moves a stack straight to the other inventory is held.
+std::optional<PadElement> pad_element_for_key(uint32_t key, PadScreen screen = PadScreen::World, bool shift = false,
+                                              const controls::Controls& controls = controls::defaults());
 
 inline constexpr uint64_t kPressSwaps = 10;
 struct ScriptedPress {
@@ -63,6 +55,14 @@ struct PadState {
   bool operator==(const PadState&) const = default;
 };
 
+// A gamepad as SDL sees it: bit i of `buttons` is controls::PadInput(i); the sticks' y grow upwards.
+struct PhysicalPad {
+  uint32_t buttons = 0;
+  uint8_t left_trigger = 0, right_trigger = 0;
+  int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+};
+PadState map_gamepad(const PhysicalPad& pad, const controls::Controls& controls);
+
 struct PadKeystroke {
   uint16_t virtual_key = 0;  // VK_PAD_*
   bool down = false;
@@ -74,6 +74,8 @@ class Input {
   void connect();
   bool connected() const;
 
+  void set_controls(const controls::Controls& controls);
+  controls::Controls controls() const;
   void key(uint32_t scancode, bool down);  // unmapped keys and the host's key repeat change nothing
   void release_all();  // every key and the mouse's motion (the window lost the focus); not the script or the gamepad
   // Relative mouse motion, in pixels. The right stick follows the mouse's speed over the last kMouseWindow: the guest
@@ -123,6 +125,7 @@ class Input {
   // Held, mapped keys and what each pressed when it went down: a menu closing under a key does not change it.
   std::map<uint32_t, PadElement> keys_;
   bool shift_ = false;
+  controls::Controls controls_ = controls::defaults();
   bool keyboard_active_ = true;
   using Clock = std::chrono::steady_clock;
   struct Motion {

@@ -8,8 +8,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -29,13 +31,15 @@ namespace {
 
 void usage() {
   std::fputs(
-      "usage: legacyrecomp-gui [--root <dir>] [--iso <file>] [--install] [--customize]\n"
+      "usage: legacyrecomp-gui [--root <dir>] [--iso <file>] [--install] [--customize] [--controls]\n"
       "                        [--screenshot <file.bmp>] [--export-brand <dir>]\n"
       "  --root        data root (default: $LEGACYRECOMP_ROOT, then $XDG_DATA_HOME/legacyrecomp)\n"
       "  --iso         prefill the ISO field\n"
       "  --install     start the install immediately\n"
       "  --screenshot  save the window to a BMP once and exit (after the install, if started)\n"
       "  --customize   open the logo customization\n"
+      "  --controls    open the controls\n"
+      "  --events      a diagnostic: plays the events of a file (docs/gui.md), then takes the screenshot\n"
       "  --export-brand  write the project's icon and banner (the default logo) into <dir> and exit\n"
       "environment: LEGACYRECOMP_UI_SCALE=<0.5..4> overrides the UI scale (default: 1, or GDK_SCALE /\n"
       "  QT_SCALE_FACTOR on X11; Wayland/HiDPI backends scale the framebuffer themselves)\n",
@@ -98,6 +102,167 @@ int export_brand(const std::filesystem::path& dir) {
   return r ? 0 : 1;
 }
 
+// The key of common/controls.h an event presses, or 0.
+uint32_t pressed_key(const SDL_Event& ev) {
+  namespace c = lr::controls;
+  if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0) return static_cast<uint32_t>(ev.key.keysym.scancode);
+  if (ev.type == SDL_MOUSEWHEEL && ev.wheel.y != 0) return ev.wheel.y > 0 ? c::kWheelUp : c::kWheelDown;
+  if (ev.type != SDL_MOUSEBUTTONDOWN) return 0;
+  switch (ev.button.button) {
+    case SDL_BUTTON_LEFT: return c::kMouseLeft;
+    case SDL_BUTTON_RIGHT: return c::kMouseRight;
+    case SDL_BUTTON_MIDDLE: return c::kMouseMiddle;
+    case SDL_BUTTON_X1: return c::kMouseBack;
+    case SDL_BUTTON_X2: return c::kMouseForward;
+    default: return 0;
+  }
+}
+
+// --events: one a line, `click <x> <y>`, `rclick <x> <y>`, `wheel <n>`, `key <scancode>`, `wait <ms>`. Pushed into SDL's queue, so a
+// test needs no desktop (SDL_VIDEODRIVER=offscreen).
+struct EventScript {
+  std::vector<std::string> lines;
+  size_t next = 0;
+  Uint64 not_before = 0;
+
+  void load(const char* path) {
+    std::ifstream in(path);
+    for (std::string line; std::getline(in, line);) lines.push_back(line);
+  }
+  bool done() const { return next == lines.size() && SDL_GetTicks64() >= not_before; }
+  void step(SDL_Window* window) {
+    if (next == lines.size() || SDL_GetTicks64() < not_before) return;
+    std::istringstream in(lines[next++]);
+    std::string what;
+    int a = 0, b = 0;
+    in >> what >> a >> b;
+    constexpr Uint64 kPace = 350;  // the transitions end
+    not_before = SDL_GetTicks64() + (what == "wait" ? static_cast<Uint64>(a) : kPace);
+    SDL_Event ev{};
+    if (what == "click" || what == "rclick") {
+      const auto button = static_cast<Uint8>(what == "click" ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT);
+      ev.motion = {SDL_MOUSEMOTION, 0, SDL_GetWindowID(window), 0, 0, a, b, 0, 0};
+      SDL_PushEvent(&ev);
+      for (const Uint32 type : {SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP}) {
+        ev = {};
+        ev.button = {type, 0, SDL_GetWindowID(window), 0, button, static_cast<Uint8>(type == SDL_MOUSEBUTTONDOWN), 1, 0, a, b};
+        SDL_PushEvent(&ev);
+      }
+    } else if (what == "wheel") {
+      ev.wheel.type = SDL_MOUSEWHEEL;
+      ev.wheel.windowID = SDL_GetWindowID(window);
+      ev.wheel.y = a;
+      ev.wheel.preciseY = static_cast<float>(a);
+      SDL_PushEvent(&ev);
+    } else if (what == "key") {
+      for (const Uint32 type : {SDL_KEYDOWN, SDL_KEYUP}) {
+        ev = {};
+        ev.key.type = type;
+        ev.key.windowID = SDL_GetWindowID(window);
+        ev.key.state = type == SDL_KEYDOWN;
+        ev.key.keysym.scancode = static_cast<SDL_Scancode>(a);
+        ev.key.keysym.sym = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(a));
+        SDL_PushEvent(&ev);
+      }
+    }
+  }
+};
+
+// The first gamepad connected, for the controls dialog: through SDL's mapping when it has one, raw otherwise.
+struct Gamepad {
+  SDL_GameController* pad = nullptr;
+  SDL_Joystick* raw = nullptr;
+  bool reopen = false;  // it has a mapping now
+  uint32_t axes = 0;    // past the threshold, one bit each
+
+  ~Gamepad() { close(); }
+  void close() {
+    if (pad) SDL_GameControllerClose(pad);
+    if (raw) SDL_JoystickClose(raw);
+    pad = nullptr;
+    raw = nullptr;
+    axes = 0;
+  }
+
+  static constexpr int kFar = 20000;  // of 32767
+  int rest(int axis) const {
+    Sint16 at = 0;
+    SDL_Joystick* j = raw ? raw : SDL_GameControllerGetJoystick(pad);
+    return SDL_JoystickGetAxisInitialState(j, axis, &at) && at < -kFar ? -32768 : 0;
+  }
+  bool moved(const SDL_JoyAxisEvent& e) const {
+    if (!raw || e.axis >= 32) return false;  // a known gamepad's triggers come as SDL_CONTROLLERAXISMOTION
+    const int travel = std::abs(e.value - rest(e.axis));
+    return (travel > (rest(e.axis) ? 2 * kFar : kFar)) != ((axes >> e.axis & 1) != 0);
+  }
+
+  void open(lr::gui::App& app) {
+    using lr::controls::PadStyle;
+    for (int i = 0; i < SDL_NumJoysticks() && !pad && !raw; ++i) {
+      char guid[33] = {};
+      SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guid, sizeof guid);
+      if (SDL_IsGameController(i)) {
+        if (!(pad = SDL_GameControllerOpen(i))) continue;
+        const SDL_GameControllerType type = SDL_GameControllerGetType(pad);
+        const PadStyle style = type == SDL_CONTROLLER_TYPE_XBOX360 || type == SDL_CONTROLLER_TYPE_XBOXONE || type == SDL_CONTROLLER_TYPE_VIRTUAL
+                                   ? PadStyle::Xbox
+                               : type == SDL_CONTROLLER_TYPE_PS3 || type == SDL_CONTROLLER_TYPE_PS4 || type == SDL_CONTROLLER_TYPE_PS5
+                                   ? PadStyle::PlayStation
+                                   : PadStyle::Generic;
+        const char* name = SDL_GameControllerName(pad);
+        app.pad_connected(name ? name : "Controle", guid, style, true);
+      } else if ((raw = SDL_JoystickOpen(i))) {
+        const char* name = SDL_JoystickName(raw);
+        app.pad_connected(name ? name : "Controle", guid, PadStyle::Generic, false);
+      }
+    }
+  }
+
+  void event(const SDL_Event& ev, lr::gui::App& app) {
+    using lr::controls::PadInput;
+    switch (ev.type) {
+      case SDL_JOYDEVICEADDED:
+        open(app);
+        break;
+      case SDL_JOYDEVICEREMOVED: {
+        SDL_Joystick* j = raw ? raw : pad ? SDL_GameControllerGetJoystick(pad) : nullptr;
+        if (j && SDL_JoystickInstanceID(j) == ev.jdevice.which) {
+          close();
+          app.pad_disconnected();
+          open(app);  // another one may be there
+        }
+        break;
+      }
+      case SDL_CONTROLLERBUTTONDOWN:
+        if (pad) app.pad_pressed(static_cast<PadInput>(ev.cbutton.button));
+        break;
+      case SDL_CONTROLLERAXISMOTION: {
+        const bool left = ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT;
+        if (pad && ev.caxis.value > kFar && (left || ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
+          app.pad_pressed(left ? PadInput::LeftTrigger : PadInput::RightTrigger);
+        break;
+      }
+      case SDL_JOYBUTTONDOWN:
+        if (raw) app.raw_input_pressed("b" + std::to_string(ev.jbutton.button));
+        break;
+      case SDL_JOYHATMOTION:
+        if (raw && (ev.jhat.value == SDL_HAT_UP || ev.jhat.value == SDL_HAT_RIGHT || ev.jhat.value == SDL_HAT_DOWN || ev.jhat.value == SDL_HAT_LEFT))
+          app.raw_input_pressed("h" + std::to_string(ev.jhat.hat) + "." + std::to_string(ev.jhat.value));
+        break;
+      case SDL_JOYAXISMOTION:  // only when moved()
+        axes ^= 1u << ev.jaxis.axis;
+        if (axes >> ev.jaxis.axis & 1) app.raw_axis_moved(ev.jaxis.axis, ev.jaxis.value > rest(ev.jaxis.axis), rest(ev.jaxis.axis) != 0);
+        break;
+      default: break;
+    }
+    if (reopen) {
+      reopen = false;
+      close();
+      open(app);
+    }
+  }
+};
+
 // Set by SIGHUP/SIGTERM (closing the session, `kill`): the main loop then quits normally, so ~App cancels the
 // install and joins its threads (which stop the tool process groups) instead of leaving them orphaned.
 volatile std::sig_atomic_t g_quit_signal = 0;
@@ -118,7 +283,8 @@ void install_quit_handlers() {
 int main(int argc, char** argv) {
   std::optional<std::filesystem::path> root_flag, iso;
   const char* screenshot = nullptr;
-  bool autostart = false, customize = false;
+  bool autostart = false, customize = false, edit_controls = false;
+  EventScript script;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--root" && i + 1 < argc) root_flag = argv[++i];
@@ -126,6 +292,8 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
     else if (a == "--install") autostart = true;
     else if (a == "--customize") customize = true;
+    else if (a == "--controls") edit_controls = true;
+    else if (a == "--events" && i + 1 < argc) script.load(argv[++i]);
     else if (a == "--export-brand" && i + 1 < argc) return export_brand(argv[++i]);
     else {
       usage();
@@ -195,6 +363,22 @@ int main(int argc, char** argv) {
                                           std::getenv("HOME"));
     if (iso) settings.iso = *iso;
     settings.customize = customize;
+    settings.edit_controls = edit_controls;
+    settings.controls_file = lr::controls::file_path(std::getenv("LEGACYRECOMP_CONTROLS"), std::getenv("XDG_CONFIG_HOME"),
+                                                     std::getenv("HOME"));
+    settings.layout_name = [](uint32_t key) -> std::string {
+      if (key < 4 || key > 56 || (key >= 40 && key <= 44)) return {};  // letters, digits and signs
+      return SDL_GetKeyName(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(key)));
+    };
+    Gamepad gamepad;
+    settings.add_mapping = [&gamepad](const std::string& mapping) {
+      SDL_GameControllerAddMapping(mapping.c_str());
+      gamepad.reopen = true;
+    };
+    for (const auto& [guid, mapping] : lr::controls::load(settings.controls_file).mappings)
+      SDL_GameControllerAddMapping(mapping.c_str());
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
+      std::fprintf(stderr, "warning: no gamepad support: %s\n", SDL_GetError());
     settings.brand_file = brand::settings_file(std::getenv("XDG_CONFIG_HOME"), std::getenv("HOME"));
     settings.data_home = brand::data_home(std::getenv("XDG_DATA_HOME"), std::getenv("HOME"));
     settings.executable = own_program();
@@ -237,6 +421,14 @@ int main(int argc, char** argv) {
     int settled_frames = 0;
     int pending_frames = 3;  // frames still to draw after the last input (ImGui reacts one frame late)
     auto handle = [&](SDL_Event& ev) {
+      if (ev.type == SDL_JOYAXISMOTION && !gamepad.moved(ev.jaxis)) return;  // sticks at rest tremble: no redraw for that
+      pending_frames = 3;
+      gamepad.event(ev, app);
+      if (app.wants_key())
+        if (const uint32_t key = pressed_key(ev)) {
+          app.key_pressed(key);
+          return;
+        }
       ImGui_ImplSDL2_ProcessEvent(&ev);
       if (ev.type == SDL_QUIT) running = false;
       if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE) running = false;
@@ -244,12 +436,12 @@ int main(int argc, char** argv) {
         if (!app.installing()) app.set_iso(ev.drop.file);  // the running install keeps its ISO
         SDL_free(ev.drop.file);
       }
-      pending_frames = 3;
     };
     while (running) {
       SDL_Event ev;
       // Idle: sleep until input (or 100 ms, to pick up worker/dialog results); animating: one frame per vsync.
       if (!screenshot && pending_frames == 0 && !app.animating() && SDL_WaitEventTimeout(&ev, 100)) handle(ev);
+      script.step(window);
       while (SDL_PollEvent(&ev)) handle(ev);
       if (g_quit_signal) running = false;
       if (pending_frames > 0) --pending_frames;
@@ -262,7 +454,7 @@ int main(int argc, char** argv) {
                              (lr::gui::theme::colors().background >> 8) & 0xFF, lr::gui::theme::colors().background & 0xFF, 255);
       SDL_RenderClear(renderer);
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
-      if (screenshot && !app.installing() && !app.animating() && ++settled_frames > 10) {
+      if (screenshot && script.done() && !app.installing() && !app.animating() && ++settled_frames > 10) {
         if (!save_screenshot(renderer, screenshot)) {
           std::fprintf(stderr, "screenshot failed: %s\n", SDL_GetError());
           rc = 1;

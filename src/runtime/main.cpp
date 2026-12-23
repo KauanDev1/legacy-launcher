@@ -542,10 +542,34 @@ class MessageBoxes {
   std::optional<uint32_t> answer_;
 };
 
+// What the gamepad in use has printed on it, for the hints.
+std::atomic<lr::controls::PadStyle> g_pad_style{lr::controls::PadStyle::Xbox};
+
+lr::controls::PadStyle pad_style(SDL_GameController* pad) {
+  switch (SDL_GameControllerGetType(pad)) {
+    case SDL_CONTROLLER_TYPE_XBOX360:
+    case SDL_CONTROLLER_TYPE_XBOXONE:
+    case SDL_CONTROLLER_TYPE_VIRTUAL: return lr::controls::PadStyle::Xbox;
+    case SDL_CONTROLLER_TYPE_PS3:
+    case SDL_CONTROLLER_TYPE_PS4:
+    case SDL_CONTROLLER_TYPE_PS5: return lr::controls::PadStyle::PlayStation;
+    default: return lr::controls::PadStyle::Generic;
+  }
+}
+
+// The letter or sign the keyboard's layout has on a key, when it is one we can draw.
+std::string key_on_layout(uint32_t key) {
+  if (key > 56) return {};
+  const std::string name = SDL_GetKeyName(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(key)));
+  return name.size() == 1 && name[0] > ' ' && name[0] < 127 ? name : std::string();
+}
+
 // The host's keyboard, mouse and gamepads, turned into the guest's controller (runtime/kernel/input.h). Main thread.
 class HostInput {
  public:
-  explicit HostInput(SDL_Window* window) : window_(window) {
+  explicit HostInput(SDL_Window* window) : window_(window), controls_(input().controls()) {
+    // Gamepads SDL does not know, as set up in the launcher.
+    for (const auto& [guid, mapping] : controls_.mappings) SDL_GameControllerAddMapping(mapping.c_str());
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
       std::fprintf(stderr, "warning: no gamepad support: %s\n", SDL_GetError());
     input().set_rumble_handler([this](uint16_t left, uint16_t right) {
@@ -559,7 +583,9 @@ class HostInput {
       case SDL_KEYDOWN:
       case SDL_KEYUP:
         // Esc pauses (Start) and frees the mouse; in a menu it closes it (B), and the mouse goes back to the game.
-        if (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && ev.type == SDL_KEYDOWN && ev.key.repeat == 0) {
+        if (ev.type == SDL_KEYDOWN && ev.key.repeat == 0 &&
+            (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE ||
+             controls_.action_of(static_cast<uint32_t>(ev.key.keysym.scancode)) == lr::controls::Action::Pause)) {
           if (input().screen() == lr::kernel::PadScreen::World) {
             recapture_ = captured_;
             capture(false);
@@ -577,10 +603,7 @@ class HostInput {
         [[fallthrough]];
       case SDL_MOUSEBUTTONUP:
         if (captured_)
-          input().key(ev.button.button == SDL_BUTTON_LEFT    ? lr::kernel::kMouseLeft
-                      : ev.button.button == SDL_BUTTON_RIGHT ? lr::kernel::kMouseRight
-                                                             : lr::kernel::kMouseMiddle,
-                      ev.type == SDL_MOUSEBUTTONDOWN);
+          input().key(mouse_key(ev.button.button), ev.type == SDL_MOUSEBUTTONDOWN);
         break;
       case SDL_MOUSEMOTION:
         if (captured_) input().mouse_move(ev.motion.xrel, ev.motion.yrel);
@@ -597,7 +620,10 @@ class HostInput {
         break;
       case SDL_CONTROLLERDEVICEADDED:
         if (pad_ == nullptr && (pad_ = SDL_GameControllerOpen(ev.cdevice.which)) != nullptr)
+        {
+          g_pad_style = pad_style(pad_);
           std::fprintf(stderr, "[game] gamepad: %s\n", SDL_GameControllerName(pad_));
+        }
         break;
       case SDL_CONTROLLERDEVICEREMOVED:
         if (pad_ != nullptr && ev.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad_))) {
@@ -617,24 +643,16 @@ class HostInput {
     auto button = [&](SDL_GameControllerButton b) { return SDL_GameControllerGetButton(pad_, b) != 0; };
     auto axis = [&](SDL_GameControllerAxis a) { return SDL_GameControllerGetAxis(pad_, a); };
     auto up = [&](SDL_GameControllerAxis a) { return static_cast<int16_t>(-1 - axis(a)); };  // SDL's y grows downwards
-    static constexpr std::pair<SDL_GameControllerButton, uint16_t> kButtons[] = {
-        {SDL_CONTROLLER_BUTTON_DPAD_UP, 0x0001},      {SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0x0002},
-        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, 0x0004},    {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0x0008},
-        {SDL_CONTROLLER_BUTTON_START, 0x0010},        {SDL_CONTROLLER_BUTTON_BACK, 0x0020},
-        {SDL_CONTROLLER_BUTTON_LEFTSTICK, 0x0040},    {SDL_CONTROLLER_BUTTON_RIGHTSTICK, 0x0080},
-        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0x0100}, {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 0x0200},
-        {SDL_CONTROLLER_BUTTON_A, 0x1000},            {SDL_CONTROLLER_BUTTON_B, 0x2000},
-        {SDL_CONTROLLER_BUTTON_X, 0x4000},            {SDL_CONTROLLER_BUTTON_Y, 0x8000}};
-    lr::kernel::PadState s;
-    for (const auto& [b, bit] : kButtons)
-      if (button(b)) s.buttons |= bit;
-    s.left_trigger = static_cast<uint8_t>(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >> 7);
-    s.right_trigger = static_cast<uint8_t>(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7);
-    s.lx = axis(SDL_CONTROLLER_AXIS_LEFTX);
-    s.ly = up(SDL_CONTROLLER_AXIS_LEFTY);
-    s.rx = axis(SDL_CONTROLLER_AXIS_RIGHTX);
-    s.ry = up(SDL_CONTROLLER_AXIS_RIGHTY);
-    input().gamepad(s);
+    lr::kernel::PhysicalPad p;
+    for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b)
+      if (button(static_cast<SDL_GameControllerButton>(b))) p.buttons |= 1u << b;
+    p.left_trigger = static_cast<uint8_t>(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >> 7);
+    p.right_trigger = static_cast<uint8_t>(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7);
+    p.lx = axis(SDL_CONTROLLER_AXIS_LEFTX);
+    p.ly = up(SDL_CONTROLLER_AXIS_LEFTY);
+    p.rx = axis(SDL_CONTROLLER_AXIS_RIGHTX);
+    p.ry = up(SDL_CONTROLLER_AXIS_RIGHTY);
+    input().gamepad(lr::kernel::map_gamepad(p, controls_));
     if (rumble_changed_.exchange(false)) {
       const uint32_t r = rumble_;
       constexpr Uint32 kUntilChanged = 10'000;  // milliseconds; the guest sets 0 to stop
@@ -646,8 +664,7 @@ class HostInput {
     if (on == captured_ || (on && SDL_SetRelativeMouseMode(SDL_TRUE) != 0)) return;
     if (!on) {
       SDL_SetRelativeMouseMode(SDL_FALSE);
-      for (const uint32_t b : {lr::kernel::kMouseLeft, lr::kernel::kMouseRight, lr::kernel::kMouseMiddle})
-        input().key(b, false);
+      for (uint32_t b = lr::controls::kMouseLeft; b <= lr::controls::kMouseForward; ++b) input().key(b, false);
     }
     captured_ = on;
     SDL_SetWindowTitle(window_, on ? "LegacyRecomp (Esc releases the mouse)" : "LegacyRecomp");
@@ -655,8 +672,19 @@ class HostInput {
 
  private:
   static lr::kernel::Input& input() { return lr::kernel::kernel().input(); }
+  static uint32_t mouse_key(uint8_t button) {
+    switch (button) {
+      case SDL_BUTTON_LEFT: return lr::controls::kMouseLeft;
+      case SDL_BUTTON_RIGHT: return lr::controls::kMouseRight;
+      case SDL_BUTTON_X1: return lr::controls::kMouseBack;
+      case SDL_BUTTON_X2: return lr::controls::kMouseForward;
+      default: return lr::controls::kMouseMiddle;
+    }
+  }
+  static_assert(static_cast<int>(lr::controls::PadInput::Touchpad) == SDL_CONTROLLER_BUTTON_TOUCHPAD);
 
   SDL_Window* window_;
+  const lr::controls::Controls controls_;  // as the game started
   SDL_GameController* pad_ = nullptr;
   bool captured_ = false;
   bool recapture_ = false;  // Esc took the mouse from the game: closing the menu gives it back
@@ -810,6 +838,10 @@ int main(int argc, char** argv) {
     return kExitUsage;
   }
   g_kernel_ready = true;
+  // The player's bindings, edited in the launcher. LEGACYRECOMP_CONTROLS names another file.
+  const std::filesystem::path controls_file = lr::controls::file_path(
+      std::getenv("LEGACYRECOMP_CONTROLS"), std::getenv("XDG_CONFIG_HOME"), std::getenv("HOME"));
+  lr::kernel::kernel().input().set_controls(lr::controls::load(controls_file));
   // Before the guest runs (the GPU thread starts at VdInitializeRingBuffer).
   if (!opt.shader_cache_dir.empty()) lr::kernel::kernel().gpu().set_shader_cache_dir(opt.shader_cache_dir);
   lr::kernel::kernel().gpu().set_dump_shaders(opt.dump_shaders);
@@ -817,7 +849,8 @@ int main(int argc, char** argv) {
   if (!opt.presses.empty()) lr::kernel::kernel().input().set_script(opt.presses);
   if (!opt.headless) {
     lr::kernel::kernel().input().connect();
-    std::fprintf(stderr, "[game] keyboard controller: %s\n", lr::kernel::kKeyboardHelp);
+    std::fprintf(stderr, "[game] controls: %s; click the window to give it the mouse, Esc gives it back\n",
+                 std::filesystem::exists(controls_file) ? controls_file.c_str() : "defaults");
   }
 
   const auto image_bytes = std::as_bytes(std::span(bytes));
@@ -901,18 +934,21 @@ int main(int argc, char** argv) {
       exit_now(kExitUsage);
     }
     g_vk_backend = backend.value().get();
-    // The hints on the screen name the keys that work there, or the controller's buttons while one is used.
-    constexpr uint32_t kButtons = ~0u;
-    auto hints = [] {
+    // The hints on the screen name what the player has to press: keys, or the buttons of the gamepad in use.
+    auto hints = std::make_shared<Hints>();
+    hints->controls = lr::kernel::kernel().input().controls();
+    hints->layout = key_on_layout;
+    const auto variant = [] {
       const lr::kernel::Input& in = lr::kernel::kernel().input();
-      return in.keyboard_active() ? static_cast<uint32_t>(in.screen()) : kButtons;
+      return in.keyboard_active() ? static_cast<uint32_t>(in.screen()) : 0x100u + static_cast<uint32_t>(g_pad_style.load());
     };
-    g_vk_backend->set_texture_override(
-        {hints, [hints](uint64_t content, uint32_t w, uint32_t h, std::span<uint8_t> rgba) {
-           const uint32_t v = hints();
-           if (v == kButtons) return is_button_image(content);
-           return replace_button_image(content, static_cast<lr::kernel::PadScreen>(v), w, h, rgba);
-         }});
+    g_vk_backend->set_texture_override({variant, [hints, variant](uint64_t content, uint32_t w, uint32_t h, std::span<uint8_t> rgba) {
+                                          const uint32_t v = variant();
+                                          hints->keyboard = v < 0x100;
+                                          if (hints->keyboard) hints->screen = static_cast<lr::kernel::PadScreen>(v);
+                                          else hints->style = static_cast<lr::controls::PadStyle>(v - 0x100);
+                                          return replace_button_image(content, *hints, w, h, rgba);
+                                        }});
     lr::kernel::kernel().gpu().set_backend(std::move(backend.value()));
   } else if (opt.stall_gpu) {
     lr::kernel::kernel().gpu().set_backend(std::make_unique<StallBackend>());

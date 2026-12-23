@@ -517,7 +517,8 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   `XAudioGetSpeakerConfig` estéreo (`0x00010001`) e
   `XamShowDirtyDiscErrorUI` encerra com `guest_fatal("dirty disc")` (saída 5).
 - **Entrada** (`runtime/kernel/input.h`, `exports/input.cpp`): um controle virtual no usuário 0, de `Kernel::input()`. Com
-  janela, `HostInput` (`main.cpp`) o alimenta com o teclado, o mouse e um controle físico do SDL, somados (a tabela está
+  janela, `HostInput` (`main.cpp`) o alimenta com o teclado, o mouse e um controle físico do SDL, somados, como manda
+  `common/controls.h` (o arquivo que o launcher edita) (a tabela está
   em `docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`); perder o foco solta tudo. Num menu o mouse move o ponteiro do jogo
   (`title_hooks.cpp`, compilado só no jogo) e as dicas mostram teclas (`key_glyphs.h`, por `vk::TextureOverride`). `--press <swap>:<botão>`
   aperta um botão por 10 swaps, também sem janela. Sem nenhum dos dois não há controle

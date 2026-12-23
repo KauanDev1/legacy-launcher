@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "common/controls.h"
 #include "imgui.h"
 #include "launcher/gui/ui_model.h"
 
@@ -47,6 +48,9 @@ bool drop_zone(const char* id, ImVec2 size, std::string_view primary, std::strin
 // Rounded rect fading from `tint` (mixed into the surface colour by `strength`) at the top-left corner to the plain
 // surface colour at the bottom-right.
 void gradient_rect(ImVec2 a, ImVec2 b, float rounding, uint32_t tint, float strength);
+
+// What a gamepad has printed for `input` (common/controls.h): a sign, or two letters. Fits in `size` (scaled px).
+void pad_glyph(ImDrawList* dl, ImVec2 center, float size, controls::PadInput input, controls::PadStyle style);
 
 // Disclosure chevron centred at `c`, turning from right (`open` 0) to down (1).
 void chevron(ImDrawList* dl, ImVec2 c, float size, float open, ImU32 col);

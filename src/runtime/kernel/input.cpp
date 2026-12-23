@@ -85,53 +85,71 @@ uint32_t elements_of(const PadState& pad) {
 
 }  // namespace
 
-std::optional<PadElement> pad_element_for_key(uint32_t scancode, PadScreen screen, bool shift) {
+namespace {
+
+constexpr uint32_t kEnter = 40, kEsc = 41, kBackspace = 42, kArrowRight = 79, kArrowLeft = 80, kArrowDown = 81, kArrowUp = 82,
+                   kLeftShift = 225;
+
+bool is_quick_modifier(uint32_t key, const controls::Controls& c) {
+  return key == kLeftShift || (!controls::is_mouse(key) && c.action_of(key) == controls::Action::Sneak);
+}
+
+}  // namespace
+
+std::optional<PadElement> pad_element_for_key(uint32_t key, PadScreen screen, bool shift, const controls::Controls& controls) {
   using E = PadElement;
+  using controls::Action;
+  const std::optional<Action> action = controls.action_of(key);
   if (screen != PadScreen::World) {
     const bool pointer = screen == PadScreen::Pointer;
-    switch (scancode) {
-      case kMouseLeft: return pointer && shift ? E::Y : E::A;  // Shift: straight to the other inventory
+    switch (key) {
+      case kMouseLeft: return pointer && shift ? E::Y : E::A;  // straight to the other inventory
       case kMouseRight: return pointer ? E::X : E::B;          // half a stack
       case kMouseMiddle: return pointer ? E::Y : E::A;
-      case 8:                    // E closes the inventory it opened
-      case 41: return E::B;      // Esc
-      case 225: return std::nullopt;
+      case kEsc: return E::B;
       default: break;
     }
+    if (action == Action::Inventory || action == Action::Pause) return E::B;  // closes what it opened
+    if (is_quick_modifier(key, controls)) return std::nullopt;
   }
-  switch (scancode) {
-    case 26: return E::LeftUp;       // W
-    case 4: return E::LeftLeft;      // A
-    case 22: return E::LeftDown;     // S
-    case 7: return E::LeftRight;     // D
-    case 12: return E::RightUp;      // I
-    case 13: return E::RightLeft;    // J
-    case 14: return E::RightDown;    // K
-    case 15: return E::RightRight;   // L
-    case 82: return E::DpadUp;
-    case 81: return E::DpadDown;
-    case 80: return E::DpadLeft;
-    case 79: return E::DpadRight;
-    case 44:                         // Space
-    case 40: return E::A;            // Enter
-    case 20:                         // Q
-    case 42: return E::B;            // Backspace
-    case 6: return E::X;             // C
-    case 8:                          // E
-    case 21: return E::Y;            // R: also in menus, where E closes them
-    case 24:                         // U
-    case kMouseRight: return E::LeftTrigger;
-    case 18:                         // O
-    case kMouseLeft: return E::RightTrigger;
-    case 30: return E::LeftBumper;   // 1
-    case 31: return E::RightBumper;  // 2
-    case 25: return E::LeftStick;    // V
-    case 225:                        // Left Shift
-    case kMouseMiddle: return E::RightStick;
-    case 41: return E::Start;        // Esc
-    case 43: return E::Back;         // Tab
+  if (action) return controls::info(*action).element;
+  switch (key) {
+    case kEnter: return E::A;
+    case kBackspace: return E::B;
+    case kEsc: return E::Start;
+    case kArrowUp: return E::DpadUp;
+    case kArrowDown: return E::DpadDown;
+    case kArrowLeft: return E::DpadLeft;
+    case kArrowRight: return E::DpadRight;
     default: return std::nullopt;
   }
+}
+
+PadState map_gamepad(const PhysicalPad& pad, const controls::Controls& c) {
+  using controls::PadInput;
+  constexpr uint8_t kPressed = 100;  // of 255: a trigger used as a button
+  PadState s;
+  for (int i = 0; i < controls::kActions; ++i) {
+    const PadInput input = c.pad[static_cast<size_t>(i)];
+    if (input == PadInput::None) continue;
+    const bool left = input == PadInput::LeftTrigger, right = input == PadInput::RightTrigger;
+    const uint8_t depth = left ? pad.left_trigger : right ? pad.right_trigger
+                          : (pad.buttons >> static_cast<uint32_t>(input)) & 1 ? uint8_t{0xFF} : uint8_t{0};
+    const PadElement element = controls::info(static_cast<controls::Action>(i)).element;
+    if (element == PadElement::LeftTrigger) s.left_trigger = std::max(s.left_trigger, depth);
+    else if (element == PadElement::RightTrigger) s.right_trigger = std::max(s.right_trigger, depth);
+    else if (depth > kPressed) s.buttons |= kElements[static_cast<size_t>(element)].button;
+  }
+  s.lx = pad.lx;
+  s.ly = pad.ly;
+  s.rx = pad.rx;
+  s.ry = pad.ry;
+  if (c.swap_sticks) {
+    std::swap(s.lx, s.rx);
+    std::swap(s.ly, s.ry);
+  }
+  if (c.invert_look) s.ry = static_cast<int16_t>(-1 - s.ry);
+  return s;
 }
 
 std::optional<PadElement> pad_element_by_name(std::string_view name) {
@@ -164,14 +182,23 @@ bool Input::connected() const {
   return connected_;
 }
 
-void Input::key(uint32_t scancode, bool down) {
-  constexpr uint32_t kLeftShift = 225;
+void Input::set_controls(const controls::Controls& controls) {
   std::lock_guard lock(mutex_);
-  if (scancode == kLeftShift) shift_ = down;
+  controls_ = controls;
+}
+
+controls::Controls Input::controls() const {
+  std::lock_guard lock(mutex_);
+  return controls_;
+}
+
+void Input::key(uint32_t scancode, bool down) {
+  std::lock_guard lock(mutex_);
+  if (is_quick_modifier(scancode, controls_)) shift_ = down;
   if (down) keyboard_active_ = true;
   if (down) {
     if (keys_.contains(scancode)) return;  // the host's key repeat
-    const auto e = pad_element_for_key(scancode, screen_locked(), shift_);
+    const auto e = pad_element_for_key(scancode, screen_locked(), shift_, controls_);
     if (!e) return;
     keys_.emplace(scancode, *e);
   } else if (keys_.erase(scancode) == 0) {
@@ -203,8 +230,12 @@ void Input::mouse_move(int dx, int dy) {
 
 void Input::wheel(bool up) {
   constexpr uint64_t kSwaps = 3;
-  if (screen() == PadScreen::List) press_next(up ? PadElement::DpadUp : PadElement::DpadDown, kSwaps);
-  else press_next(up ? PadElement::LeftBumper : PadElement::RightBumper, kSwaps);
+  const PadScreen where = screen();
+  std::optional<PadElement> e;
+  if (where == PadScreen::List) e = up ? PadElement::DpadUp : PadElement::DpadDown;
+  else if (where == PadScreen::Pointer) e = up ? PadElement::LeftBumper : PadElement::RightBumper;
+  else e = pad_element_for_key(up ? controls::kWheelUp : controls::kWheelDown, where, false, controls());
+  if (e) press_next(*e, kSwaps);
 }
 
 bool Input::keyboard_active() const {
@@ -308,7 +339,8 @@ PadState Input::state() const {
     y += m.dy;
   }
   if (x != 0 || y != 0) {
-    const auto [rx, ry] = mouse_stick(x, -y, std::chrono::duration<double>(kMouseWindow).count());  // up is +y
+    const double turn = controls_.mouse_sensitivity;
+    const auto [rx, ry] = mouse_stick(x * turn, (controls_.invert_look ? y : -y) * turn, std::chrono::duration<double>(kMouseWindow).count());  // up is +y
     s.rx = rx;
     s.ry = ry;
     ++mouse_packet_;
