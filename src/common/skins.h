@@ -31,6 +31,8 @@ struct Image {
   bool operator==(const Image&) const = default;
 };
 
+// Any PNG of up to 1024x1024.
+Result<Image> decode_png(std::span<const uint8_t> file);
 // A 64x32 or 64x64 PNG as the game takes it. The message of an error is for the player, in Portuguese.
 Result<Image> from_png(std::span<const uint8_t> file);
 // The 64x32 the game draws from a 64x32 (unchanged) or a 64x64 skin: the second layer the old layout has no place for

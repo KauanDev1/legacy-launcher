@@ -13,9 +13,11 @@ O jogo vem no disco como pacote XBLA (tipo de conteúdo `0x000D0000`) e há tamb
 | 0x344 | u32 BE | tipo de conteúdo |
 | 0x360 | u32 BE | title id |
 | 0x379 | u8 | tamanho do volume descriptor |
-| 0x37B | u8 | flags do volume; bit 0 = formato somente leitura |
+| 0x37B | u8 | flags do volume; bit 0 = formato somente leitura; bit 1 = a segunda cópia da tabela de hash do topo é a atual |
 | 0x37C | u16 LE | número de blocos da tabela de arquivos |
 | 0x37E | int24 LE | primeiro bloco da tabela de arquivos |
+| 0x395 | u32 BE | total de blocos: diz quantos níveis de tabela há (até 170, até 28 900, mais) |
+| 0x1712 | u32 BE | tamanho da miniatura (PNG) em 0x171A |
 | 0x411 | 0x80 bytes | nome de exibição, UTF-16BE (termina em NUL) |
 
 ## Tabela de arquivos
@@ -47,13 +49,21 @@ para nivel em 0..2:
 offset = arredonda_para_cima(tamanho_cabecalho, 0x1000) + blk * 0x1000
 ```
 
-Diferença em relação ao Xenia: nenhuma na fórmula (o Xenia expressa o fator como `blocks_per_hash_table_`, que o rascunho original escrevia como `<< shift`, com o mesmo resultado). O bit de somente leitura é o bit 0 do byte de flags (`read_only_format`). O Xenia segue a cadeia de blocos pelas tabelas de hash (`level0_next_block`) em vez de usar a flag de consecutivo; nós não lemos as tabelas de hash.
+Diferença em relação ao Xenia: nenhuma na fórmula (o Xenia expressa o fator como `blocks_per_hash_table_`, que o rascunho original escrevia como `<< shift`, com o mesmo resultado). O bit de somente leitura é o bit 0 do byte de flags (`read_only_format`). O Xenia segue sempre a cadeia de blocos pelas tabelas de hash; nós, só nos arquivos sem a flag de consecutivo.
+
+## Arquivos em pedaços
+
+Um mundo salvo pelo console é um pacote `CON` que pode ser escrito, e os blocos de um arquivo podem estar em qualquer ordem. Cada
+tabela de nível 0 tem uma entrada de 0x18 bytes por bloco: SHA-1 (0x14) e um u32 BE com o próximo bloco do arquivo nos 24 bits
+baixos. Nos níveis de cima o bit 30 desse u32 diz qual das duas cópias da tabela de baixo é a atual. A posição das tabelas sai
+da fórmula acima: a de nível 0 vem logo antes dos seus 170 blocos; a de nível 1, antes da primeira tabela de nível 0 do grupo,
+menos a do primeiro grupo, que vem depois dos primeiros 170 blocos; a de nível 2, depois do primeiro grupo de 28 900.
+(Fato para o nível 0 e 1 nos testes sintéticos; sem pacote real para conferir.)
 
 Consequência importante: mesmo um arquivo "consecutivo" cruza blocos de hash a cada 0xAA blocos, então ele não é uma janela contínua do pacote. `open_file` devolve um leitor que converte cada bloco com `block_to_offset`.
 
 ## Limitações
 
-- Arquivos não consecutivos (e tabelas de arquivos não consecutivas) não são suportados: `open_file` devolve `InvalidFormat` com "non-consecutive STFS files are not supported yet". A tabela de arquivos é lida como blocos consecutivos a partir do primeiro bloco. Se os pacotes reais precisarem disso, será preciso seguir a cadeia das tabelas de hash (tarefa de acompanhamento).
 - Os hashes não são verificados.
 
 ## Achados nos pacotes reais (Task 6)

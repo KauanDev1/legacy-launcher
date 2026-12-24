@@ -17,6 +17,7 @@ struct StfsHeader {
   uint32_t content_type;
   uint32_t title_id;
   std::u16string display_name;
+  std::vector<std::byte> thumbnail;  // as stored (a PNG); empty when there is none
   bool read_only;  // read-only format: one backing block per hash table instead of two
 };
 
@@ -29,8 +30,8 @@ struct StfsEntry {
 };
 
 // Read-only view of an STFS package. Borrows the IReader passed to open(): the caller must keep it
-// alive for the lifetime of the package and of any reader from open_file(). Only files whose data
-// blocks are consecutive are supported.
+// alive for the lifetime of the package and of any reader from open_file(). The blocks of a file that is
+// not consecutive are found through the hash tables, whose hashes are not checked.
 class StfsPackage {
  public:
   static Result<StfsPackage> open(IReader& reader);
@@ -49,8 +50,15 @@ class StfsPackage {
   StfsPackage(IReader* reader, StfsHeader header, uint32_t header_size)
       : reader_(reader), header_(std::move(header)), header_size_(header_size) {}
 
+  // The block after `block` in its file.
+  Result<uint32_t> next_block(uint32_t block) const;
+  // The `count` blocks of a file that starts at `first`.
+  Result<std::vector<uint32_t>> chain(uint32_t first, uint64_t count) const;
+
   IReader* reader_;
   StfsHeader header_;
+  uint32_t total_blocks_ = 0;
+  bool root_second_ = false;  // of the two copies of the top hash table, the second is current
   uint32_t header_size_;
   std::vector<StfsEntry> entries_;
 };

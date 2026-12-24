@@ -29,6 +29,7 @@ class Dialog {
   View render(uint32_t window_width, uint32_t window_height) const;
 
   uint32_t focus() const { return focus_; }
+  uint32_t revision() const { return focus_; }  // render() gives something else when it changes
   // The button pressed; nullopt: closed without one. Meaningful once press() or mouse() returned true.
   std::optional<uint32_t> answer() const { return answer_; }
   // A button of the controller: the d-pad and the left stick move the focus, A presses it, B closes the box. True when that
@@ -43,5 +44,8 @@ class Dialog {
   uint32_t focus_ = 0;
   std::optional<uint32_t> answer_;
 };
+
+// The button of a view under the mouse, in window pixels.
+std::optional<uint32_t> button_at(const Dialog::View& view, uint32_t window_width, uint32_t window_height, int x, int y);
 
 }  // namespace lr::runtime

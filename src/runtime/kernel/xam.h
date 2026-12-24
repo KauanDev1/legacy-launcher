@@ -15,6 +15,8 @@
 
 namespace lr::kernel {
 
+class GuestThread;
+
 using lr::runtime::be;
 
 // XAM_OVERLAPPED (Xenia xbox.h). XAM operations here complete synchronously: they fill result/length/context/
@@ -149,7 +151,6 @@ static_assert(sizeof(X_INPUT_KEYSTROKE) == 0x8);
 
 // The one local user (user index 0): signed in locally (state 1), offline XUID, no LIVE.
 inline constexpr uint64_t kLocalXuid = 0xE000000000000001ull;
-inline constexpr char kLocalUserName[] = "Player";
 
 // System notifications (XNID(version 0, area XNCALLER_SYSTEM = 0, index)); the area selects bit `area` of a
 // listener's 64-bit mask, so XNOTIFY_SYSTEM = 1.
@@ -167,6 +168,8 @@ Result<uint32_t> create_enumerator(uint32_t item_size, uint32_t items_per_enumer
 
 // Completes the guest XAM_OVERLAPPED at `overlapped` synchronously (see XAM_OVERLAPPED). Ignores an invalid address.
 void complete_overlapped(uint32_t overlapped, uint32_t result, uint32_t length);
+// The same for a call `caller` (or nobody) made earlier, from any thread.
+void complete_overlapped_for(GuestThread* caller, uint32_t overlapped, uint32_t result, uint32_t length);
 // The return value of a XAM call that ended with `result`: through the overlapped (ERROR_IO_PENDING) when there is one,
 // else directly.
 uint32_t finish_overlapped(uint32_t overlapped, uint32_t result, uint32_t length = 0);

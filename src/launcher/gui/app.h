@@ -21,6 +21,7 @@
 #include "launcher/gui/brand.h"
 #include "launcher/gui/queue_sink.h"
 #include "launcher/gui/ui_model.h"
+#include "pipeline/worlds.h"
 #include "pipeline/types.h"
 
 namespace lr::gui {
@@ -45,6 +46,7 @@ class App {
     std::filesystem::path graphics_file;
     bool edit_graphics = false;
     bool edit_skins = false;  // start with the skins open
+    bool edit_worlds = false;  // or the worlds
     // Gives SDL a mapping for a gamepad it does not know: it comes back as a known one (pad_connected).
     std::function<void(const std::string& mapping)> add_mapping;
   };
@@ -96,8 +98,9 @@ class App {
   void handle_progress(const pipeline::Progress& p);
   void handle_finished(const std::optional<Error>& error);
   void refresh_from_disk();
-  enum class Pick : uint8_t { Iso, Skin };  // what the file dialog is for
-  void browse(Pick pick = Pick::Iso);
+  enum class Pick : uint8_t { Iso, Skin, World, WorldCopy };  // what the file dialog is for; WorldCopy: a file to write
+  void browse(Pick pick = Pick::Iso, const std::string& name = {});  // `name`: what the file to write is called at first
+  bool open_folder(const std::filesystem::path& folder);            // in the desktop's file manager
   void play();
   void add_log(std::string line);
   bool has_iso() const { return iso_buf_[0] != 0; }
@@ -156,6 +159,23 @@ class App {
   bool skins_failed_ = false;
   bool skins_confirm_ = false;  // asking whether to delete them all
   Pick picking_ = Pick::Iso;  // set before the file dialog's thread starts
+
+  // The player's worlds (app_worlds.cpp).
+  void show_worlds();
+  void draw_worlds();
+  void import_world(const std::string& path);
+  void copy_world(const std::string& path);  // copied_world_, to a file
+  ImTextureID world_texture(const worlds::World& world);
+  Dialog worlds_dialog_;
+  std::vector<worlds::World> worlds_;  // as listed when the window opened or changed
+  std::map<std::string, ImTextureID> world_textures_;  // by folder
+  std::string worlds_status_, copied_world_;
+  bool worlds_failed_ = false;
+
+  // The player's name in the game (common/player.h).
+  void draw_nick();
+  std::array<char, 32> nick_{};
+  std::string nick_status_;
 
   // The picture.
   graphics::Graphics graphics_;

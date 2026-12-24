@@ -25,6 +25,13 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 ## Estado atual
 
+**Mundos, nick e pasta** (2026-12-24): o launcher lista, importa e copia mundos (`src/pipeline/worlds.*`), guarda o nick
+(`src/common/player.*`) e abre a pasta de dados. O leitor de STFS segue as tabelas de hash (arquivos em pedaços). Um mundo copiado e
+importado de volta aparece no jogo; um pacote `CON` de um console de verdade não foi testado (só pacotes montados nos testes).
+
+**Mouse com um controle ligado** (2026-12-24): o analógico em repouso chega como -1, e isso devolvia o ponteiro dos inventários e
+a câmera ao controle. Agora só conta fora da zona de repouso (`input.cpp`). Teste com um controle conectado, além do teclado.
+
 **Skins do jogador** (2026-12-23): o launcher importa skins (botão da camiseta, `src/common/skins.*`, `app_skins.cpp`) e o jogo
 as mostra em **Alterar Skin**, aba **Minhas Skins** (`src/runtime/kernel/skin_package.*`,
 `docs/reverse-engineering/skin-packs.md`). Conferido no jogo com `tools/play.sh`: a skin aparece no menu, é escolhida, é
@@ -72,7 +79,8 @@ variação normal. O launcher parado gastava 23% de um núcleo (redesenhava à t
 modo Criativo, sem falha nem saída anotada (fato). O aviso era uma janela do `zenity`, e a do jogo ficava sem ser atendida
 até a resposta (fato); que o sistema a tenha dado como travada é o mais provável, não provado (palpite). Agora o aviso é
 desenhado dentro do jogo (`src/runtime/dialog.*`, `docs/architecture.md`). Conferido no jogo: criar um mundo Criativo com OK,
-voltar com Esc, e as duas perguntas de "Sair do Jogo". Digitar o nome do mundo ainda usa o `zenity`.
+voltar com Esc, e as duas perguntas de "Sair do Jogo". Digitar o nome do mundo ou a semente
+usa um teclado nosso sobre a imagem (`runtime/text_entry.h`, 2026-12-24); o `zenity` ficou só para quando a imagem não serve.
 
 `tools/play.sh` joga pelo terminal (botões, capturas, quadros por segundo). O dono pediu testes "na mão" sem ele
 presente (2026-12-23) e autorizou para isso que o agente olhe as capturas de tela; elas ficam numa pasta temporária e nunca

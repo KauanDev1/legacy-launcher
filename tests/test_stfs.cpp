@@ -87,6 +87,25 @@ TEST_CASE("stfs file spanning hash-table blocks", "[unit]") {
   }
 }
 
+TEST_CASE("stfs files in pieces are followed through the hash tables", "[unit]") {
+  for (const size_t blocks : {3, 169, 400}) {  // one table; just past one; three under another
+    auto big = pattern(blocks * 0x1000 - 5, 7), small = pattern(5000, 9);
+    StfsBuilder sb;
+    sb.scattered().thumbnail(pattern(300, 3));
+    sb.add_file("big.bin", big);
+    sb.add_file("after.bin", small);
+    auto bytes = sb.build();
+    SpanReader rd(bytes);
+    auto p = StfsPackage::open(rd);
+    REQUIRE(p.ok());
+    CHECK(p.value().header().thumbnail == pattern(300, 3));
+    auto f = p.value().open_file("big.bin");
+    REQUIRE(f.ok());
+    CHECK(read_all(*f.value()).value() == big);
+    CHECK(read_all(*p.value().open_file("after.bin").value()).value() == small);
+  }
+}
+
 TEST_CASE("stfs rejects malformed packages", "[unit]") {
   SECTION("bad magic") {
     StfsBuilder sb;
@@ -123,7 +142,7 @@ TEST_CASE("stfs rejects malformed packages", "[unit]") {
     SpanReader rd(bytes);
     CHECK(StfsPackage::open(rd).error().code == ErrorCode::InvalidFormat);
   }
-  SECTION("non-consecutive file") {
+  SECTION("a file of one block that does not say it is consecutive") {
     StfsBuilder sb;
     sb.add_file("a", pattern(10, 1));
     auto bytes = sb.build();
@@ -132,10 +151,17 @@ TEST_CASE("stfs rejects malformed packages", "[unit]") {
     SpanReader rd(bytes);
     auto p = StfsPackage::open(rd);
     REQUIRE(p.ok());
-    auto f = p.value().open_file("a");
-    REQUIRE(!f.ok());
-    CHECK(f.error().code == ErrorCode::InvalidFormat);
-    CHECK(f.error().message == "non-consecutive STFS files are not supported yet");
+    CHECK(p.value().open_file("a").ok());  // one block: nothing comes after it
+  }
+  SECTION("a file in pieces whose tables lead nowhere") {
+    StfsBuilder sb;
+    sb.scattered().add_file("a", pattern(3 * 0x1000, 1));
+    auto bytes = sb.build();
+    bytes[0x37B] = std::byte{0};  // the first copy of the table is the current one: it has no links
+    SpanReader rd(bytes);
+    auto p = StfsPackage::open(rd);
+    REQUIRE(p.ok());
+    CHECK(p.value().open_file("a").error().code == ErrorCode::OutOfRange);
   }
   SECTION("file blocks run past the reader") {
     StfsBuilder sb;

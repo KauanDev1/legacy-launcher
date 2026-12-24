@@ -77,6 +77,7 @@ using MessageBoxHandler = std::function<std::optional<uint32_t>(const MessageBox
 // A line of text XamShowKeyboardUI asks for (UTF-8).
 struct TextPrompt {
   std::string title, description, text;  // text: what the field starts with
+  uint32_t max_length = 0;               // UTF-16 units; 0: any
 };
 // The line typed, or nullopt when the player gave up. Runs like MessageBoxHandler.
 using TextPromptHandler = std::function<std::optional<std::string>(const TextPrompt&)>;
@@ -174,6 +175,8 @@ class Kernel {
 
   // The local user's stored settings (runtime/kernel/profile.h).
   ProfileSettings& profile() { return profile_; }
+  // The local user's, at most 15 characters (common/player.h), as it was when the kernel started.
+  const std::string& user_name() const { return user_name_; }
 
   // Who answers message boxes; none (the default): the focused button is pressed. Set before the guest runs.
   void set_message_box_handler(MessageBoxHandler handler) { message_box_handler_ = std::move(handler); }
@@ -205,6 +208,7 @@ class Kernel {
   std::map<std::string, uint32_t, std::less<>> system_modules_;
   Input input_;
   ProfileSettings profile_;
+  std::string user_name_;
   MessageBoxHandler message_box_handler_;
   TextPromptHandler text_prompt_handler_;
   std::function<void(const std::string&)> title_exit_handler_;

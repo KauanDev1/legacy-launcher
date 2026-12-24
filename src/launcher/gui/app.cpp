@@ -14,6 +14,7 @@
 
 #include "common/log.h"
 #include "common/paths.h"
+#include "common/player.h"
 #include "imgui.h"
 #include "launcher/gui/theme.h"
 #include "launcher/gui/widgets.h"
@@ -84,6 +85,8 @@ App::App(Settings settings) : settings_(std::move(settings)) {
   graphics_ = graphics::load(settings_.graphics_file);
   if (settings_.edit_graphics) show_settings(SettingsTab::Graphics);
   if (settings_.edit_skins) show_skins();
+  if (settings_.edit_worlds) show_worlds();
+  std::snprintf(nick_.data(), nick_.size(), "%s", player::load_nick(DataPaths::from_root(settings_.root).user).c_str());
   refresh_from_disk();
 }
 
@@ -99,7 +102,8 @@ bool App::animating() const {
   if (installing() || ImGui::GetIO().WantTextInput || widgets::moving() || log_tween_.moving() || palette_tween_.moving() ||
       page_tween_.moving() || settings_dialog_.tween.moving() ||
       settings_dialog_.open != (settings_dialog_.tween.position == 1.0f) || skins_dialog_.tween.moving() ||
-      skins_dialog_.open != (skins_dialog_.tween.position == 1.0f))
+      skins_dialog_.open != (skins_dialog_.tween.position == 1.0f) || worlds_dialog_.tween.moving() ||
+      worlds_dialog_.open != (worlds_dialog_.tween.position == 1.0f))
     return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
@@ -248,26 +252,38 @@ void App::pump_events() {
   {
     std::lock_guard lock(browse_mutex_);
     if (browse_result_) {
-      if (picking_ == Pick::Skin) import_skin(*browse_result_);
-      else set_iso(*browse_result_);
+      switch (picking_) {
+        case Pick::Iso: set_iso(*browse_result_); break;
+        case Pick::Skin: import_skin(*browse_result_); break;
+        case Pick::World: import_world(*browse_result_); break;
+        case Pick::WorldCopy: copy_world(*browse_result_); break;
+      }
       browse_result_.reset();
     }
     if (!browse_running_ && browse_thread_.joinable()) browse_thread_.join();
   }
 }
 
-void App::browse(Pick pick) {
+void App::browse(Pick pick, const std::string& name) {
   if (browse_running_ || browse_program_.empty()) return;
   if (browse_thread_.joinable()) browse_thread_.join();
   browse_running_ = true;
   picking_ = pick;
   std::string program = browse_program_;
-  browse_thread_ = std::thread([this, program, pick] {
-    const bool skin = pick == Pick::Skin;
-    std::vector<std::string> args =
-        program == "zenity"
-            ? std::vector<std::string>{"--file-selection", skin ? "--file-filter=*.png *.PNG" : "--file-filter=*.iso"}
-            : std::vector<std::string>{"--getopenfilename", ".", skin ? "*.png *.PNG" : "*.iso"};
+  const char* home = std::getenv("HOME");
+  const std::string suggested = (home ? std::string(home) + "/" : std::string()) + name;
+  browse_thread_ = std::thread([this, program, pick, suggested] {
+    const bool zenity = program == "zenity";
+    // A console's saves have any name: no filter for them.
+    const std::string filter = pick == Pick::Skin ? "*.png *.PNG" : pick == Pick::Iso ? "*.iso" : "";
+    std::vector<std::string> args;
+    if (pick == Pick::WorldCopy) {
+      args = zenity ? std::vector<std::string>{"--file-selection", "--save", "--filename=" + suggested}
+                    : std::vector<std::string>{"--getsavefilename", suggested};
+    } else {
+      args = zenity ? std::vector<std::string>{"--file-selection"} : std::vector<std::string>{"--getopenfilename", "."};
+      if (!filter.empty()) args.push_back(zenity ? "--file-filter=" + filter : filter);
+    }
     auto out = pipeline::capture_output(program, args);  // non-zero exit = dialog cancelled
     std::lock_guard lock(browse_mutex_);
     if (out && !trim(out.value()).empty()) browse_result_ = trim(out.value());
@@ -523,6 +539,15 @@ void App::draw_header() {
   if (widgets::button("##skins", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Shirt))
     show_skins();
   widgets::tooltip_for_last_item("Skins");
+  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - side * 3 - px(28), top.y + (header_h - side) * 0.5f));
+  if (widgets::button("##worlds", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Globe))
+    show_worlds();
+  widgets::tooltip_for_last_item("Mundos");
+  ImGui::SetCursorScreenPos(ImVec2(top.x + width - ps.x - side * 4 - px(36), top.y + (header_h - side) * 0.5f));
+  if (widgets::button("##folder", ImVec2(side, side), widgets::ButtonKind::Secondary, true, widgets::ButtonIcon::Folder) &&
+      !open_folder(settings_.root))
+    add_log("[ERROR] Não foi possível abrir a pasta do jogo (falta o xdg-open).");
+  widgets::tooltip_for_last_item("Abrir a pasta do jogo (mundos, skins e registros)");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -660,6 +685,34 @@ void App::draw_install_card(float height) {
   widgets::end_card();
 }
 
+void App::draw_nick() {
+  const auto& f = theme::fonts();
+  vertical_gap(px(12));
+  ImGui::AlignTextToFramePadding();
+  ImGui::PushFont(f.strong);
+  ImGui::TextUnformatted("Nick");
+  ImGui::PopFont();
+  ImGui::SameLine(0.0f, px(10));
+  ImGui::SetNextItemWidth(std::min(px(190), ImGui::GetContentRegionAvail().x));
+  const auto allowed = [](ImGuiInputTextCallbackData* data) {
+    const ImWchar c = data->EventChar;
+    return c < 0x80 && (c == ' ' || !player::clean_nick(std::string(1, static_cast<char>(c))).empty()) ? 0 : 1;
+  };
+  ImGui::InputText("##nick", nick_.data(), player::kMaxNick + 1, ImGuiInputTextFlags_CallbackCharFilter, allowed);
+  if (ImGui::IsItemDeactivatedAfterEdit()) {
+    const auto user = DataPaths::from_root(settings_.root).user;
+    const auto r = player::save_nick(user, nick_.data());
+    nick_status_ = !r ? r.error().message : game_running_ ? "Vale quando o jogo reabrir." : "Salvo.";
+    std::snprintf(nick_.data(), nick_.size(), "%s", player::load_nick(user).c_str());
+  }
+  widgets::tooltip_for_last_item("Seu nome no jogo: até 15 letras sem acento, números, espaço, _ e -.");
+  if (!nick_status_.empty()) {
+    ImGui::SameLine(0.0f, px(10));
+    ImGui::AlignTextToFramePadding();
+    widgets::text(f.small, rgb(theme::kMuted), nick_status_);
+  }
+}
+
 void App::draw_play_card(float height) {
   const auto& f = theme::fonts();
   const bool busy = installing();
@@ -705,6 +758,8 @@ void App::draw_play_card(float height) {
   }
   if (game_error_)
     widgets::error_alert("game_error", "Não foi possível iniciar o jogo", game_error_->message, game_error_->hint);
+
+  if (!tight) draw_nick();
 
   // The call to action sits at the bottom of the card; a faint block watermark fills the space above it.
   const float cta_h = px(56);
@@ -845,6 +900,7 @@ void App::frame() {
   draw_log_panel(log_h);
   draw_settings();
   draw_skins();
+  draw_worlds();
   ImGui::End();
 }
 

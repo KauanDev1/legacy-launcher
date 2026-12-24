@@ -15,7 +15,8 @@ constexpr size_t kEntrySize = 0x40;
 constexpr size_t kNameMax = 0x28;
 constexpr uint32_t kMaxFileTableBlocks = 0x1000;  // 4096 blocks = 64Ki entries
 constexpr size_t kHeaderBytes = 0x4A0;            // covers every field we read
-constexpr const char* kNonConsecutive = "non-consecutive STFS files are not supported yet";
+constexpr uint64_t kBlocksPerLevel1 = uint64_t{kBlocksPerHashTable} * kBlocksPerHashTable;
+constexpr size_t kThumbnailSizeAt = 0x1712, kThumbnailAt = 0x171A, kThumbnailMax = 0x4000;
 
 uint32_t be32(const std::byte* p) {
   return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
@@ -46,14 +47,14 @@ uint64_t data_start(uint32_t header_size) {
   return (static_cast<uint64_t>(header_size) + kBlock - 1) / kBlock * kBlock;
 }
 
-// Maps reads onto the data blocks of one consecutive file, one block at a time, because hash-table
-// blocks sit between data blocks every 0xAA blocks.
+// Maps reads onto the data blocks of one file, one block at a time, because hash-table blocks sit between
+// data blocks every 0xAA blocks. `blocks`: the file's blocks, or empty when they follow each other from `start_block`.
 class StfsFileReader : public IReader {
  public:
   StfsFileReader(IReader* parent, uint32_t start_block, uint32_t size, uint32_t header_size,
-                 bool read_only)
+                 bool read_only, std::vector<uint32_t> blocks)
       : parent_(parent), start_(start_block), size_(size), header_size_(header_size),
-        read_only_(read_only) {}
+        read_only_(read_only), blocks_(std::move(blocks)) {}
   uint64_t size() const override { return size_; }
   Result<void> read(uint64_t offset, std::span<std::byte> dst) override {
     if (offset > size_ || dst.size() > size_ - offset)
@@ -63,8 +64,8 @@ class StfsFileReader : public IReader {
       uint64_t pos = offset + done;
       uint64_t blk = pos / kBlock, within = pos % kBlock;
       size_t n = static_cast<size_t>(std::min<uint64_t>(kBlock - within, dst.size() - done));
-      uint64_t at = StfsPackage::block_to_offset(static_cast<uint32_t>(start_ + blk), header_size_,
-                                                 read_only_) + within;
+      const uint32_t block = blocks_.empty() ? static_cast<uint32_t>(start_ + blk) : blocks_[static_cast<size_t>(blk)];
+      uint64_t at = StfsPackage::block_to_offset(block, header_size_, read_only_) + within;
       LR_TRY(parent_->read(at, dst.subspan(done, n)));
       done += n;
     }
@@ -77,6 +78,7 @@ class StfsFileReader : public IReader {
   uint32_t size_;
   uint32_t header_size_;
   bool read_only_;
+  std::vector<uint32_t> blocks_;
 };
 }  // namespace
 
@@ -92,6 +94,50 @@ uint64_t StfsPackage::block_to_offset(uint32_t block, uint32_t header_size, bool
     base *= kBlocksPerHashTable;
   }
   return data_start(header_size) + blk * kBlock;
+}
+
+// A level 0 table covers 0xAA blocks and sits right before them; a level 1 table covers 0xAA of those and sits before the
+// tables of its first group, except the very first, which comes after that group; so does the level 2 table with the first
+// level 1 group. A package that can be written has two copies of each: the entry one level up tells the current one.
+Result<uint32_t> StfsPackage::next_block(uint32_t block) const {
+  constexpr size_t kHashEntry = 0x18, kHashInfo = 0x14;
+  const uint64_t per_table = header_.read_only ? 1 : 2;
+  auto offset = [&](uint64_t b) { return block_to_offset(static_cast<uint32_t>(b), header_size_, header_.read_only); };
+  auto info = [&](uint64_t table, bool second, uint64_t index) -> Result<uint32_t> {
+    std::array<std::byte, 4> v{};
+    LR_TRY(reader_->read(table + (second && per_table == 2 ? kBlock : 0) + index * kHashEntry + kHashInfo, v));
+    return be32(v.data());
+  };
+  constexpr uint32_t kSecond = 0x40000000;
+  const uint64_t group1 = block / kBlocksPerLevel1 * kBlocksPerLevel1, group0 = block / kBlocksPerHashTable * kBlocksPerHashTable;
+  bool second = root_second_;
+  if (total_blocks_ > kBlocksPerLevel1) {
+    LR_TRY_ASSIGN(v, info(offset(kBlocksPerLevel1) - 3 * per_table * kBlock, second, block / kBlocksPerLevel1));
+    second = (v & kSecond) != 0;
+  }
+  if (total_blocks_ > kBlocksPerHashTable) {
+    const uint64_t after = group1 == 0 ? kBlocksPerHashTable : group1;
+    LR_TRY_ASSIGN(v, info(offset(after) - 2 * per_table * kBlock, second, (block - group1) / kBlocksPerHashTable));
+    second = (v & kSecond) != 0;
+  }
+  LR_TRY_ASSIGN(v, info(offset(group0) - per_table * kBlock, second, block - group0));
+  return v & 0xFFFFFF;
+}
+
+Result<std::vector<uint32_t>> StfsPackage::chain(uint32_t first, uint64_t count) const {
+  // Every block is in the file once: more of them than the file has is a loop or a lie.
+  if (count > reader_->size() / kBlock) return truncated("an STFS file is larger than its package");
+  std::vector<uint32_t> blocks;
+  blocks.reserve(static_cast<size_t>(count));
+  for (uint32_t b = first; blocks.size() < count;) {
+    const uint64_t at = block_to_offset(b, header_size_, header_.read_only);
+    if (at >= reader_->size()) return truncated("an STFS file extends past the end of its package");
+    blocks.push_back(b);
+    if (blocks.size() == count) break;
+    LR_TRY_ASSIGN(next, next_block(b));
+    b = next;
+  }
+  return blocks;
 }
 
 Result<StfsPackage> StfsPackage::open(IReader& reader) {
@@ -119,7 +165,18 @@ Result<StfsPackage> StfsPackage::open(IReader& reader) {
     if (table_blocks == 0 || table_blocks > kMaxFileTableBlocks)
       return invalid("implausible STFS file table size: " + std::to_string(table_blocks) + " blocks");
 
+    if (header_size >= kThumbnailAt && reader.size() >= kThumbnailAt + kThumbnailMax) {
+      std::array<std::byte, 4> size{};
+      LR_TRY(reader.read(kThumbnailSizeAt, size));
+      if (const uint32_t n = be32(size.data()); n <= kThumbnailMax) {
+        hdr.thumbnail.resize(n);
+        LR_TRY(reader.read(kThumbnailAt, hdr.thumbnail));
+      }
+    }
+
     StfsPackage pkg(&reader, std::move(hdr), header_size);
+    pkg.total_blocks_ = be32(&h[0x395]);
+    pkg.root_second_ = (static_cast<uint8_t>(h[0x37B]) & 2) != 0;
     const bool ro = pkg.header_.read_only;
 
     struct Raw {
@@ -131,9 +188,14 @@ Result<StfsPackage> StfsPackage::open(IReader& reader) {
     std::vector<Raw> raw;
     std::vector<std::byte> blockbuf(kBlock);
     bool done = false;
-    // The file table is read as consecutive blocks (the volume descriptor has no flag for it).
+    // A package that can be written may have its file table in pieces; the others keep it together.
+    std::vector<uint32_t> table;
+    if (!ro && table_blocks > 1) {
+      LR_TRY_ASSIGN(blocks, pkg.chain(table_first, table_blocks));
+      table = std::move(blocks);
+    }
     for (uint32_t b = 0; b < table_blocks && !done; ++b) {
-      uint64_t off = block_to_offset(table_first + b, header_size, ro);
+      uint64_t off = block_to_offset(table.empty() ? table_first + b : table[b], header_size, ro);
       if (off > reader.size() || kBlock > reader.size() - off)
         return truncated("STFS file table extends past end of package");
       LR_TRY(reader.read(off, blockbuf));
@@ -191,9 +253,8 @@ Result<std::unique_ptr<IReader>> StfsPackage::open_file(std::string_view path) c
     }
   if (!hit) return Error{ErrorCode::NotFound, "not found in STFS package: " + std::string(path), "check the path"};
   if (hit->is_dir) return Error{ErrorCode::NotFound, std::string(path) + " is a directory", ""};
-  if (!hit->consecutive) return Error{ErrorCode::InvalidFormat, kNonConsecutive, "see docs/formats/stfs.md"};
-  if (hit->size > 0) {
-    uint64_t nblocks = (static_cast<uint64_t>(hit->size) + kBlock - 1) / kBlock;
+  const uint64_t nblocks = (static_cast<uint64_t>(hit->size) + kBlock - 1) / kBlock;
+  if (hit->size > 0 && hit->consecutive) {
     uint64_t last = static_cast<uint64_t>(hit->start_block) + nblocks - 1;
     if (last > 0xFFFFFFFFull) return invalid("STFS file block range overflows");
     // Offsets grow with the block number, so checking the first and last block is enough.
@@ -204,8 +265,13 @@ Result<std::unique_ptr<IReader>> StfsPackage::open_file(std::string_view path) c
       return truncated("file extends past end of STFS package: " + std::string(path));
   }
   try {
+    std::vector<uint32_t> blocks;
+    if (hit->size > 0 && !hit->consecutive) {
+      LR_TRY_ASSIGN(found, chain(hit->start_block, nblocks));
+      blocks = std::move(found);
+    }
     return std::unique_ptr<IReader>(
-        new StfsFileReader(reader_, hit->start_block, hit->size, header_size_, header_.read_only));
+        new StfsFileReader(reader_, hit->start_block, hit->size, header_size_, header_.read_only, std::move(blocks)));
   } catch (const std::bad_alloc&) {
     return Error{ErrorCode::InsufficientResources, "out of memory", ""};
   }

@@ -46,6 +46,25 @@ jogo (que é do formato antigo, 64x32) recebe a metade de cima, com a segunda ca
 pintada por cima; os membros esquerdos são o espelho dos direitos, e os braços finos ("slim", 3 pixels) são alargados para 4.
 Apagar a skin que estava em uso faz o jogo voltar à skin padrão.
 
+## Mundos, pasta e nick
+
+O botão do **globo** abre os mundos do jogador, do último jogado para o mais antigo (`app_worlds.cpp`, `pipeline/worlds.h`).
+
+- **Importar mundo** cria sempre um mundo novo, sem trocar nenhum. Aceita um mundo salvo de um Xbox 360 (o pacote `CON` do
+  Minecraft: Xbox 360 Edition, com qualquer nome), uma cópia feita aqui (`.lrworld`) ou um `savegame.dat` solto. Zip, rar e 7z têm
+  de ser extraídos antes. Com o jogo aberto pelo launcher o botão fica apagado. O jogo é o da atualização 1: mundos salvos por
+  versões mais novas podem não abrir.
+- **Salvar cópia** grava o mundo, o nome e a imagem num arquivo `.lrworld`, para guardar ou levar a outro computador.
+- **Abrir pasta** mostra onde eles ficam: `<pasta de dados>/user/content/00000001/`, uma pasta para cada.
+
+O launcher não oferece mundos para baixar nem traz conteúdo do jogo.
+
+O botão da **pasta** abre a pasta de dados inteira (mundos, skins, registros) no gerenciador de arquivos, pelo `xdg-open`.
+
+O campo **Nick**, em cima de **Jogar**, é o nome do jogador no jogo: até 15 caracteres, letras sem acento, números, espaço, `_` e
+`-` (`common/player.h`). Fica em `<pasta de dados>/user/nick.txt` e vale quando o jogo abre; vazio, volta a ser "Player". Mudar
+o nick não mexe nos mundos nem no inventário.
+
 ## Controles
 
 A engrenagem abre as **Configurações**: uma tela só, com as abas **Gráficos**, **Controles** e **Personalização** no topo. Ela volta
@@ -112,6 +131,7 @@ erro, o fim dele aparece em **Registro**. A última linha diz como ele terminou:
 | `--controls` | Abre nos controles. |
 | `--graphics` | Abre nos gráficos. |
 | `--skins` | Abre nas skins. |
+| `--worlds` | Abre nos mundos. |
 | `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`, `shot arquivo.bmp`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
 | `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |

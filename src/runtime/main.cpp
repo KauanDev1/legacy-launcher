@@ -68,6 +68,7 @@
 #include <ctime>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -107,6 +108,7 @@
 #include "runtime/dialog.h"
 #include "runtime/overlay.h"
 #include "runtime/text_dialog.h"
+#include "runtime/text_entry.h"
 #include "runtime/write_watch.h"
 #include "runtime/xex_imports.h"
 
@@ -340,6 +342,20 @@ class PerformanceDisplay {
 PerformanceDisplay g_display;
 bool g_display_on = false;  // started
 
+// What --remote types, for the main thread: SDL's own queue does not take text on every version.
+struct TypedEvents {
+  std::mutex mutex;
+  std::deque<SDL_Event> events;
+  std::optional<SDL_Event> next() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (events.empty()) return std::nullopt;
+    const SDL_Event ev = events.front();
+    events.pop_front();
+    return ev;
+  }
+};
+TypedEvents g_typed;
+
 // --remote: obeys the lines of the named pipe `path` until the process ends. A writer closing the pipe ends nothing:
 // it is opened again for the next one.
 void start_remote(const std::string& path) {
@@ -396,6 +412,14 @@ void start_remote(const std::string& path) {
           }
           SDL_PushEvent(&ev);
           continue;
+        } else if (verb == "pad") {  // pad <x> <y>: a gamepad with its left stick there and nothing pressed
+          int y = 0;
+          words >> y;
+          lr::kernel::PadState pad;
+          pad.lx = static_cast<int16_t>(std::atoi(arg.c_str()));
+          pad.ly = static_cast<int16_t>(y);
+          lr::kernel::kernel().input().gamepad(pad);
+          continue;
         } else if (verb == "key" && !arg.empty()) {
           const auto k = static_cast<uint32_t>(std::strtoul(arg.c_str(), nullptr, 0));
           int ms = 80;
@@ -403,6 +427,18 @@ void start_remote(const std::string& path) {
           lr::kernel::kernel().input().key(k, true);
           std::this_thread::sleep_for(std::chrono::milliseconds(ms));
           lr::kernel::kernel().input().key(k, false);
+          continue;
+        } else if (verb == "text" || verb == "type") {  // as the window gets them: text <characters>, type <scancode>
+          SDL_Event ev{};
+          if (verb == "text") {
+            ev.type = SDL_TEXTINPUT;
+            std::snprintf(ev.text.text, sizeof ev.text.text, "%s", line.substr(std::min(line.size(), size_t{5})).c_str());
+          } else {
+            ev.type = SDL_KEYDOWN;
+            ev.key.keysym.scancode = static_cast<SDL_Scancode>(std::atoi(arg.c_str()));
+          }
+          std::lock_guard<std::mutex> lock(g_typed.mutex);
+          g_typed.events.push_back(ev);
           continue;
         } else if (verb == "frame" && !arg.empty()) {
           uint32_t frames = 1;
@@ -594,10 +630,14 @@ SDL_Window* create_window(bool vulkan, bool fullscreen) {
   return win;
 }
 
-// Message boxes: a guest thread asks and waits; the main thread shows the box over the game's picture (runtime/dialog.h) and
-// goes on attending the window. A box the picture cannot show (another script, no Vulkan, a guest that stopped drawing)
-// is a window of SDL's.
+// Message boxes and lines of text: a guest thread asks and waits; the main thread shows the box (runtime/dialog.h) or the
+// keyboard (runtime/text_entry.h) over the game's picture and goes on attending the window. What the picture cannot show
+// (another script, no Vulkan, a guest that stopped drawing) is a window of its own.
 class MessageBoxes {
+  // Whichever is open.
+  template <typename F>
+  auto shown(F f) { return entry_ ? f(*entry_) : f(*dialog_); }
+
  public:
   // On a guest thread.
   std::optional<uint32_t> ask(const lr::kernel::MessageBox& box) {
@@ -607,45 +647,84 @@ class MessageBoxes {
     answered_.wait(lock, [&] { return box_ == nullptr; });
     return answer_;
   }
+  std::optional<std::string> ask(const lr::kernel::TextPrompt& prompt) {
+    std::lock_guard<std::mutex> one_at_a_time(asking_);
+    std::unique_lock<std::mutex> lock(mutex_);
+    prompt_ = &prompt;
+    answered_.wait(lock, [&] { return prompt_ == nullptr; });
+    return typed_;
+  }
 
   // The rest on the main thread. True while a box is open: the mouse is for it.
-  bool open() const { return dialog_.has_value(); }
+  bool open() const { return dialog_ || entry_; }
+  // The real keyboard writes the line of text. True when the event was for it.
+  bool keyboard(const SDL_Event& ev) {
+    if (!entry_) return false;
+    if (ev.type == SDL_TEXTINPUT) {
+      entry_->type(ev.text.text);
+      return true;
+    }
+    if (ev.type != SDL_KEYDOWN) return false;  // a key let go is the controller's too
+    using lr::controls::PadElement;
+    switch (ev.key.keysym.scancode) {
+      case SDL_SCANCODE_BACKSPACE: entry_->erase(); break;
+      case SDL_SCANCODE_UP: entry_->press(PadElement::DpadUp); break;
+      case SDL_SCANCODE_DOWN: entry_->press(PadElement::DpadDown); break;
+      case SDL_SCANCODE_LEFT: entry_->press(PadElement::DpadLeft); break;
+      case SDL_SCANCODE_RIGHT: entry_->press(PadElement::DpadRight); break;
+      // Not repeated: the one that opened this may still be held.
+      case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER:
+        if (ev.key.repeat == 0 && entry_->accept()) finish();
+        break;
+      case SDL_SCANCODE_ESCAPE:
+        if (ev.key.repeat == 0 && entry_->cancel()) finish();
+        break;
+      case SDL_SCANCODE_F3: case SDL_SCANCODE_F11: return false;  // the window's
+      default: break;
+    }
+    return true;
+  }
   void mouse(SDL_Window* window, const SDL_Event& ev) {
-    if (!dialog_) return;
+    if (!open()) return;
     const bool click = ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT;
     if (!click && ev.type != SDL_MOUSEMOTION) return;
     int w = 0, h = 0;  // where the mouse is counted, and the picture's pixels: not the same on a scaled desktop
     SDL_GetWindowSize(window, &w, &h);
     if (w <= 0 || h <= 0) return;
     const int x = ev.type == SDL_MOUSEMOTION ? ev.motion.x : ev.button.x, y = ev.type == SDL_MOUSEMOTION ? ev.motion.y : ev.button.y;
-    if (dialog_->mouse(view_, width_, height_, static_cast<int>(int64_t{x} * width_ / w), static_cast<int>(int64_t{y} * height_ / h), click))
-      finish(dialog_->answer());
+    if (shown([&](auto& d) {
+          return d.mouse(view_, width_, height_, static_cast<int>(int64_t{x} * width_ / w), static_cast<int>(int64_t{y} * height_ / h), click);
+        }))
+      finish();
   }
   // Once per event loop turn. True when a box has just opened.
   bool update(SDL_Window* window) {
     bool opened = false;
-    if (!dialog_) {
-      const lr::kernel::MessageBox* box = nullptr;
+    if (!open()) {
       {
         std::lock_guard<std::mutex> lock(mutex_);
-        box = box_;  // stays until it is answered
+        asked_ = box_;  // stays until it is answered
+        asked_text_ = prompt_;
       }
-      if (box == nullptr) return false;
+      if (asked_ == nullptr && asked_text_ == nullptr) return false;
       opened = true;
-      if (g_vk_backend != nullptr) dialog_ = Dialog::open(*box);
-      if (!dialog_) {
-        answer(show_window(window, *box));
+      if (g_vk_backend != nullptr) {
+        if (asked_ != nullptr) dialog_ = Dialog::open(*asked_);
+        else entry_ = TextEntry::open(*asked_text_);
+      }
+      if (!open()) {
+        answer_in_window(window);
         return true;
       }
-      asked_ = box;
+      if (entry_) SDL_StartTextInput();
       drawn_ = false;
       swaps_ = gpu_swaps();
       since_ = std::chrono::steady_clock::now();
       input().divert(true);
     }
     while (const auto e = input().next_diverted())
-      if (dialog_->press(*e)) {
-        finish(dialog_->answer());
+      if (shown([&](auto& d) { return d.press(*e); })) {
+        finish();
         return opened;
       }
     // Nobody sees a dialog on a picture that does not change.
@@ -653,16 +732,18 @@ class MessageBoxes {
       swaps_ = now;
       since_ = std::chrono::steady_clock::now();
     } else if (std::chrono::steady_clock::now() - since_ > std::chrono::seconds(3)) {
-      finish(show_window(window, *asked_));
+      close();
+      answer_in_window(window);
       return opened;
     }
     const auto screen = g_vk_backend->screen_info();
-    if (!drawn_ || focus_ != dialog_->focus() || width_ != screen.window_width || height_ != screen.window_height) {
+    const uint32_t revision = shown([](auto& d) { return d.revision(); });
+    if (!drawn_ || revision_ != revision || width_ != screen.window_width || height_ != screen.window_height) {
       drawn_ = true;
-      focus_ = dialog_->focus();
+      revision_ = revision;
       width_ = screen.window_width;
       height_ = screen.window_height;
-      view_ = dialog_->render(width_, height_);
+      view_ = shown([&](auto& d) { return d.render(width_, height_); });
       g_vk_backend->set_dialog({view_.image.width, view_.image.height, view_.image.rgba, true});
     }
     return opened;
@@ -677,11 +758,36 @@ class MessageBoxes {
     box_ = nullptr;
     answered_.notify_all();
   }
-  void finish(std::optional<uint32_t> a) {
+  void answer(std::optional<std::string> typed) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    typed_ = std::move(typed);
+    prompt_ = nullptr;
+    answered_.notify_all();
+  }
+  void close() {
     g_vk_backend->set_dialog({});
     dialog_.reset();
+    entry_.reset();
     input().divert(false);
-    answer(a);
+  }
+  void finish() {
+    if (entry_) {
+      auto typed = entry_->answer();
+      close();
+      answer(std::move(typed));
+    } else {
+      const std::optional<uint32_t> button = dialog_->answer();
+      close();
+      answer(button);
+    }
+  }
+  void answer_in_window(SDL_Window* window) {
+    if (asked_ != nullptr) return answer(show_window(window, *asked_));
+    const lr::kernel::TextPrompt& p = *asked_text_;
+    auto typed = lr::runtime::ask_text(p.title.empty() ? "LegacyRecomp" : p.title, p.description, p.text);
+    if (typed) return answer(std::move(typed.value()));
+    std::fprintf(stderr, "warning: %s: \"%s\" kept\n", typed.error().message.c_str(), p.text.c_str());
+    answer(std::optional<std::string>(p.text));
   }
   static std::optional<uint32_t> show_window(SDL_Window* window, const lr::kernel::MessageBox& box) {
     std::vector<SDL_MessageBoxButtonData> buttons;
@@ -704,12 +810,16 @@ class MessageBoxes {
   std::condition_variable answered_;
   const lr::kernel::MessageBox* box_ = nullptr;
   std::optional<uint32_t> answer_;
+  const lr::kernel::TextPrompt* prompt_ = nullptr;
+  std::optional<std::string> typed_;
   // The main thread's.
   std::optional<Dialog> dialog_;
+  std::optional<lr::runtime::TextEntry> entry_;
   const lr::kernel::MessageBox* asked_ = nullptr;
+  const lr::kernel::TextPrompt* asked_text_ = nullptr;
   Dialog::View view_;
   bool drawn_ = false;
-  uint32_t focus_ = 0, width_ = 0, height_ = 0;  // of view_
+  uint32_t revision_ = 0, width_ = 0, height_ = 0;  // of view_
   uint64_t swaps_ = 0;
   std::chrono::steady_clock::time_point since_;  // the picture last changed
 };
@@ -945,9 +1055,10 @@ int run_with_window(SDL_Window* window, MessageBoxes& boxes, uint32_t entry, uin
       const bool alt_f4 = ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_F4 && (ev.key.keysym.mod & KMOD_ALT) != 0;
       closed = closed || ev.type == SDL_QUIT || alt_f4;
       const bool of_mouse = ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP;
-      host.event(ev, boxes.open());
+      if (!boxes.keyboard(ev)) host.event(ev, boxes.open());
       if (of_mouse && boxes.open()) boxes.mouse(window, ev);
     }
+    while (const auto typed = g_typed.next()) boxes.keyboard(*typed);
     host.update(boxes.open());
     if (boxes.update(window)) host.release_mouse();
     SDL_WaitEventTimeout(nullptr, 5);  // until input: the mouse's motion must reach the next frame
@@ -1268,13 +1379,7 @@ int main(int argc, char** argv) {
   else if (!opt.headless)
     lr::kernel::kernel().set_message_box_handler([&boxes](const lr::kernel::MessageBox& b) { return boxes.ask(b); });
   if (!opt.headless) {
-    // No SDL here, so it may run on the guest thread that asks. Without a dialog program the default text is kept.
-    lr::kernel::kernel().set_text_prompt_handler([](const lr::kernel::TextPrompt& p) -> std::optional<std::string> {
-      auto typed = ask_text(p.title.empty() ? "LegacyRecomp" : p.title, p.description, p.text);
-      if (typed) return typed.value();
-      std::fprintf(stderr, "warning: %s: \"%s\" kept\n", typed.error().message.c_str(), p.text.c_str());
-      return p.text;
-    });
+    lr::kernel::kernel().set_text_prompt_handler([&boxes](const lr::kernel::TextPrompt& p) { return boxes.ask(p); });
   }
   lr::kernel::kernel().set_title_exit_handler([](const std::string& image) {
     std::fprintf(stderr, "[game] the game closed itself%s%s\n", image.empty() ? "" : ", to start ", image.c_str());

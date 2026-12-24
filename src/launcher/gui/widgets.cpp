@@ -194,6 +194,21 @@ void draw_shirt(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
   dl->AddConcavePolyFilled(points, IM_ARRAYSIZE(kOutline), col);
 }
 
+// A globe: a ring, the equator and a meridian.
+void draw_globe(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+  const float line = r * 0.18f, ring = r * 0.88f;
+  dl->AddCircle(c, ring, col, 32, line);
+  dl->AddLine(ImVec2(c.x - ring, c.y), ImVec2(c.x + ring, c.y), col, line);
+  dl->AddEllipse(c, ImVec2(r * 0.42f, ring), col, 0.0f, 32, line);
+}
+
+void draw_folder(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+  constexpr ImVec2 kOutline[] = {{-0.95f, -0.72f}, {-0.25f, -0.72f}, {0.0f, -0.42f}, {0.95f, -0.42f}, {0.95f, 0.74f}, {-0.95f, 0.74f}};
+  ImVec2 points[IM_ARRAYSIZE(kOutline)];
+  for (int i = 0; i < IM_ARRAYSIZE(kOutline); ++i) points[i] = ImVec2(c.x + kOutline[i].x * r, c.y + kOutline[i].y * r);
+  dl->AddConcavePolyFilled(points, IM_ARRAYSIZE(kOutline), col);
+}
+
 }  // namespace
 
 ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon) {
@@ -257,7 +272,9 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const ImVec2 end = pos + sz;
   const float rounding = px(8);
   if (bg) dl->AddRectFilled(pos, end, bg, rounding);
-  if (border && icon != ButtonIcon::Gear && icon != ButtonIcon::Shirt) dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
+  if (border && icon != ButtonIcon::Gear && icon != ButtonIcon::Shirt &&
+      icon != ButtonIcon::Globe && icon != ButtonIcon::Folder)
+    dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
 
   const std::string_view text_label = visible_label(label);
   const ImVec2 ts = measure(font, text_label);
@@ -273,6 +290,8 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   if (icon == ButtonIcon::Gear) draw_gear(dl, center, font_size(font) * 0.56f, fg);
   if (icon == ButtonIcon::Reset) draw_reset(dl, center, font_size(font) * 0.46f, fg);
   if (icon == ButtonIcon::Shirt) draw_shirt(dl, center, font_size(font) * 0.56f, fg);
+  if (icon == ButtonIcon::Globe) draw_globe(dl, center, font_size(font) * 0.56f, fg);
+  if (icon == ButtonIcon::Folder) draw_folder(dl, center, font_size(font) * 0.52f, fg);
   draw_text(dl, font, ImVec2(x, cy - ts.y * 0.5f), fg, text_label);
   return clicked && enabled;
 }

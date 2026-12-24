@@ -541,3 +541,27 @@ TEST_CASE("a click on something only we can press is not one in the game", "[uni
   in.key(kMouseLeft, false);
   in.set_menu_probe(nullptr);
 }
+
+TEST_CASE("a gamepad at rest leaves the menu's pointer to the mouse", "[input]") {
+  Input input;
+  input.connect();
+  input.set_menu_probe([] { return true; });
+  input.take_pointer_motion();
+  lr::kernel::PadState pad;
+  pad.ly = -1;  // SDL's 0 with y turned upwards
+  input.gamepad(pad);
+  input.mouse_move(30, -200);
+  auto motion = input.take_pointer_motion();
+  CHECK_FALSE(motion.stick);
+  CHECK(motion.dy == -200);
+  lr::kernel::MenuPointer pointer;
+  CHECK(pointer.move(1, {100, 400}, {0, 0}, {1280, 720}, motion).y == 200);
+  CHECK(pointer.move(1, {100, 400}, {0, 0}, {1280, 720}, input.take_pointer_motion()).y == 200);  // and there it stays
+
+  pad.lx = 5000, pad.ly = -5000;  // worn sticks rest this far off
+  input.gamepad(pad);
+  CHECK_FALSE(input.take_pointer_motion().stick);
+  pad.lx = 12000;
+  input.gamepad(pad);
+  CHECK(input.take_pointer_motion().stick);
+}

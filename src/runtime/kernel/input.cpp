@@ -125,6 +125,10 @@ std::optional<PadElement> pad_element_for_key(uint32_t key, PadScreen screen, bo
   }
 }
 
+// A stick at rest is seldom at 0: XInput's dead zones for the two. Up to there it is nobody's hand.
+constexpr int kLeftRest = 7849, kRightRest = 8689;
+static bool pushed(int x, int y, int rest) { return x * x + y * y > rest * rest; }
+
 PadState map_gamepad(const PhysicalPad& pad, const controls::Controls& c) {
   using controls::PadInput;
   constexpr uint8_t kPressed = 100;  // of 255: a trigger used as a button
@@ -344,7 +348,7 @@ Input::PointerMotion Input::take_pointer_motion() {
   if (!pointer_seen_ || now - *pointer_seen_ >= kPointerTimeout) pointer_ = {};
   pointer_seen_ = now;
   PointerMotion m = std::exchange(pointer_, {});
-  m.stick = state_.lx != 0 || state_.ly != 0;
+  m.stick = pushed(state_.lx, state_.ly, kLeftRest);
   return m;
 }
 
@@ -370,7 +374,7 @@ Input::PointerMotion Input::take_view_motion() {
   if (screen_locked() != PadScreen::World) return {};  // moved just before a menu opened
   m.dx *= static_cast<double>(controls_.mouse_sensitivity);
   m.dy *= static_cast<double>(controls_.mouse_sensitivity) * (controls_.invert_look ? -1 : 1);
-  m.stick = state_.rx != 0 || state_.ry != 0;
+  m.stick = pushed(state_.rx, state_.ry, kRightRest);
   return m;
 }
 
@@ -378,7 +382,7 @@ bool Input::mouse_turns_view() const {
   // The guest reads the stick now and turns up to a tick (50 ms) later, for as long as the stick followed the mouse.
   constexpr std::chrono::milliseconds kLinger = kMouseWindow + std::chrono::milliseconds(150);
   std::lock_guard lock(mutex_);
-  return mouse_seen_ && Clock::now() - *mouse_seen_ < kLinger && state_.rx == 0 && state_.ry == 0;
+  return mouse_seen_ && Clock::now() - *mouse_seen_ < kLinger && !pushed(state_.rx, state_.ry, kRightRest);
 }
 
 MenuPointer::Point MenuPointer::move(uint32_t menu, Point game, Point min, Point max,

@@ -204,6 +204,20 @@ Result<Image> to_classic(const Image& image) {
   return out;
 }
 
+Result<Image> decode_png(std::span<const uint8_t> file) {
+  constexpr int kLargest = 1024;
+  const Error not_png = bad("Este arquivo não é uma imagem PNG que se possa ler.");
+  if (file.empty() || file.size() > kMaxFileBytes) return not_png;
+  const int length = static_cast<int>(file.size());
+  int width = 0, height = 0, channels = 0;
+  if (stbi_info_from_memory(file.data(), length, &width, &height, &channels) == 0 || width > kLargest || height > kLargest) return not_png;
+  uint8_t* data = stbi_load_from_memory(file.data(), length, &width, &height, &channels, 4);
+  if (data == nullptr) return not_png;
+  Image image{width, height, {data, data + static_cast<size_t>(width) * static_cast<size_t>(height) * 4}};
+  stbi_image_free(data);
+  return image;
+}
+
 Result<Image> from_png(std::span<const uint8_t> file) {
   const Error not_png = bad("Este arquivo não é uma imagem PNG que se possa ler.");
   if (file.size() > kMaxFileBytes) return bad("Arquivo grande demais para ser uma skin (mais de 1 MB).");

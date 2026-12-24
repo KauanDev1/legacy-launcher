@@ -14,7 +14,7 @@
 namespace lr::gui::widgets {
 
 enum class ButtonKind { Primary, Secondary, Ghost };
-enum class ButtonIcon { None, Play, Gear, Reset, Shirt };  // Gear, Reset and Shirt: alone, for a "##" label
+enum class ButtonIcon { None, Play, Gear, Reset, Shirt, Globe, Folder };  // the last five: alone, for a "##" label
 
 // Natural size (scaled) of a button with `label` (text after "##" is the id only) in `font`.
 ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon = ButtonIcon::None);

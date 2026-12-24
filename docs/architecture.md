@@ -509,7 +509,7 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   (`0x0A`, parâmetro 1 = usuário 0) e dispositivos de armazenamento alterados (`0x0B`); `XNotifyGetNext` entrega
   cada um uma vez (o mais antigo, ou o primeiro com `match_id`) e depois FALSE. O Xenia só enfileira para o primeiro
   listener e também manda notificações de UI e de entrada.
-- **Usuário**: um usuário local "Player", XUID offline `0xE000000000000001`, estado 1 (conectado localmente), só no
+- **Usuário**: um usuário local com o nick do launcher (`common/player.h`; "Player" sem um), XUID offline `0xE000000000000001`, estado 1 (conectado localmente), só no
   índice 0. Outros índices: estado 0, `X_E_NO_SUCH_USER` (`0x80070525`); índice ≥ 4 → `X_E_INVALIDARG` em
   `XamUserGetXUID`, `XamUserGetName` e `XamUserGetSigninInfo`. `XamUserGetXUID` responde a qualquer bit de tipo
   (offline 1, online 2 e 4), como o perfil local do Xenia; máscara sem esses bits → `X_E_NO_SUCH_USER`.
@@ -533,7 +533,8 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   janela, `HostInput` (`main.cpp`) o alimenta com o teclado, o mouse e um controle físico do SDL, somados, como manda
   `common/controls.h` (o arquivo que o launcher edita) (a tabela está
   em `docs/superpowers/specs/2026-12-23-keyboard-pad-design.md`); perder o foco solta tudo. Num menu o mouse move o ponteiro do jogo
-  (`title_hooks.cpp`, compilado só no jogo). Nos menus de botões, que não têm ponteiro, a janela desenha uma cruz nossa por
+  (`title_hooks.cpp`, compilado só no jogo) pela tela inteira, até que o analógico saia da zona de repouso (a do XInput: um
+  controle ligado nunca marca zero); as abas, as dicas, a tela de fabricar e a das skins aceitam o clique (`guest_menu.h`). Nos menus de botões, que não têm ponteiro, a janela desenha uma cruz nossa por
   cima da imagem (`shaders/screen.frag`, `Presenter::set_pointer`), e `guest_menu.h` lê os controles da tela do jogo: o que
   está debaixo do mouse ganha o foco, o clique vale A, um slider se arrasta e as dicas do rodapé se clicam. O mouse é do jogo
   enquanto o jogador anda no mundo ou há um ponteiro do jogo na tela, e fica solto nos outros menus (`HostInput::update_mouse`);
@@ -550,8 +551,11 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   espera e a janela segue atendida. Se a fonte não escreve o texto (só letras latinas), sem Vulkan, ou se a imagem não muda há
   3 s, o diálogo é uma janela do SDL (`zenity`), e a do jogo fica parada até a resposta; sem janela,
   vale o botão em foco, ou o `n`-ésimo com `--answer <n>`. `XamShowSigninUI` dá sucesso (o perfil local já está
-  conectado), `XamShowKeyboardUI` pergunta a `Kernel::text_prompt_handler`: com janela, uma caixa do zenity ou do kdialog
-  (`runtime/text_dialog.h`; cancelar dá `ERROR_CANCELLED`); sem janela, ou sem nenhum dos dois, vale o texto padrão.
+  conectado), `XamShowKeyboardUI` pergunta a `Kernel::text_prompt_handler`: com janela, um teclado desenhado
+  sobre a imagem (`runtime/text_entry.h`), para o controle, o mouse ou o teclado de verdade; cancelar dá `ERROR_CANCELLED`. O jogo
+  pergunta na thread que desenha, por isso com overlapped a chamada volta na hora e uma thread nossa espera o jogador. Onde o
+  diálogo desenhado não serve, vale a caixa do zenity ou do kdialog (`runtime/text_dialog.h`); sem janela, ou sem nenhum dos
+  dois, o texto padrão.
   `XamShowDeviceSelectorUI` responde "cancelado" (não há armazenamento: o jogo segue sem salvar).
 
 ## GPU emulada: ring buffer, write-back e interrupções (M3)

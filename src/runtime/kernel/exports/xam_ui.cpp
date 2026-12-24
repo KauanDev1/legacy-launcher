@@ -4,15 +4,18 @@
 // no code copied).
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "runtime/kernel/guest_printf.h"
 #include "runtime/kernel/kernel.h"
 #include "runtime/kernel/marshal.h"
 #include "runtime/kernel/registry.h"
 #include "runtime/kernel/status.h"
+#include "runtime/kernel/threads.h"
 #include "runtime/kernel/xam.h"
 
 namespace lr::kernel {
@@ -123,21 +126,33 @@ uint32_t XamShowMessageBoxUI(GuestCall& c, uint32_t /*user*/, uint32_t title, ui
 
 // XamShowKeyboardUI(user, flags, default*, title*, description*, buffer*, length, overlapped*): the player types into
 // Kernel::text_prompt_handler, or without one the default text is accepted. `length` counts UTF-16 units, the
-// terminator included; what does not fit is cut. Giving up is ERROR_CANCELLED and leaves the buffer alone.
+// terminator included; what does not fit is cut. Giving up is ERROR_CANCELLED and leaves the buffer alone. With an
+// overlapped the call returns at once and a thread of ours waits for the player: the game asks from the thread that draws
+// its picture, which must go on.
 uint32_t XamShowKeyboardUI(GuestCall& c, uint32_t /*user*/, uint32_t /*flags*/, uint32_t default_text, uint32_t title,
                            uint32_t description, GuestPtr<be<uint16_t>> buffer, uint32_t length, uint32_t overlapped) {
   if (length == 0 || length > kMaxChars || !buffer.valid_range(size_t{length} * 2)) return ERROR_INVALID_PARAMETER;
   if (OverlappedPtr ov{overlapped}; ov.valid_range(sizeof(XAM_OVERLAPPED))) ov.get(c.base)->result = ERROR_IO_PENDING;
-  const TextPrompt prompt{wide_at(c, title), wide_at(c, description), wide_at(c, default_text)};
+  const TextPrompt prompt{wide_at(c, title), wide_at(c, description), wide_at(c, default_text), length - 1};
   const TextPromptHandler& handler = kernel().text_prompt_handler();
-  const std::optional<std::string> typed = handler ? handler(prompt) : prompt.text;
-  if (!typed) return finish_overlapped(overlapped, ERROR_CANCELLED);
-  std::u16string text = to_utf16(*typed);
-  if (text.size() >= length) text.resize(length - 1);
-  if (!text.empty() && text.back() >= 0xD800 && text.back() < 0xDC00) text.pop_back();  // half a character
-  be<uint16_t>* out = buffer.get(c.base);
-  for (size_t i = 0; i < length; ++i) out[i] = i < text.size() ? static_cast<uint16_t>(text[i]) : uint16_t{0};
-  return finish_overlapped(overlapped, ERROR_SUCCESS);
+  auto finish = [out = buffer.get(c.base), length](const std::optional<std::string>& typed) -> uint32_t {
+    if (!typed) return ERROR_CANCELLED;
+    std::u16string text = to_utf16(*typed);
+    if (text.size() >= length) text.resize(length - 1);
+    if (!text.empty() && text.back() >= 0xD800 && text.back() < 0xDC00) text.pop_back();  // half a character
+    for (size_t i = 0; i < length; ++i) out[i] = i < text.size() ? static_cast<uint16_t>(text[i]) : uint16_t{0};
+    return ERROR_SUCCESS;
+  };
+  if (!handler) return finish_overlapped(overlapped, finish(prompt.text));
+  if (overlapped == 0) return finish(handler(prompt));
+  // Held by its handle, so that it is still there when the player is done.
+  std::shared_ptr<KObject> caller;
+  if (const GuestThread* t = current_thread()) caller = kernel().objects().get(t->handle());
+  std::thread([handler, prompt, finish, overlapped, caller, t = caller ? current_thread() : nullptr] {
+    const uint32_t result = finish(handler(prompt));
+    complete_overlapped_for(t, overlapped, result, 0);
+  }).detach();
+  return ERROR_IO_PENDING;
 }
 
 // XamLoaderLaunchTitle(image*, flags): the title leaves, for another one or, without a name, for the dashboard.

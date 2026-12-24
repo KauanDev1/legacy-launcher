@@ -16,6 +16,7 @@
 // - XamUserReadProfileSettings answers unknown settings as unset (from = 0) instead of failing, and always writes the
 //   required size on ERROR_INSUFFICIENT_BUFFER.
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -221,14 +222,18 @@ uint32_t finish_overlapped(uint32_t overlapped, uint32_t result, uint32_t length
 }
 
 void complete_overlapped(uint32_t overlapped, uint32_t result, uint32_t length) {
+  complete_overlapped_for(current_thread(), overlapped, result, length);
+}
+
+void complete_overlapped_for(GuestThread* t, uint32_t overlapped, uint32_t result, uint32_t length) {
   if (!OverlappedPtr{overlapped}.valid_range(sizeof(XAM_OVERLAPPED))) return;
   Kernel& k = kernel();
   auto* ov = OverlappedPtr{overlapped}.get(k.memory().base());
-  GuestThread* t = current_thread();
   ov->context = t != nullptr ? t->handle() : 0;
-  ov->result = result;
   ov->length = length;
   ov->extended_error = hresult_from_win32(result);
+  std::atomic_thread_fence(std::memory_order_release);  // a guest thread that polls the result reads the rest after it
+  ov->result = result;
   if (const uint32_t ev = ov->event; ev != 0) {
     // Only an event handle is set; any other object (a semaphore, a thread...) is ignored: the operation itself
     // completed, and the guest sees the result in the overlapped.
@@ -395,8 +400,9 @@ uint32_t XamUserGetName(GuestCall& c, uint32_t user_index, uint32_t buffer, uint
   if (user_index != 0) return X_E_NO_SUCH_USER;
   const uint32_t n = std::min<uint32_t>(buffer_length, 16);
   if (n == 0 || !GuestPtr<char>{buffer}.valid_range(n)) return X_E_INVALIDARG;
-  const uint32_t len = std::min<uint32_t>(sizeof(kLocalUserName) - 1, n - 1);
-  std::memcpy(c.base + buffer, kLocalUserName, len);
+  const std::string& name = kernel().user_name();
+  const uint32_t len = std::min(static_cast<uint32_t>(name.size()), n - 1);
+  std::memcpy(c.base + buffer, name.data(), len);
   c.base[buffer + len] = 0;
   return ERROR_SUCCESS;
 }
@@ -411,7 +417,8 @@ uint32_t XamUserGetSigninInfo(GuestCall& c, uint32_t user_index, uint32_t /*flag
   if (user_index != 0) return X_E_NO_SUCH_USER;
   *reinterpret_cast<be<uint64_t>*>(p) = kLocalXuid;
   *reinterpret_cast<be<uint32_t>*>(p + 0x0C) = kSigninStateLocal;
-  std::memcpy(p + 0x18, kLocalUserName, sizeof(kLocalUserName));
+  const std::string& name = kernel().user_name();
+  std::memcpy(p + 0x18, name.data(), std::min<size_t>(name.size(), 15));
   return ERROR_SUCCESS;
 }
 

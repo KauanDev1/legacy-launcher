@@ -3,6 +3,9 @@
 // (exports/nui.cpp).
 #include <catch2/catch_test_macros.hpp>
 
+#include <thread>
+#include <chrono>
+#include <atomic>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -290,26 +293,36 @@ TEST_CASE("what the player types reaches the guest", "[unit][kernel][xam]") {
                  ov = f.alloc(sizeof(XAM_OVERLAPPED));
   std::optional<std::string> typed = "Caf\xC3\xA9 \xF0\x9F\x8C\x8D!";  // two, then four byte characters
   TextPrompt seen;
+  std::atomic<bool> hold{true};  // the player takes their time
   kernel().set_text_prompt_handler([&](const TextPrompt& p) {
     seen = p;
-    CHECK(rd(f, ov) == ERROR_IO_PENDING);
+    while (hold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     return typed;
   });
+  const auto finished = [&] {
+    for (int i = 0; i < 5000 && rd(f, ov) == ERROR_IO_PENDING; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return rd(f, ov);
+  };
   CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, title, 0u, buf, 32u, ov) == ERROR_IO_PENDING);
+  CHECK(rd(f, ov) == ERROR_IO_PENDING);  // and the guest goes on
+  hold = false;
+  CHECK(finished() == ERROR_SUCCESS);
+  CHECK(seen.max_length == 31);
   CHECK(seen.title == "Name");
   CHECK(seen.text == "New World");
-  CHECK(rd(f, ov) == ERROR_SUCCESS);
   const auto* p = f.mem.translate<be<uint16_t>>(buf);
   std::u16string got;
   for (size_t i = 0; p[i] != 0; ++i) got.push_back(static_cast<char16_t>(static_cast<uint16_t>(p[i])));
   CHECK(got == u"Caf\u00E9 \U0001F30D!");
   // Cut inside the surrogate pair: the whole character goes.
   CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, title, 0u, buf, 7u, ov) == ERROR_IO_PENDING);
+  CHECK(finished() == ERROR_SUCCESS);
   CHECK(p[4] == u' ');
   CHECK(p[5] == 0);
   typed.reset();
   CHECK(f.call("XamShowKeyboardUI", 0u, 0u, text, title, 0u, buf, 32u, ov) == ERROR_IO_PENDING);
-  CHECK(rd(f, ov) == ERROR_CANCELLED);
+  CHECK(finished() == ERROR_CANCELLED);
   CHECK(p[0] == u'C');  // untouched
 }
 
