@@ -35,11 +35,12 @@ Uma revisão independente do código de rede achou sete defeitos, corrigidos com
 memória, sem teste): caminho morto para quem troca de rede, consulta de qualidade respondendo na seguinte, nick inválido vindo da rede,
 identidade de visitante vencendo durante um salvamento longo, o mesmo jogador contado duas vezes, resposta aceita de quem não foi
 perguntado e o adeus que nunca era enviado ao fechar. Conferido no jogo: quem aceita um convite com o próprio mundo aberto, salvando,
-encontra os itens ao voltar. Falta testar entre computadores de verdade: tudo foi com cópias numa máquina só.
+encontra os itens ao voltar; sem rede nenhuma o jogo funciona e diz que não há ninguém; um convite ignorado vence em 60 s; quando o
+anfitrião fecha o jogo, os visitantes são avisados em 5 a 10 s (eram 61). Oito cópias jogaram 5 minutos juntas sem queda. Falta testar entre computadores de verdade: tudo foi com cópias numa máquina só.
 
 **Classificações e serviços que faltam** (2026-12-24): a tela "Classificações" fechava o jogo (`XamReadString`, agora com o leitor de
 `docs/formats/xdbf.md`). Um serviço `Xam*`, `XMsg*` ou `NetDll_*` que falte responde erro, com um aviso no log, em vez de encerrar.
-Três jogadores aleatórios (teclado, mouse, controle e menus) jogaram 20 minutos cada depois disso, sem queda.
+Um controle de Xbox e um de PlayStation virtuais jogaram do título até minerar, com os símbolos de cada um. Três jogadores aleatórios (teclado, mouse, controle e menus) jogaram 20 minutos cada depois disso, sem queda.
 
 **Launcher** (2026-12-24): o cartão de erro da instalação derrubava o launcher (uma variável de estilo a mais retirada, defeito de
 2026-12-23); o texto do fim do jogo empurrava o botão Jogar para fora do cartão; e fechar o launcher com o jogo aberto deixava a janela
