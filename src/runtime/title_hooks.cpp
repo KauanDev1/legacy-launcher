@@ -17,6 +17,7 @@
 #include "runtime/guest_menu.h"
 #include "runtime/kernel/input.h"
 #include "runtime/kernel/kernel.h"
+#include "runtime/kernel/online.h"
 
 namespace {
 
@@ -75,6 +76,7 @@ PPC_FUNC_IMPL(__imp__sub_82398600);
 PPC_FUNC_IMPL(__imp__sub_82654CF8);
 PPC_FUNC_IMPL(__imp__sub_822A2DC8);
 PPC_FUNC_IMPL(__imp__sub_824308D8);
+PPC_FUNC_IMPL(__imp__sub_825FECB0);
 
 // The interface's turn, once per frame: it hands the controller's presses to the focused control. The mouse goes first: what
 // it points at gets the focus, and a click is A there.
@@ -253,4 +255,14 @@ PPC_FUNC(sub_824308D8) {
   }
   if (++turns > kTurnsAwake) std::this_thread::sleep_for(kNap);
   __imp__sub_824308D8(ctx, base);
+}
+
+// Whether this game holds the world (r3 = 0 or 1). When the holder is gone without a word, the console's network puts a visitor in
+// its place, who has no world to hold: the automatic save waited for ever, or the light of the chunks was read from address 0xC.
+PPC_FUNC(sub_825FECB0) {
+  if (lr::kernel::kernel().online().in_anothers_world()) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  __imp__sub_825FECB0(ctx, base);
 }

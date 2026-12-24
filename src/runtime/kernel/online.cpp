@@ -106,6 +106,12 @@ uint64_t Online::online_xuid() const { return visiting() ? online_xuid_of(lan_->
 
 uint64_t Online::visitor_xuid_of(const std::string& nick) { return kVisitor | (hash_of(nick) & kNickBits); }
 
+bool Online::in_anothers_world() const {
+  if (!on()) return false;
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto s = current();
+  return s != nullptr && !s->host;
+}
 bool Online::visiting() const {
   if (!on()) return false;
   std::lock_guard<std::mutex> lock(mutex_);

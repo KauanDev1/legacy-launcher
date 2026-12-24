@@ -64,6 +64,7 @@ class Online {
   // somebody else's they come from the name, so that who returns with it finds what was left.
   uint64_t offline_xuid() const;
   uint64_t online_xuid() const;
+  bool in_anothers_world() const;
   bool visiting() const;  // in somebody else's world, or on the way there
   static uint64_t online_xuid_of(const std::string& nick);
   static uint64_t visitor_xuid_of(const std::string& nick);  // the offline number in somebody else's world

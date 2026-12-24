@@ -303,12 +303,14 @@ TEST_CASE("who enters somebody's world is known there by the name; at home alway
   const uint32_t visit = f.session(0, theirs);
   const uint64_t there = offline();
   CHECK(there != kLocalXuid);
+  CHECK(kernel().online().in_anothers_world());
   CHECK(online() == Online::online_xuid_of("leo"));
   CHECK((there >> 48) == 0xE001);
   CHECK(f.info(theirs)[0] == 0x81);  // the host's, untouched
   f.wr(b, visit);
   CHECK(f.c("XMsgStartIORequest", 0xFBu, 0x000B0011u, 0u, b, 4u) == 0);
   CHECK(offline() == kLocalXuid);
+  CHECK_FALSE(kernel().online().in_anothers_world());
   CHECK(online() == kLocalXuid);  // at home the name tells nothing apart
   CHECK(Online::online_xuid_of("Leo") != Online::online_xuid_of("Lea"));
 }
