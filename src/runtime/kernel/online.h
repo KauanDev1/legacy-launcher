@@ -60,6 +60,8 @@ class Online {
   // From being let in to being in the session. After it the way there is given up.
   std::chrono::steady_clock::duration on_the_way = std::chrono::seconds(45);
 
+  std::chrono::steady_clock::duration host_wait = std::chrono::seconds(5);
+
   net::Lan& lan() { return *lan_; }
   Sockets& sockets() { return sockets_; }
 
@@ -68,6 +70,7 @@ class Online {
   uint64_t offline_xuid() const;
   uint64_t online_xuid() const;
   bool in_anothers_world() const;
+  bool host_gone();  // in somebody else's world, and whose it is has been off the network for `host_wait`
   bool visiting() const;  // in somebody else's world, or on the way there
   static uint64_t online_xuid_of(const std::string& nick);
   static uint64_t visitor_xuid_of(const std::string& nick);  // the offline number in somebody else's world
@@ -123,6 +126,7 @@ class Online {
   std::map<uint32_t, Known> addresses_;
   std::vector<net::SessionId> keys_;
   std::map<net::SessionId, std::vector<uint8_t>> probe_answers_;
+  std::optional<std::chrono::steady_clock::time_point> host_missing_;  // since when
   std::optional<net::Invitation> accepted_;
   std::optional<std::chrono::steady_clock::time_point> leaving_for_;  // let in, and the session there not made yet
 };

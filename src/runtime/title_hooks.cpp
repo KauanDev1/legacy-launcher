@@ -78,6 +78,7 @@ PPC_FUNC_IMPL(__imp__sub_822A2DC8);
 PPC_FUNC_IMPL(__imp__sub_824308D8);
 PPC_FUNC_IMPL(__imp__sub_825FECB0);
 PPC_FUNC_IMPL(__imp__sub_82267F58);
+PPC_FUNC_IMPL(__imp__sub_826A4638);
 PPC_FUNC(__imp__RtlEnterCriticalSection);
 PPC_FUNC(__imp__RtlLeaveCriticalSection);
 
@@ -268,6 +269,15 @@ PPC_FUNC(sub_825FECB0) {
     return;
   }
   __imp__sub_825FECB0(ctx, base);
+}
+
+// One tick of a connection (r3). It gives up after 1200 of them without a word from the other side: for a minute the visitor
+// walked in a world where nothing moved. When the host is known to be gone that minute has passed.
+PPC_FUNC(sub_826A4638) {
+  constexpr uint32_t kSilentTicks = 184, kMost = 1200;
+  if (lr::kernel::kernel().online().host_gone() && PPC_LOAD_U32(ctx.r3.u32 + kSilentTicks) < kMost)
+    PPC_STORE_U32(ctx.r3.u32 + kSilentTicks, kMost);
+  __imp__sub_826A4638(ctx, base);
 }
 
 // Rebuilds one piece of the world that changed (r3 = 1), or finds none to rebuild (0). A thread of its own calls it without ever

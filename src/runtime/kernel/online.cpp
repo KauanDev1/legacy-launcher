@@ -113,6 +113,17 @@ bool Online::in_anothers_world() const {
   const auto s = current();
   return s != nullptr && !s->host;
 }
+bool Online::host_gone() {
+  if (!on()) return false;
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto s = current();
+  if (s == nullptr || s->host || lan_->peer(machine_of(s->info.data() + 8))) {
+    host_missing_.reset();
+    return false;
+  }
+  if (!host_missing_) host_missing_ = Clock::now();
+  return Clock::now() - *host_missing_ >= host_wait;
+}
 bool Online::visiting() const {
   if (!on()) return false;
   std::lock_guard<std::mutex> lock(mutex_);

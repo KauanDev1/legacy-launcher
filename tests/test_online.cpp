@@ -318,6 +318,24 @@ TEST_CASE("who enters somebody's world is known there by the name; at home alway
   CHECK(Online::online_xuid_of("Leo") != Online::online_xuid_of("Lea"));
 }
 
+TEST_CASE("a visitor notices that the host is gone", "[unit][kernel][online]") {
+  Fixture f("Leo");
+  auto host = std::make_unique<Other>("Bia");
+  const uint64_t id = host->lan->id();
+  REQUIRE(soon([&] { return kernel().online().lan().peer(id).has_value(); }));
+  kernel().online().host_wait = 200ms;
+  CHECK_FALSE(kernel().online().host_gone());  // in no world
+  const uint32_t theirs = f.alloc(60);
+  *f.mem.translate<uint8_t>(theirs) = 0x81;
+  *f.mem.translate<be<uint64_t>>(theirs + 8 + 0x18) = id;
+  f.session(0, theirs);
+  CHECK_FALSE(kernel().online().host_gone());
+  host.reset();
+  REQUIRE(soon([&] { return !kernel().online().lan().peer(id).has_value(); }));
+  CHECK_FALSE(kernel().online().host_gone());  // it may come back
+  CHECK(soon([&] { return kernel().online().host_gone(); }));
+}
+
 TEST_CASE("an accepted invitation is handed to the game", "[unit][kernel][online]") {
   Fixture f("Leo");
   const uint32_t listener = f.c("XamNotifyCreateListener", uint64_t{2}, 1u), what = f.alloc(4), param = f.alloc(4);
