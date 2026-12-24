@@ -2,6 +2,8 @@
 #include "runtime/lan_play.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <set>
 #include <utility>
 
 #include "runtime/kernel/online.h"
@@ -44,6 +46,7 @@ void LanPlay::run() {
 }
 
 std::optional<uint32_t> LanPlay::ask(std::string title, std::string text, std::vector<std::string> buttons, uint32_t seconds) {
+  std::fprintf(stderr, "[lan] asks: %s | %s\n", title.c_str(), text.c_str());
   lr::kernel::MessageBox box{std::move(title), std::move(text), std::move(buttons), 0};
   box.ours = true;
   box.seconds = seconds;
@@ -83,6 +86,8 @@ void LanPlay::answered(const lr::net::Peer& who, bool accepted) {
 void LanPlay::players() {
   constexpr size_t kPage = 6;
   size_t first = 0;
+  std::set<uint64_t> invited;
+  std::string said;  // about the last choice, above the list
   for (;;) {
     const auto world = online_.world();
     if (!world) {
@@ -98,24 +103,31 @@ void LanPlay::players() {
     if (first >= peers.size()) first = 0;
     std::vector<std::string> buttons;
     const size_t count = std::min(kPage, peers.size() - first);
-    for (size_t i = 0; i < count; ++i) buttons.push_back(peers[first + i].nick + (peers[first + i].playing ? " (em outro mundo)" : ""));
+    for (size_t i = 0; i < count; ++i) {
+      const lr::net::Peer& p = peers[first + i];
+      buttons.push_back(p.nick + (invited.contains(p.id) ? " (convidado)" : p.playing ? " (em outro mundo)" : ""));
+    }
     const bool more = peers.size() > kPage;
     if (more) buttons.emplace_back("Mais jogadores");
     buttons.emplace_back(peers.empty() ? "Procurar de novo" : "Atualizar a lista");
     buttons.emplace_back("Fechar");
     const auto pressed = ask("Convidar para o mundo",
-                             peers.empty() ? "Ninguém mais com o jogo aberto nesta rede."
-                                           : "Quem está com o jogo aberto nesta rede. Escolha quem convidar.",
+                             said + (peers.empty() ? "Ninguém mais com o jogo aberto nesta rede."
+                                                   : "Quem está com o jogo aberto nesta rede. Escolha quem convidar."),
                              buttons);
+    said.clear();
     if (!pressed || *pressed + 1 >= buttons.size()) return;
     if (*pressed >= count) {
       if (more && *pressed == count) first += kPage;
       continue;
     }
     const lr::net::Peer& who = peers[first + *pressed];
-    if (online_.lan().invite(who.id, *world)) ask("Convite enviado", "Se " + who.nick + " aceitar, entra em instantes.", {"OK"}, 5);
-    else ask("Convite", who.nick + " não está mais na rede.", {"OK"});
-    return;
+    if (online_.lan().invite(who.id, *world)) {
+      invited.insert(who.id);
+      said = "Convite enviado para " + who.nick + ". ";
+    } else {
+      said = who.nick + " não está mais na rede. ";
+    }
   }
 }
 

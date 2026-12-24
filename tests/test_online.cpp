@@ -2,9 +2,14 @@
 // The game's sockets, addresses and sessions over the local network (runtime/kernel/online.h). There is one kernel in a process, so
 // the other side is a bare Lan.
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_adapters.hpp>
 
 #include <unistd.h>
 
+#include <atomic>
+#include <optional>
+#include <vector>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -15,6 +20,7 @@
 #include "runtime/kernel/online.h"
 #include "runtime/kernel/status.h"
 #include "runtime/kernel/xam.h"
+#include "runtime/lan_play.h"
 #include "support/kernel_fixture.h"
 
 using namespace lr::kernel;
@@ -204,8 +210,11 @@ TEST_CASE("a receive asked for in advance completes when the datagram comes", "[
   CHECK(f.c("NetDll_WSAGetLastError", 1u) == kWsaIoPending);
   CHECK(f.c("NetDll_WSAGetOverlappedResult", 1u, s, ov, got, 0u, flags) == 0);
   CHECK(f.c("NetDll_WSAGetLastError", 1u) == kWsaIoIncomplete);
+  // Where the count goes is the caller's stack, somebody else's by the time the datagram comes: only the overlapped has it.
+  f.wr(got, 0x71234560);
   CHECK(other.sends(7, us, 1000, "chegou"));
   CHECK(f.c("NetDll_WSAWaitForMultipleEvents", 1u, events, 0u, 5000u, 0u) == 0);
+  CHECK(f.rd(got) == 0x71234560);
   CHECK(f.c("NetDll_WSAGetOverlappedResult", 1u, s, ov, got, 0u, flags) == 1);
   CHECK(f.rd(got) == 6);
   CHECK(f.text(buffer, 6) == "chegou");
@@ -213,9 +222,17 @@ TEST_CASE("a receive asked for in advance completes when the datagram comes", "[
 
   CHECK(f.c("NetDll_WSAResetEvent", event) == 1);
   CHECK(f.c("NetDll_WSARecvFrom", 1u, s, list, 1u, got, flags, from, size, ov, 0u) == 0xFFFFFFFF);
+  f.wr(got, 0x71234560);
   CHECK(f.c("NetDll_WSACancelOverlappedIO", 1u, s) == 0);
+  CHECK(f.rd(got) == 0x71234560);
   CHECK(f.c("NetDll_WSAGetOverlappedResult", 1u, s, ov, got, 0u, flags) == 0);
   CHECK(f.c("NetDll_WSAGetLastError", 1u) == kWsaAborted);
+
+  // One that is there already is received at once, and then the count is told.
+  CHECK(other.sends(7, us, 1000, "ja"));
+  CHECK(soon([&] { return f.c("NetDll_ioctlsocket", 1u, s, 0x4004667Fu, size) == 0 && f.rd(size) == 2; }));
+  CHECK(f.c("NetDll_WSARecvFrom", 1u, s, list, 1u, got, flags, from, size, ov, 0u) == 0);
+  CHECK(f.rd(got) == 2);
   CHECK(f.c("NetDll_WSACloseEvent", event) == 1);
 }
 
@@ -240,7 +257,7 @@ TEST_CASE("a world has at most eight players, each with a name of their own", "[
     net::Lan& lan = *guests.back()->lan;
     REQUIRE(soon([&] { return lan.peer(door.owner).has_value() && kernel().online().lan().peer(lan.id()).has_value(); }));
     CHECK(lan.ask_to_enter(door) == net::Entry::Welcome);
-    if (i % 2 == 0) CHECK(f.join(object, Online::online_xuid_of(lan.nick())) == 0);  // the others are still on their way
+    if (i % 2 == 0) CHECK(f.join(object, i % 4 == 0 ? Online::online_xuid_of(lan.nick()) : Online::visitor_xuid_of(lan.nick())) == 0);  // the others are still on their way
   }
   Other again("p3"), ninth("P9");
   for (Other* o : {&again, &ninth})
@@ -248,7 +265,9 @@ TEST_CASE("a world has at most eight players, each with a name of their own", "[
   CHECK(again.lan->ask_to_enter(door) == net::Entry::NickInUse);
   CHECK(ninth.lan->ask_to_enter(door) == net::Entry::Full);
   CHECK(guests[1]->lan->ask_to_enter(door) == net::Entry::Welcome);  // P2 once more: it has its place
-  CHECK(f.join(object, Online::online_xuid_of("P2"), 0x000B0013) == 0);
+  CHECK(kernel().online().inside("p2"));
+  CHECK(f.join(object, Online::visitor_xuid_of("P2"), 0x000B0013) == 0);  // the number the game uses for it
+  CHECK_FALSE(kernel().online().inside("P2"));
   CHECK(ninth.lan->ask_to_enter(door) == net::Entry::Welcome);
 
   net::Invitation other_world = door;
@@ -312,12 +331,21 @@ TEST_CASE("an accepted invitation is handed to the game", "[unit][kernel][online
   f.wr(list + 0xC, user);
   f.wr(list + 0x1C, out);
   CHECK(f.c("XMsgInProcessCall", 0xFCu, 0x00058023u, 0u, list) != 0);  // none yet
+  const uint32_t xuid = f.alloc(8);
+  const auto number = [&] {
+    CHECK(f.c("XamUserGetXUID", 0u, 7u, xuid) == 0);
+    return static_cast<uint64_t>(*f.mem.translate<be<uint64_t>>(xuid));
+  };
+  CHECK(number() == kLocalXuid);
   CHECK(kernel().online().enter(f.invitations[0]) == net::Entry::Welcome);
+  CHECK(number() == Online::visitor_xuid_of("Leo"));  // the game asks before it makes the session
   CHECK(f.c("XNotifyGetNext", listener, 0u, what, param) == 1);
   CHECK(f.rd(what) == kXnLiveInviteAccepted);
   CHECK(f.c("XMsgInProcessCall", 0xFCu, 0x00058023u, 0u, list) == 0);
   CHECK(f.info(out + 0x14) == v.session);
   CHECK(f.rd(out + 0x10) == 0x584111F7);
+  f.session(1, f.alloc(60));  // a world of its own after all
+  CHECK(number() == kLocalXuid);
 }
 
 TEST_CASE("everybody on the network is a friend, or the game sends the guest away", "[unit][kernel][online]") {
@@ -372,4 +400,108 @@ TEST_CASE("quality of service probes reach the host", "[unit][kernel][online]") 
   CHECK(f.text(f.rd(qos + 8 + 8), 3) == "\x01\x02\x03");
   CHECK(f.c("NetDll_XNetQosRelease", 1u, qos) == 0);
   CHECK(f.c("NetDll_XNetQosRelease", 1u, qos) == kWsaEInval);
+}
+
+namespace {
+
+// Answers LanPlay's boxes in order, by the button's text; what is not expected is closed.
+struct Answers {
+  std::mutex mutex;
+  std::vector<MessageBox> shown;
+  std::vector<std::string> replies;
+  std::optional<uint32_t> operator()(const MessageBox& box) {
+    std::lock_guard lock(mutex);
+    shown.push_back(box);
+    if (shown.size() > replies.size()) return std::nullopt;
+    for (uint32_t i = 0; i < box.buttons.size(); ++i)
+      if (box.buttons[i] == replies[shown.size() - 1]) return i;
+    return std::nullopt;
+  }
+  size_t count() { std::lock_guard lock(mutex); return shown.size(); }
+};
+
+}  // namespace
+
+TEST_CASE("an invitation asks twice before entering", "[unit][kernel][online]") {
+  Fixture f;
+  std::atomic<int> refused{0}, accepted{0};
+  net::Entry verdict = net::Entry::Welcome;
+  net::Lan::Handlers h;
+  h.answer = [&](const net::Peer&, bool yes) { ++(yes ? accepted : refused); };
+  h.entry = [&](const net::Peer&, const net::SessionId&) { return verdict; };
+  auto host = net::Lan::open({.nick = "Bia", .port = port(), .this_machine = true}, std::move(h));
+  REQUIRE(host);
+  REQUIRE(soon([&] { return kernel().online().lan().peers().size() == 1 && host.value()->peers().size() == 1; }));
+  net::Invitation v;
+  v.from = v.owner = host.value()->id();
+  v.nick = v.owner_nick = "Bia";
+  v.session.fill(5);
+  Answers a;
+  lr::runtime::LanPlay play(kernel().online(), [&](const MessageBox& b) { return a(b); });
+
+  SECTION("no to the first") {
+    a.replies = {"Recusar"};
+    play.invited(v);
+    CHECK(soon([&] { return refused == 1; }));
+    CHECK(a.count() == 1);
+    CHECK(a.shown[0].title == "Convite de Bia");
+    CHECK(a.shown[0].seconds == lr::runtime::LanPlay::kSeconds);
+    CHECK_FALSE(kernel().online().accepted());
+  }
+  SECTION("not now to the second") {
+    a.replies = {"Aceitar", "Agora não"};
+    play.invited(v);
+    CHECK(soon([&] { return refused == 1; }));
+    CHECK(a.count() == 2);
+    CHECK_FALSE(kernel().online().accepted());
+  }
+  SECTION("yes twice") {
+    a.replies = {"Aceitar", "Entrar"};
+    play.invited(v);
+    CHECK(soon([&] { return kernel().online().accepted().has_value(); }));
+    CHECK(soon([&] { return accepted == 1; }));
+  }
+  SECTION("the owner says no") {
+    const auto [why, title] = GENERATE(table<net::Entry, const char*>({{net::Entry::Full, "Mundo cheio"},
+                                                                        {net::Entry::NickInUse, "Nick em uso"},
+                                                                        {net::Entry::Closed, "Mundo fechado"}}));
+    verdict = why;
+    a.replies = {"Aceitar", "Entrar", "OK"};
+    play.invited(v);
+    REQUIRE(soon([&] { return a.count() == 3; }));
+    CHECK(a.shown[2].title == title);
+    CHECK_FALSE(kernel().online().accepted());
+  }
+}
+
+TEST_CASE("the players' list invites several without closing", "[unit][kernel][online]") {
+  Fixture f;
+  std::atomic<int> got{0};
+  std::vector<std::unique_ptr<net::Lan>> others;
+  for (const char* nick : {"Bia", "Caio"}) {
+    net::Lan::Handlers h;
+    h.invitation = [&](const net::Invitation& v) { got += v.nick == "Dona"; };
+    auto r = net::Lan::open({.nick = nick, .port = port(), .this_machine = true}, std::move(h));
+    REQUIRE(r);
+    others.push_back(std::move(r.value()));
+  }
+  REQUIRE(soon([&] { return kernel().online().lan().peers().size() == 2; }));
+  Answers a;
+  lr::runtime::LanPlay play(kernel().online(), [&](const MessageBox& b) { return a(b); });
+  SECTION("outside a world there is nothing to invite to") {
+    a.replies = {"OK"};
+    play.show_players();
+    REQUIRE(soon([&] { return a.count() == 1; }));
+    CHECK(a.shown[0].title == "Jogar em rede");
+  }
+  SECTION("in a world") {
+    const uint32_t s = f.session(1 | 0x20, f.alloc(60));
+    REQUIRE(f.join(s, 0) == 0);
+    a.replies = {"Bia", "Caio", "Fechar"};
+    play.show_players();
+    REQUIRE(soon([&] { return a.count() == 3 && got == 2; }));
+    CHECK(a.shown[1].buttons[0] == "Bia (convidado)");
+    CHECK(a.shown[1].text.starts_with("Convite enviado para Bia."));
+    CHECK(a.shown[2].buttons[1] == "Caio (convidado)");
+  }
 }

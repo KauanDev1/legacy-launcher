@@ -4,6 +4,7 @@
 #include <sys/random.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 #include "runtime/kernel/kernel.h"
@@ -45,6 +46,11 @@ XnAddr address_of(uint64_t game) {
   a[0x20] = 1;
   return a;
 }
+
+constexpr uint64_t kNickBits = 0x0000FFFFFFFFFFFFull, kOnline = 0x0009000000000000ull, kVisitor = 0xE001000000000000ull;
+
+// The game tells who joins by either number of theirs.
+uint64_t as_online(uint64_t xuid) { return (xuid & ~kNickBits) == kVisitor ? kOnline | (xuid & kNickBits) : xuid; }
 
 uint64_t hash_of(const std::string& nick) {  // FNV-1a, without the case
   uint64_t h = 0xcbf29ce484222325ull;
@@ -95,15 +101,17 @@ void Online::disconnect() {
   }
 }
 
-uint64_t Online::online_xuid_of(const std::string& nick) { return 0x0009000000000000ull | (hash_of(nick) & 0xFFFFFFFFFFFFull); }
+uint64_t Online::online_xuid_of(const std::string& nick) { return kOnline | (hash_of(nick) & kNickBits); }
 uint64_t Online::online_xuid() const { return on() ? online_xuid_of(lan_->nick()) : kLocalXuid; }
+
+uint64_t Online::visitor_xuid_of(const std::string& nick) { return kVisitor | (hash_of(nick) & kNickBits); }
 
 uint64_t Online::offline_xuid() const {
   if (!on()) return kLocalXuid;
   std::lock_guard<std::mutex> lock(mutex_);
   const auto s = current();
-  if (s == nullptr || s->host) return kLocalXuid;
-  return 0xE000000000000000ull | (hash_of(lan_->nick()) & 0xFFFFFFFFFFFFull) | 0x0001000000000000ull;  // never kLocalXuid
+  const bool visiting = s != nullptr ? !s->host : leaving_for_ && Clock::now() - *leaving_for_ < kOnTheWay;
+  return visiting ? visitor_xuid_of(lan_->nick()) : kLocalXuid;
 }
 
 XnAddr Online::address() const { return address_of(lan_->id()); }
@@ -180,6 +188,7 @@ void Online::create(Session& s, bool host, uint32_t flags, uint32_t public_slots
     }
     random_bytes(reinterpret_cast<uint8_t*>(&s.nonce), sizeof s.nonce);
     if (host) admitted_.clear();
+    leaving_for_.reset();
   }
   tell();
 }
@@ -195,17 +204,32 @@ void Online::end(Session& s) {
 }
 
 void Online::join(Session& s, uint64_t xuid, uint32_t user, bool in_private_slot) {
-  if (xuid == 0) xuid = online_xuid();
+  if (xuid == 0) xuid = offline_xuid();
   std::lock_guard<std::mutex> lock(mutex_);
   std::erase_if(s.members, [&](const auto& m) { return m.xuid == xuid; });
   s.members.push_back({xuid, user, in_private_slot});
+  std::fprintf(stderr, "[lan] session %08x: %s joined (%016llx), %zu in it\n", s.guest_body(), nick_of(xuid).c_str(),
+               static_cast<unsigned long long>(xuid), s.members.size());
+}
+
+// Whose number it is, among those on the network; "?" is not known (yet).
+std::string Online::nick_of(uint64_t xuid) const {
+  if (lan_ == nullptr) return "?";
+  if (xuid == kLocalXuid) return "the owner";
+  xuid = as_online(xuid);
+  if (xuid == online_xuid_of(lan_->nick())) return lan_->nick();
+  for (const net::Peer& p : lan_->peers())
+    if (xuid == online_xuid_of(p.nick)) return p.nick;
+  return "?";
 }
 
 void Online::leave(Session& s, uint64_t xuid) {
-  if (xuid == 0) xuid = online_xuid();
+  if (xuid == 0) xuid = offline_xuid();
   std::lock_guard<std::mutex> lock(mutex_);
   std::erase_if(s.members, [&](const auto& m) { return m.xuid == xuid; });
-  admitted_.erase(xuid);
+  admitted_.erase(as_online(xuid));
+  std::fprintf(stderr, "[lan] session %08x: %s left (%016llx), %zu in it\n", s.guest_body(), nick_of(xuid).c_str(),
+               static_cast<unsigned long long>(xuid), s.members.size());
 }
 
 std::vector<Session::Member> Online::members(const Session& s) const {
@@ -263,7 +287,7 @@ bool Online::inside(const std::string& nick) const {
   const uint64_t xuid = online_xuid_of(nick);
   std::lock_guard<std::mutex> lock(mutex_);
   const auto s = current();
-  return s != nullptr && std::any_of(s->members.begin(), s->members.end(), [&](const auto& m) { return m.xuid == xuid; });
+  return s != nullptr && std::any_of(s->members.begin(), s->members.end(), [&](const auto& m) { return as_online(m.xuid) == xuid; });
 }
 
 net::Entry Online::enter(const net::Invitation& invitation) {
@@ -272,6 +296,7 @@ net::Entry Online::enter(const net::Invitation& invitation) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     accepted_ = invitation;
+    leaving_for_ = Clock::now();
   }
   notify_listeners(kXnLiveInviteAccepted, 0);
   return e;
@@ -290,7 +315,7 @@ net::Entry Online::entry(const net::Peer& who, const net::SessionId& id) {
   if (lan_ == nullptr || s == nullptr || !s->host || net::id_of(s->info) != id) return net::Entry::Closed;
   const uint64_t xuid = online_xuid_of(who.nick);
   if (xuid == online_xuid_of(lan_->nick())) return net::Entry::NickInUse;
-  const auto inside = [&](uint64_t x) { return std::any_of(s->members.begin(), s->members.end(), [&](const auto& m) { return m.xuid == x; }); };
+  const auto inside = [&](uint64_t x) { return std::any_of(s->members.begin(), s->members.end(), [&](const auto& m) { return as_online(m.xuid) == x; }); };
   const auto now = Clock::now();
   std::erase_if(admitted_, [&](const auto& a) {
     return !inside(a.first) && (now - a.second.when > kOnTheWay || !lan_->peer(a.second.game));

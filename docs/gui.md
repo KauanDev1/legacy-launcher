@@ -63,7 +63,20 @@ O botão da **pasta** abre a pasta de dados inteira (mundos, skins, registros) n
 
 O botão do **bonequinho**, no topo, mostra o **Nick** e abre a janela para mudar. É o nome do jogador no jogo: até 15 caracteres, letras sem acento, números, espaço, `_` e
 `-` (`common/player.h`). Fica em `<pasta de dados>/user/nick.txt` e vale quando o jogo abre; vazio, volta a ser "Player". Mudar
-o nick não mexe nos mundos nem no inventário.
+o nick não mexe nos mundos que você cria nem no seu inventário neles. No mundo de outra pessoa é o contrário: o que você tinha lá
+fica guardado pelo nick.
+
+## Jogar em rede local
+
+Não há nada a ligar no launcher. Com o jogo aberto em dois ou mais computadores da mesma rede:
+
+1. quem está num mundo criado com **Jogo online** marcado aperta `F2` (ou abre a lista de jogadores do jogo, com Back no controle,
+   e escolhe **Convidar Amigos**) e escolhe quem convidar;
+2. quem foi convidado aceita, e aceita de novo para entrar na hora.
+
+Cabem 8 por mundo, cada um com um nick diferente (maiúsculas não contam). Todos precisam da mesma versão deste programa. Se os
+outros não aparecem, o firewall pode estar barrando: o jogo usa a porta UDP 36360 para achar os outros e mais uma porta UDP
+qualquer para jogar. Nada é criptografado: use numa rede de confiança.
 
 ## Controles
 

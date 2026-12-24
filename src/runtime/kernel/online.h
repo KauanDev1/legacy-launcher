@@ -65,6 +65,7 @@ class Online {
   uint64_t offline_xuid() const;
   uint64_t online_xuid() const;
   static uint64_t online_xuid_of(const std::string& nick);
+  static uint64_t visitor_xuid_of(const std::string& nick);  // the offline number in somebody else's world
 
   XnAddr address() const;                                   // this game's, as the others are given it
   static uint64_t machine_of(const uint8_t* xnaddr);        // the game it is of
@@ -96,6 +97,7 @@ class Online {
   net::Entry entry(const net::Peer& who, const net::SessionId& session);
   std::shared_ptr<Session> current() const;  // locked
   void tell();
+  std::string nick_of(uint64_t xuid) const;
 
   Kernel& kernel_;
   Sockets sockets_;
@@ -117,6 +119,7 @@ class Online {
   std::vector<net::SessionId> keys_;
   std::map<net::SessionId, std::vector<uint8_t>> probe_answers_;
   std::optional<net::Invitation> accepted_;
+  std::optional<std::chrono::steady_clock::time_point> leaving_for_;  // let in, and the session there not made yet
 };
 
 }  // namespace lr::kernel

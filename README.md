@@ -38,7 +38,8 @@ It is playable, and still in development. Expect bugs, and keep a copy of worlds
 | Keyboard and mouse | Works; the mouse does not move the pointer in the Creative inventory yet |
 | Xbox, PlayStation and generic gamepads | Supported; tested only with virtual ones so far |
 | Speed | About 40 to 60 frames per second on an Intel Iris Xe, at 1280x720 |
-| Xbox LIVE and online play | No, and not planned: the game always plays offline |
+| Playing together on a local network | Works, by invitation, up to 8 players; tested only with copies on one computer so far |
+| Xbox LIVE | No, and not planned: nothing leaves your network |
 
 ## Getting started
 
@@ -138,6 +139,7 @@ The launcher is in Portuguese for now: *Procurar* is browse, *Instalar* install,
 | Change item | Mouse wheel, or `1` and `2` |
 | Drop item | `Q` |
 | Pause, and free the mouse | `Esc` |
+| Invite players on your network | `F2` |
 
 Every one of them can be changed in **Controles**, for the keyboard, the mouse and the gamepad. The hints in the game show the key you chose.
 
@@ -186,6 +188,9 @@ No. It is only read.
 
 **Where are my worlds?**<br>
 In `~/.local/share/legacyrecomp/user`. The launcher never deletes that folder.
+
+**How do I play with someone else?**<br>
+Open the game on two or more computers on the same network, each with its own nick. In a world created with **Jogo online** on, press `F2` and pick who to invite. If nobody shows up, let UDP through your firewall (port 36360 and the ones above 32768).
 
 **Does it run on Windows?**<br>
 No, only on Linux.

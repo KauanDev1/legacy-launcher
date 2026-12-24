@@ -228,6 +228,7 @@ uint32_t Sockets::receive_later(uint32_t handle, Pending p) {
   s->queued -= d.data.size();
   uint32_t bytes = 0;
   const uint32_t error = write(p.buffers, d, bytes);
+  if (room(p.received, 4)) *kernel_.memory().translate<be<uint32_t>>(p.received) = bytes;  // only now: see complete
   complete(p, error, bytes, &d.from);
   return error;
 }
@@ -242,6 +243,8 @@ uint32_t Sockets::cancel(uint32_t handle) {
 }
 
 // WSAOVERLAPPED: error +0, bytes +4, event +0x10.
+// Never `received`, as Winsock: it is on the stack of who asked, who may have returned long ago. Writing there broke whatever
+// had the stack by then, and the game fell at random with several players in.
 void Sockets::complete(const Pending& p, uint32_t error, uint32_t bytes, const SocketAddress* from) const {
   uint8_t* base = kernel_.memory().base();
   const auto put = [&](uint32_t a, uint32_t v) { *reinterpret_cast<be<uint32_t>*>(base + a) = v; };
@@ -251,7 +254,6 @@ void Sockets::complete(const Pending& p, uint32_t error, uint32_t bytes, const S
     put(p.from + 4, from->ip);
     if (room(p.from_size, 4)) put(p.from_size, 16);
   }
-  if (room(p.received, 4)) put(p.received, bytes);
   if (!room(p.overlapped, 20)) return;
   const uint32_t event = *reinterpret_cast<be<uint32_t>*>(base + p.overlapped + 0x10);
   put(p.overlapped + 4, bytes);

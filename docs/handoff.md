@@ -27,7 +27,9 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 **Jogar em rede local** (2026-12-24): o multijogador do próprio jogo, sobre a rede local (`src/runtime/net/lan.*`,
 `src/runtime/kernel/online.*`, `src/runtime/lan_play.*`; desenho em `docs/superpowers/specs/2026-12-24-lan-play-design.md`). Só se entra
-por convite, com as duas perguntas que o dono pediu, até 8 por mundo e sem nicks repetidos.
+por convite, com as duas perguntas que o dono pediu, até 8 por mundo e sem nicks repetidos. Conferido com oito cópias de verdade no
+mesmo mundo (o nono é barrado). A queda com 5 ou 6 jogadores era nossa: uma recepção pedida antes (`WSARecvFrom` com overlapped)
+escrevia a contagem de bytes na pilha de quem pediu, já de outra função; o Winsock só a escreve quando recebe na hora.
 
 **Tabelas de salto** (2026-12-24): dois defeitos que derrubavam o jogo. O XenonRecomp comparava os 64 bits do registrador num
 `switch` (o console olha 32): com sobra na metade alta, o jogo saltava para um endereço qualquer (patch 0013, atinge as 228 tabelas).
