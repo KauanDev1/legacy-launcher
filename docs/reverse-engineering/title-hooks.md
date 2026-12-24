@@ -26,6 +26,7 @@ observando o jogo rodando (comparação de memória entre telas e pontos de obse
 | `0x822A2DC8` | liga e desliga a corrida: `r3` = o jogador inteiro (`0x138` antes da parte acima), `r4` = 1 ou 0 | pilha de quem gravou o bit ao empurrar o analógico duas vezes |
 | `+0x350` | no jogador: a fome, 0 a 20 | 20 e 5,0 seguidos, como a comida e a saciedade iniciais |
 | `0x824308D8` | uma volta da espera do D3D pela GPU, chamada sem parar (cerca de 4 600 vezes por segundo): depois de 20 voltas dormimos 50 µs em cada uma | perfil por thread: na tela de título, 126% de CPU antes e 25% depois |
+| `0x82267F58` | refaz um pedaço do mundo que mudou (`r3` = 1) ou não acha nenhum (0); uma thread o chama sem descanso, com a trava `0x82C60960` presa durante a volta: quando a volta não acha nada, soltamos a trava e dormimos 1 ms | perfil por thread, no mesmo mundo salvo e a 60 fps nos dois: ~200% de CPU antes e ~150% depois; dormir até 4 ms não ganhou mais nada |
 | `0x825FECB0` | diz se este jogo é o anfitrião (vtable `0x8206D9A0`, +44; bit 30 da palavra em +740): num mundo de outro respondemos sempre não | derrubando o anfitrião com dois visitantes dentro: a rede do jogo promovia um deles, que travava no salvamento automático (`0x823B30F8` esperando um servidor que não existe) ou caía em `0x82281BC0` |
 | `0x8280F5A0` | pergunta quem está na festa (party) do console: `r3` = lista; respondemos que não há festa, senão o jogo lê uma lista que ninguém escreveu | pilha da queda ao criar um mundo com jogo online |
 | `0x825AC558` | muda o valor de um slider: `r3` = seus dados, `r4` = valor, `r5` = 0 | pilha de quem grava o valor |
@@ -76,4 +77,4 @@ começa no olho) e a de dentro d'água ficam. Para ver as constantes: `tools/pla
 A tabela está em `src/runtime/key_glyphs.cpp` (XXH3-64 dos texels já convertidos em RGBA8). Para achar outra: numerar as
 texturas pequenas em `TextureCache::Impl::load_into`, registrar o hash de cada número e olhar qual número aparece no lugar
 do botão. As dicas do rodapé e as de dentro dos textos são imagens diferentes. Faltam, por nunca terem aparecido: X e Y
-apertados ou desativados, direcional, Start e Back.
+desativados, direcional, Start e Back.

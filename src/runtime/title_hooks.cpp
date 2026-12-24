@@ -77,6 +77,9 @@ PPC_FUNC_IMPL(__imp__sub_82654CF8);
 PPC_FUNC_IMPL(__imp__sub_822A2DC8);
 PPC_FUNC_IMPL(__imp__sub_824308D8);
 PPC_FUNC_IMPL(__imp__sub_825FECB0);
+PPC_FUNC_IMPL(__imp__sub_82267F58);
+PPC_FUNC(__imp__RtlEnterCriticalSection);
+PPC_FUNC(__imp__RtlLeaveCriticalSection);
 
 // The interface's turn, once per frame: it hands the controller's presses to the focused control. The mouse goes first: what
 // it points at gets the focus, and a click is A there.
@@ -265,4 +268,27 @@ PPC_FUNC(sub_825FECB0) {
     return;
   }
   __imp__sub_825FECB0(ctx, base);
+}
+
+// Rebuilds one piece of the world that changed (r3 = 1), or finds none to rebuild (0). A thread of its own calls it without ever
+// resting: on the console it had a core to itself. After a turn that found nothing it sleeps a moment, and lets go of the lock
+// it holds over the whole turn, which the others wait for.
+PPC_FUNC(sub_82267F58) {
+  constexpr uint32_t kFirstCallInLoop = 0x8224C1B8, kTurnLock = 0x82C60960;
+  constexpr auto kNap = std::chrono::milliseconds(1);  // up to 4 ms gained nothing more
+  static thread_local bool turn_began = true, idle = false;
+  if (static_cast<uint32_t>(ctx.lr) == kFirstCallInLoop && turn_began && idle) {
+    PPCContext call = ctx;
+    call.r3.u64 = kTurnLock;
+    __imp__RtlLeaveCriticalSection(call, base);
+    std::this_thread::sleep_for(kNap);
+    call = ctx;
+    call.r3.u64 = kTurnLock;
+    __imp__RtlEnterCriticalSection(call, base);
+  }
+  const bool first = turn_began;
+  __imp__sub_82267F58(ctx, base);
+  const bool found = (ctx.r3.u32 & 0xFF) != 0;
+  idle = first && !found;
+  turn_began = !found;  // the loop calls again only while there is something, ten times at most
 }

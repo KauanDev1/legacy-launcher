@@ -39,8 +39,10 @@ constexpr ButtonImage kImages[] = {
     {0x2571D3C709C78853, PadElement::B},  // pressed
     {0x51F4ADA3B547389E, PadElement::B, Part::Letter},
     {0x734DE7C0FDC5B742, PadElement::X},
+    {0xDFFCE604AA1298D6, PadElement::X},  // pressed
     {0xDCE00CB803720319, PadElement::X, Part::Letter},
     {0xA7DCD4B1B91DAC2A, PadElement::Y},
+    {0x87DFBAF187630C24, PadElement::Y},  // pressed
     {0x1D0B897E61BBE358, PadElement::Y, Part::Letter},
     {0xFF0CF3A6E57B91BC, PadElement::LeftTrigger},  // 37x45
     {0x74AE4C84462AD556, PadElement::RightTrigger},
