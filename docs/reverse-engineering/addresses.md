@@ -120,6 +120,10 @@ tempo de execução. Por isso a etapa `analyse` roda também `src/pipeline/switc
   perdidos *para frente* são filtrados. Bytes da tabela que se decodifiquem como `b`/`bc` *para trás*, caindo dentro
   dela, ainda a encurtariam, e os índices finais cairiam em `__builtin_unreachable`. É raro: as entradas teriam de
   parecer `0x4A`/`0x4B` seguido de `0xFF 0xFF`, ou um `bc` com `0xFF 0xF?` na segunda metade.
+- Limite que o compilador não escreveu (`resolve_trusted_switches`): a tabela é lida enquanto as entradas caem dentro da própria função.
+  Toda entrada verdadeira cai, então o que se lê contém a tabela inteira; o que sobrar são casos que nunca acontecem. Sítios:
+  `0x82615C18`, `0x8261F07C`, `0x826282C0` (função folha) e `0x82A1A6C4`. O índice é o registrador que a carga usa. Os que restam na
+  lista "sem guarda" são chamadas por ponteiro.
 - Limite num bloco anterior (`resolve_dominated_switches`, M3): um sítio sem guarda (ou com guarda juntada) dentro de uma função do
   `.pdata` cujo bloco linear só sabe calcular o alvo com um registrador (o índice) é resolvido se uma
   análise de fluxo de dados no grafo da função provar um limite superior sem sinal para esse registrador.

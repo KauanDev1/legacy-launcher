@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kauan Turcato Storto <159664484+KauanDev1@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:40:00 -0400
+Subject: [PATCH] fix: a switch looks at the low half of its register
+
+The bound check before a jump table compares 32 bits, but the switch used all
+64: with anything left in the high half no case matched and the default is
+unreachable, so the game jumped to a wild address.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ XenonRecomp/recompiler.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -632,7 +632,8 @@
+     case PPC_INST_BCTR:
+         if (switchTable != config.switchTables.end())
+         {
+-            println("\tswitch ({}.u64) {{", r(switchTable->second.r));
++            // The bound check before it is a 32-bit compare and the table is indexed by the low half: the rest may be anything.
++            println("\tswitch ({}.u32) {{", r(switchTable->second.r));
+ 
+             for (size_t i = 0; i < switchTable->second.labels.size(); i++)
+             {
+-- 
+2.51.0
+

@@ -1007,3 +1007,13 @@ TEST_CASE("a counted return does not end its function", "[unit][recomp]") {
 TEST_CASE("code that runs past its function goes on in the next one", "[unit][recomp]") {
   CHECK(run_case(case_address("falls into the next"), PPCContext{}, guest_memory()).r3.u32 == 6);
 }
+
+TEST_CASE("a switch looks at the low half of its register only", "[unit][recomp]") {
+  auto& mem = guest_memory();
+  for (const uint64_t dirt : {uint64_t{0}, uint64_t{1} << 32, uint64_t{0xFFFFFFFF} << 32})
+    for (uint32_t i = 0; i < 2; ++i) {
+      PPCContext in{};
+      in.r11.u64 = dirt | i;
+      CHECK(run_case(case_address("switch"), in, mem).r3.u32 == i + 1);
+    }
+}

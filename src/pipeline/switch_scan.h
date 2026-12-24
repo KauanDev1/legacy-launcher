@@ -113,6 +113,17 @@ std::vector<SwitchTable> resolve_dominated_switches(std::span<const uint8_t> ima
                                                     std::span<const uint32_t> sites,
                                                     std::span<const uint32_t> extra_entries = {});
 
+// Unguarded jump sites (`SwitchScan::unbounded`) in a .pdata function, or relative ones in a leaf between two (its tables
+// go through fit_switch_functions), whose table is elsewhere and whose bound nothing
+// proves: the compiler was told the default cannot happen. The table is read while its entries land inside the
+// function, past its start: every true entry does, so what is read holds the whole table, and an entry read past its
+// end is a case that never comes up. A call through an array of function pointers has its first entry outside and stays
+// out. The index is the register of the shortest straight-line suffix before the bctr that makes its CTR computable by
+// a load that moves with it.
+std::vector<SwitchTable> resolve_trusted_switches(std::span<const uint8_t> image, uint32_t image_base,
+                                                  std::span<const FunctionRange> pdata,
+                                                  std::span<const uint32_t> sites);
+
 // Number of `tables` whose jump reads a relative entry (`lhzx`/`lbzx` in the straight-line code
 // before the table's bctr), for the analyse summary.
 size_t count_relative_tables(std::span<const uint8_t> image, uint32_t image_base, std::span<const SwitchTable> tables);

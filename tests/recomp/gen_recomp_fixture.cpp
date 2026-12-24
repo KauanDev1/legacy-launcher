@@ -46,7 +46,8 @@ int main(int argc, char** argv) {
   fs::create_directories(dir / "out", ec);
   std::ofstream(dir / "image.elf", std::ios::binary)
       .write(reinterpret_cast<const char*>(elf.data()), std::streamsize(elf.size()));
-  std::ofstream(dir / "switch.toml").flush();  // empty: no switch tables
+  std::ofstream(dir / "switch.toml") << "[[switch]]\nbase = " << lr::test::kSwitch << "\nr = 11\nlabels = [" << lr::test::kSwitch + 4 << ", "
+                                     << lr::test::kSwitch + 12 << "]\n";
   std::ofstream toml(dir / "recomp.toml");
   toml << "[main]\nfile_path = \"image.elf\"\nout_directory_path = \"out\"\nswitch_table_file_path = \"switch.toml\"\n"
        << "functions = [\n"

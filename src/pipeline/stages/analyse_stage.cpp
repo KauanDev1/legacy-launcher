@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <span>
 #include <sstream>
@@ -29,9 +30,9 @@
 namespace lr::pipeline {
 namespace {
 
-// Bumped whenever scan_switch_tables, fit_switch_functions or discover_pointer_functions changes
+// Bumped whenever scan_switch_tables, fit_switch_functions, resolve_*_switches or discover_pointer_functions changes
 // behaviour (part of the fingerprint).
-constexpr const char* kScannerVersion = "switch-scan-18";
+constexpr const char* kScannerVersion = "switch-scan-20";
 
 Result<std::vector<uint8_t>> read_file(const fs::path& p) {
   std::ifstream f(p, std::ios::binary | std::ios::ate);
@@ -176,6 +177,18 @@ class AnalyseStage : public Stage {
       recomp_text = os.str();
     }
     LR_TRY_ASSIGN(manual, manual_functions(recomp_text));
+    const auto in_pdata = [&](uint32_t a) {
+      auto f = std::upper_bound(pdata.begin(), pdata.end(), a, [](uint32_t v, const FunctionRange& r) { return v < r.start; });
+      return f != pdata.begin() && a < std::prev(f)->start + std::prev(f)->size;
+    };
+    std::vector<uint32_t> leaf_sites;
+    std::copy_if(scan.unbounded.begin(), scan.unbounded.end(), std::back_inserter(leaf_sites),
+                 [&](uint32_t a) { return !in_pdata(a); });
+    for (auto& t : resolve_trusted_switches(std::span<const uint8_t>(image.data.get(), image.size),
+                                            static_cast<uint32_t>(image.base), pdata, leaf_sites)) {
+      std::erase(scan.unbounded, t.base);
+      tables.push_back(std::move(t));
+    }
     std::vector<uint32_t> labels;  // every case label found, kept or not: never a function start or inside one
     for (const auto& t : tables) labels.insert(labels.end(), t.labels.begin(), t.labels.end());
     std::sort(labels.begin(), labels.end());
@@ -198,6 +211,14 @@ class AnalyseStage : public Stage {
     for (const auto& t : dominated) {
       std::erase(scan.unbounded, t.base);
       std::erase(scan.joined, t.base);
+      labels.insert(labels.end(), t.labels.begin(), t.labels.end());
+      fit.tables.push_back(t);
+    }
+    const auto trusted = resolve_trusted_switches(std::span<const uint8_t>(image.data.get(), image.size),
+                                                  static_cast<uint32_t>(image.base), pdata, scan.unbounded);
+    for (const auto& t : trusted) {
+      if (!in_pdata(t.base)) continue;  // done above
+      std::erase(scan.unbounded, t.base);
       labels.insert(labels.end(), t.labels.begin(), t.labels.end());
       fit.tables.push_back(t);
     }

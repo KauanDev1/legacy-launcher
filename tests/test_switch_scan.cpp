@@ -1011,3 +1011,66 @@ TEST_CASE("fit_switch_functions bounds the function that tail-jumps into a leaf 
     CHECK(bad.dropped == std::vector<uint32_t>{kBase + 0x60});
   }
 }
+
+namespace {
+
+// Function [0x000, 0x80) whose switch trusts its index: addi r11, r27, -1; lis/addi r12 (the table, at 0x380);
+// lbzx r0, r12, r11; lis/addi r12 (the code at 0x24); add; mtctr; bctr (0x20). Entries: 0x24, 0x28, 0x2C, then junk.
+struct TrustedFixture {
+  FakeImage img;
+  std::vector<FunctionRange> pdata = {{kBase, 0x80, false}, {kBase + 0x100, 0x40, false}};
+  TrustedFixture() {
+    img.code(kBase, {addi(11, 27, 0xFFFF), lis(12, 0x8200), addi(12, 12, 0x380), lbzx(0, 12, 11), lis(12, 0x8200),
+                     addi(12, 12, 0x24), add(12, 12, 0), mtctr(12), kBctr, kBlr, kBlr, kBlr});
+    img.bytes[0x380] = 0;
+    img.bytes[0x381] = 4;
+    img.bytes[0x382] = 8;
+    img.bytes[0x383] = 0xFF;
+  }
+  std::vector<SwitchTable> resolve() const {
+    const auto scan = scan_switch_tables(img.bytes, kBase, kCode);
+    return resolve_trusted_switches(img.bytes, kBase, pdata, scan.unbounded);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("resolve_trusted_switches reads a table with no bound while its entries stay in the function", "[unit]") {
+  TrustedFixture f;
+  const auto t = f.resolve();
+  REQUIRE(t.size() == 1);
+  CHECK(t[0].base == kBase + 0x20);
+  CHECK(t[0].r == 11);  // what the load takes, not the register it came from: entry 0 is its 0
+  CHECK(t[0].labels == std::vector<uint32_t>{kBase + 0x24, kBase + 0x28, kBase + 0x2C});
+}
+
+TEST_CASE("resolve_trusted_switches leaves calls through an array and functions of unknown size alone", "[unit]") {
+  SECTION("an array of functions") {
+    TrustedFixture f;
+    f.img.code(kBase, {kNop, lis(12, 0x8200), addi(12, 12, 0x380), slwi(11, 5, 2), lwzx(0, 12, 11), kNop, kNop, mtctr(0), kBctr});
+    f.img.word(kBase + 0x380, kBase + 0x100);
+    f.img.word(kBase + 0x384, kBase + 0x110);
+    CHECK(f.resolve().empty());
+  }
+  SECTION("no .pdata") {
+    TrustedFixture f;
+    f.pdata.clear();
+    CHECK(f.resolve().empty());
+  }
+  SECTION("an array of functions called by a leaf that sits among them") {
+    TrustedFixture f;
+    f.pdata = {{kBase - 0x10, 0x10, false}, {kBase + 0x200, 0x40, false}};
+    f.img.code(kBase, {kNop, lis(12, 0x8200), addi(12, 12, 0x380), slwi(11, 5, 2), lwzx(0, 12, 11), kNop, kNop, mtctr(0), kBctr});
+    f.img.word(kBase + 0x380, kBase + 0x100);
+    f.img.word(kBase + 0x384, kBase + 0x110);
+    CHECK(f.resolve().empty());
+  }
+}
+
+TEST_CASE("resolve_trusted_switches reads a leaf's relative table", "[unit]") {
+  TrustedFixture f;
+  f.pdata = {{kBase - 0x10, 0x10, false}, {kBase + 0x100, 0x40, false}};
+  const auto t = f.resolve();
+  REQUIRE(t.size() == 1);
+  CHECK(t[0].labels == std::vector<uint32_t>{kBase + 0x24, kBase + 0x28, kBase + 0x2C});
+}

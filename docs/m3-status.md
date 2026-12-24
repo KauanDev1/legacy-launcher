@@ -229,6 +229,8 @@ Com um controle o jogo sai do "press start". O que apareceu, em ordem:
 - letras estranhas depois dos nomes na lista de mundos: o `memset` do jogo não limpava os 2 ou 3 últimos bytes. O
   XenonRecomp tomava um retorno condicional (`bdzlr`) pelo fim da função e a cortava ali (patch 0012). O mesmo patch faz o
   código que passa do fim de uma função seguir na próxima, em vez de retornar (2 funções do jogo);
+- `switch` olhava os 64 bits do registrador, e o console olha 32: com sobra na metade alta nenhum caso valia e o jogo saltava
+  para um endereço qualquer (patch 0013);
 - miniatura dos saves: era lixo (o mesmo `memset`) e depois preta: retângulos eram descartados como faces traseiras;
 - conquistas: o app XGI das mensagens `XMsg*` não existia, e cada conquista abria uma caixa de erro.
 

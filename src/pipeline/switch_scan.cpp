@@ -1028,6 +1028,51 @@ std::vector<SwitchTable> resolve_dominated_switches(std::span<const uint8_t> ima
   return out;
 }
 
+std::vector<SwitchTable> resolve_trusted_switches(std::span<const uint8_t> image, uint32_t image_base,
+                                                  std::span<const FunctionRange> pdata,
+                                                  std::span<const uint32_t> sites) {
+  const Memory mem(image, image_base);
+  std::vector<SwitchTable> out;
+  for (const uint32_t site : sites) {
+    auto f = std::upper_bound(pdata.begin(), pdata.end(), site,
+                              [](uint32_t a, const FunctionRange& r) { return a < r.start; });
+    if (f == pdata.begin()) continue;
+    // Inside a .pdata function, or in the gap after one: a leaf, whose extent fit_switch_functions works out.
+    uint32_t start = std::prev(f)->start, end = start + std::prev(f)->size;
+    const bool leaf = site >= end;
+    if (leaf && f == pdata.end()) continue;
+    if (leaf) start = end, end = f->start;
+    std::vector<uint32_t> window;
+    std::optional<uint32_t> index;
+    bool ambiguous = false, relative = false;
+    for (int k = 1; k <= kMaxWindow && !index; ++k) {
+      const uint32_t a = site - 4u * static_cast<uint32_t>(k);
+      const auto w = a >= start ? mem.read(a, 4) : std::nullopt;
+      if (!w || is_branch(*w)) break;
+      window.insert(window.begin(), *w);
+      for (uint32_t r = 0; r < 32; ++r) {
+        std::optional<IndexedLoad> l0, l1;
+        if (!evaluate(mem, window, r, 0, 0, &l0) || !evaluate(mem, window, r, 0, 1, &l1) || !l0 || !l1) continue;
+        if (l1->addr - l0->addr != l0->size || l1->size != l0->size) continue;
+        ambiguous = index.has_value();
+        index = r;
+        relative = l0->size < 4;
+      }
+    }
+    if (!index || ambiguous || (leaf && !relative)) continue;  // absolute: maybe the gap's other functions
+    SwitchTable t;
+    t.base = site;
+    t.r = *index;
+    for (uint32_t v = 0; v < kMaxCases; ++v) {
+      const auto target = evaluate(mem, window, *index, 0, v);
+      if (!target || (*target & 3) != 0 || *target <= start || *target >= end) break;
+      t.labels.push_back(*target);
+    }
+    if (t.labels.size() >= 2) out.push_back(std::move(t));
+  }
+  return out;
+}
+
 size_t count_relative_tables(std::span<const uint8_t> image, uint32_t image_base, std::span<const SwitchTable> tables) {
   const Memory mem(image, image_base);
   size_t n = 0;

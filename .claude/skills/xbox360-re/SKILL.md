@@ -62,7 +62,7 @@ leave the keys out and say so in `addresses.md`.
 
 Jump tables: XenonAnalyse misses this compiler's patterns; `src/pipeline/switch_scan.cpp` evaluates
 the code between the `cmplwi`/`bgt` guard and the `bctr`. `work/logs/analyse.log` lists unresolved,
-dropped and unguarded sites; resolve them by hand in Ghidra (count the cases, check the table bounds)
+dropped and unguarded sites (what stays unguarded is normally a call through a pointer); resolve them by hand in Ghidra (count the cases, check the table bounds)
 and record the result in `addresses.md`.
 
 ## Who writes (or reads) a guest buffer

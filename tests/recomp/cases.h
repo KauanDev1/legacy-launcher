@@ -9,6 +9,7 @@
 namespace lr::test {
 
 inline constexpr uint32_t kBlr = 0x4E800020;
+inline constexpr uint32_t kSwitch = 0x82005E00;
 
 struct RecompCase {
   const char* name;
@@ -168,6 +169,8 @@ inline const std::vector<RecompCase>& recomp_cases() {
       {"counted returns", 0x82005C00, {0x38600001, 0x4E400020, 0x38600002, 0x4E400020, 0x38600003, kBlr}, false},
       {"falls into the next", 0x82005D00, {0x38800005}},      // li r4,5, then on into the function below
       {"the next", 0x82005D04, {0x38640001, kBlr}},           // addi r3,r4,1
+      // bctr, then li r3,1; blr; li r3,2; blr: the generator lists it as a switch on r11 (kSwitch).
+      {"switch", kSwitch, {0x4E800420, 0x38600001, kBlr, 0x38600002, kBlr}},
   };
   return cases;
 }
