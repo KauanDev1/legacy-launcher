@@ -23,7 +23,7 @@ saída 3 em `VdInitializeEngines`, a primeira importação de vídeo que cria a 
 real das chamadas até ali está em `docs/reverse-engineering/kernel-imports.md`. Regerado na Task 29 (2026-10-18), com
 as mesmas linhas da tabela e a contagem final separada em funções e variáveis. Regerado na Task 12 do M3 (2026-10-22),
 do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 swaps, até uma falha de recompilação
-(chamada indireta para `0x8235B828`, um switch sem guarda; ver `docs/reverse-engineering/kernel-imports.md`).
+(chamada indireta para `0x8235B828`, um switch sem guarda; ver `docs/reverse-engineering/kernel-imports.md`). Regerado em 2026-12-24, com a rede local.
 
 | Import | Kind | Status |
 |---|---|---|
@@ -90,22 +90,22 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | MmQueryAllocationSize | function | implemented |
 | MmQueryStatistics | function | implemented |
 | MmSetAddressProtect | function | implemented |
-| NetDll_WSACancelOverlappedIO | function | missing |
+| NetDll_WSACancelOverlappedIO | function | implemented |
 | NetDll_WSACleanup | function | stub |
-| NetDll_WSACloseEvent | function | missing |
-| NetDll_WSACreateEvent | function | missing |
-| NetDll_WSAEventSelect | function | stub |
+| NetDll_WSACloseEvent | function | implemented |
+| NetDll_WSACreateEvent | function | implemented |
+| NetDll_WSAEventSelect | function | implemented |
 | NetDll_WSAGetLastError | function | implemented |
-| NetDll_WSAGetOverlappedResult | function | missing |
-| NetDll_WSARecv | function | stub |
-| NetDll_WSARecvFrom | function | stub |
-| NetDll_WSAResetEvent | function | missing |
-| NetDll_WSASend | function | stub |
-| NetDll_WSASendTo | function | stub |
-| NetDll_WSASetEvent | function | missing |
+| NetDll_WSAGetOverlappedResult | function | implemented |
+| NetDll_WSARecv | function | implemented |
+| NetDll_WSARecvFrom | function | implemented |
+| NetDll_WSAResetEvent | function | implemented |
+| NetDll_WSASend | function | implemented |
+| NetDll_WSASendTo | function | implemented |
+| NetDll_WSASetEvent | function | implemented |
 | NetDll_WSASetLastError | function | implemented |
 | NetDll_WSAStartup | function | stub |
-| NetDll_WSAWaitForMultipleEvents | function | missing |
+| NetDll_WSAWaitForMultipleEvents | function | implemented |
 | NetDll_XHttpCloseHandle | function | missing |
 | NetDll_XHttpConnect | function | missing |
 | NetDll_XHttpCrackUrl | function | missing |
@@ -129,30 +129,30 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | NetDll_XHttpStartup | function | stub |
 | NetDll_XHttpWriteData | function | missing |
 | NetDll_XNetCleanup | function | stub |
-| NetDll_XNetConnect | function | stub |
+| NetDll_XNetConnect | function | implemented |
 | NetDll_XNetCreateKey | function | implemented |
 | NetDll_XNetDnsLookup | function | stub |
 | NetDll_XNetDnsRelease | function | stub |
 | NetDll_XNetDnsReverseLookup | function | missing |
 | NetDll_XNetDnsReverseRelease | function | missing |
 | NetDll_XNetGetBroadcastVersionStatus | function | stub |
-| NetDll_XNetGetConnectStatus | function | stub |
+| NetDll_XNetGetConnectStatus | function | implemented |
 | NetDll_XNetGetDebugXnAddr | function | stub |
-| NetDll_XNetGetEthernetLinkStatus | function | stub |
+| NetDll_XNetGetEthernetLinkStatus | function | implemented |
 | NetDll_XNetGetOpt | function | implemented |
 | NetDll_XNetGetSystemLinkPort | function | missing |
 | NetDll_XNetGetTitleXnAddr | function | stub |
-| NetDll_XNetGetXnAddrPlatform | function | missing |
+| NetDll_XNetGetXnAddrPlatform | function | implemented |
 | NetDll_XNetInAddrToServer | function | missing |
 | NetDll_XNetInAddrToString | function | missing |
-| NetDll_XNetInAddrToXnAddr | function | stub |
-| NetDll_XNetQosGetListenStats | function | missing |
-| NetDll_XNetQosListen | function | stub |
-| NetDll_XNetQosLookup | function | stub |
-| NetDll_XNetQosRelease | function | stub |
-| NetDll_XNetQosServiceLookup | function | stub |
+| NetDll_XNetInAddrToXnAddr | function | implemented |
+| NetDll_XNetQosGetListenStats | function | implemented |
+| NetDll_XNetQosListen | function | implemented |
+| NetDll_XNetQosLookup | function | implemented |
+| NetDll_XNetQosRelease | function | implemented |
+| NetDll_XNetQosServiceLookup | function | implemented |
 | NetDll_XNetRandom | function | implemented |
-| NetDll_XNetRegisterKey | function | stub |
+| NetDll_XNetRegisterKey | function | implemented |
 | NetDll_XNetReplaceKey | function | stub |
 | NetDll_XNetServerToInAddr | function | stub |
 | NetDll_XNetSetOpt | function | stub |
@@ -160,9 +160,9 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | NetDll_XNetStartup | function | stub |
 | NetDll_XNetTsAddrToInAddr | function | missing |
 | NetDll_XNetUnregisterInAddr | function | stub |
-| NetDll_XNetUnregisterKey | function | stub |
-| NetDll_XNetXnAddrToInAddr | function | stub |
-| NetDll_XNetXnAddrToMachineId | function | missing |
+| NetDll_XNetUnregisterKey | function | implemented |
+| NetDll_XNetXnAddrToInAddr | function | implemented |
+| NetDll_XNetXnAddrToMachineId | function | implemented |
 | NetDll_XnpCapture | function | missing |
 | NetDll_XnpConfig | function | missing |
 | NetDll_XnpConfigUPnP | function | missing |
@@ -188,25 +188,25 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | NetDll_XnpSaveMachineAccount | function | missing |
 | NetDll_XnpSetVlanXboxName | function | missing |
 | NetDll_XnpUnregisterKeyForCallerType | function | missing |
-| NetDll___WSAFDIsSet | function | stub |
+| NetDll___WSAFDIsSet | function | implemented |
 | NetDll_accept | function | stub |
-| NetDll_bind | function | stub |
-| NetDll_closesocket | function | stub |
-| NetDll_connect | function | stub |
-| NetDll_getpeername | function | stub |
-| NetDll_getsockname | function | stub |
-| NetDll_getsockopt | function | stub |
+| NetDll_bind | function | implemented |
+| NetDll_closesocket | function | implemented |
+| NetDll_connect | function | implemented |
+| NetDll_getpeername | function | implemented |
+| NetDll_getsockname | function | implemented |
+| NetDll_getsockopt | function | implemented |
 | NetDll_inet_addr | function | implemented |
-| NetDll_ioctlsocket | function | stub |
+| NetDll_ioctlsocket | function | implemented |
 | NetDll_listen | function | stub |
-| NetDll_recv | function | stub |
-| NetDll_recvfrom | function | stub |
-| NetDll_select | function | stub |
-| NetDll_send | function | stub |
-| NetDll_sendto | function | stub |
-| NetDll_setsockopt | function | stub |
-| NetDll_shutdown | function | stub |
-| NetDll_socket | function | stub |
+| NetDll_recv | function | implemented |
+| NetDll_recvfrom | function | implemented |
+| NetDll_select | function | implemented |
+| NetDll_send | function | implemented |
+| NetDll_sendto | function | implemented |
+| NetDll_setsockopt | function | implemented |
+| NetDll_shutdown | function | implemented |
+| NetDll_socket | function | implemented |
 | NtAllocateVirtualMemory | function | implemented |
 | NtCancelTimer | function | implemented |
 | NtClearEvent | function | implemented |
@@ -318,8 +318,8 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XMsgInProcessCall | function | implemented |
 | XMsgStartIORequest | function | implemented |
 | XMsgSystemProcessCall | function | implemented |
-| XNetLogonGetMachineID | function | missing |
-| XNetLogonGetTitleID | function | missing |
+| XNetLogonGetMachineID | function | implemented |
+| XNetLogonGetTitleID | function | stub |
 | XNotifyGetNext | function | implemented |
 | XNotifyPositionUI | function | stub |
 | XamAlloc | function | implemented |
@@ -398,16 +398,16 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamReadBiometricData | function | missing |
 | XamReadString | function | missing |
 | XamReadTileToTexture | function | missing |
-| XamSessionCreateHandle | function | stub |
-| XamSessionRefObjByHandle | function | stub |
+| XamSessionCreateHandle | function | implemented |
+| XamSessionRefObjByHandle | function | implemented |
 | XamShowAchievementsUI | function | stub |
 | XamShowCustomMessageComposeUI | function | stub |
 | XamShowCustomPlayerListUI | function | stub |
 | XamShowDeviceSelectorUI | function | implemented |
 | XamShowDirtyDiscErrorUI | function | implemented |
 | XamShowFriendRequestUI | function | stub |
-| XamShowFriendsUI | function | stub |
-| XamShowGameInviteUI | function | stub |
+| XamShowFriendsUI | function | implemented |
+| XamShowGameInviteUI | function | implemented |
 | XamShowGameVoiceChannelUI | function | stub |
 | XamShowGamerCardUIForXUID | function | stub |
 | XamShowGoldUpgradeUI | function | stub |
@@ -426,7 +426,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamShowVoiceMailUI | function | stub |
 | XamShowWordRegisterUI | function | stub |
 | XamTaskSchedule | function | implemented |
-| XamUserAreUsersFriends | function | stub |
+| XamUserAreUsersFriends | function | implemented |
 | XamUserCheckPrivilege | function | implemented |
 | XamUserCreateAchievementEnumerator | function | implemented |
 | XamUserCreateStatsEnumerator | function | stub |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 203, stub 128, missing 128 / 459
+Functions: implemented 252, stub 93, missing 114 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

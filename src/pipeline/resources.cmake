@@ -61,6 +61,7 @@ file(GLOB _lr_runtime_headers CONFIGURE_DEPENDS RELATIVE "${_lr_src_root}/src"
   "${_lr_src_root}/src/runtime/*.h" "${_lr_src_root}/src/runtime/kernel/*.h" "${_lr_src_root}/src/runtime/memory/*.h"
   "${_lr_src_root}/src/runtime/gpu/*.h" "${_lr_src_root}/src/runtime/gpu/shader/*.h"
   "${_lr_src_root}/src/runtime/gpu/vk/*.h" "${_lr_src_root}/src/runtime/audio/*.h"
+  "${_lr_src_root}/src/runtime/net/*.h"
   "${_lr_src_root}/src/common/*.h"
   "${_lr_src_root}/src/formats/xex2.h")
 set(_lr_runtime_files "")

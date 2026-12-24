@@ -17,6 +17,7 @@
 #include "runtime/gpu/mmio.h"
 #include "runtime/gpu/pm4.h"
 #include "runtime/kernel/audio_driver.h"
+#include "runtime/kernel/online.h"
 #include "runtime/kernel/guest_structs.h"
 #include "runtime/kernel/glue.h"
 #include "runtime/kernel/registry.h"
@@ -49,7 +50,8 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
       timers_(*this),
       dispatcher_(mem.base()),
       content_(vfs_, cfg_.user_dir.empty() ? std::filesystem::path() : cfg_.user_dir / "content"),
-      deadlock_(*this) {
+      deadlock_(*this),
+      online_(std::make_unique<Online>(*this)) {
   vfs_.mount_defaults(cfg_.game_dir, cfg_.user_dir);
   if (const auto r = publish_skin_package(cfg_.user_dir); !r)
     std::fprintf(stderr, "[game] the imported skins cannot be offered to the game: %s\n", r.error().message.c_str());
@@ -87,6 +89,7 @@ Kernel::Kernel(runtime::GuestMemory& mem, KernelConfig cfg)
 }
 
 Kernel::~Kernel() {
+  online_->disconnect();  // it writes in guest memory
   audio_->shutdown();  // no more guest callbacks
   gpu_->stop();
   deadlock_.stop();

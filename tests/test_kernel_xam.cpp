@@ -443,6 +443,27 @@ TEST_CASE("input reports no controller connected", "[unit][kernel][xam]") {
   CHECK(f.call("XamInputSetState", 0u, 0u, buf) == ERROR_DEVICE_NOT_CONNECTED);
 }
 
+TEST_CASE("a message request that went well leaves no last error behind", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t pcr = f.alloc(0x200), thread = f.alloc(0x200), buf = f.alloc(0x20);
+  wr(f, pcr + 0x100, thread);
+  const auto request = [&](uint32_t app, uint32_t message) {
+    wr(f, thread + 0x160, ERROR_IO_PENDING);  // an earlier call's
+    GuestCall c;
+    c.base = f.mem.base();
+    c.r1 = KernelFixture::kStackPointer;
+    c.r13 = pcr;
+    c.gpr[0] = app;
+    c.gpr[1] = message;
+    c.gpr[3] = buf;
+    c.gpr[4] = 0x18;
+    find_import("XMsgStartIORequest").fn(c);
+    return rd(f, thread + 0x160);
+  };
+  CHECK(request(0xFB, 0x000B0006) == 0u);
+  CHECK(request(0xFB, 0x000B0099) == ERROR_IO_PENDING);  // a failure keeps it
+}
+
 TEST_CASE("XMsg requests to the XAM app (0xFE) complete at once", "[unit][kernel][xam]") {
   KernelFixture f;
   constexpr uint32_t kXamApp = 0xFE, kXFail = 0x80004005, kXNotFound = 0x80070490;

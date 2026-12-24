@@ -158,6 +158,14 @@ inline constexpr uint32_t kXnSysUi = 0x00000009;
 inline constexpr uint32_t kXnSysSigninChanged = 0x0000000A;
 inline constexpr uint32_t kXnSysStorageDevicesChanged = 0x0000000B;
 
+// The LIVE area (1): connected (the parameter is why), and an invitation accepted (the parameter is the user).
+inline constexpr uint32_t kXnLiveConnectionChanged = 0x02000001;
+inline constexpr uint32_t kXnLiveInviteAccepted = 0x02000002;
+inline constexpr uint32_t kOnlineLogonEstablished = 0x001510F0;  // XONLINE_S_LOGON_CONNECTION_ESTABLISHED
+
+// Queues a notification for every listener that wants its area, from any thread.
+void notify_listeners(uint32_t id, uint32_t param);
+
 // Creates a XAM enumerator handle over fixed items (`items.size()` must be a multiple of item_size; item_size > 0):
 // each XamEnumerate copies up to items_per_enumerate of them and returns ERROR_NO_MORE_FILES once all were handed
 // out. `header` initializes the guest X_KENUMERATOR (items_per_enumerate is overwritten); extra_size zeroed bytes

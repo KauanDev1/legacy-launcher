@@ -40,6 +40,7 @@ class GpuSystem;     // runtime/gpu/gpu_system.h; same reason
 
 namespace lr::kernel {
 
+class Online;       // runtime/kernel/online.h
 class AudioDriver;  // runtime/kernel/audio_driver.h
 
 struct KernelConfig {
@@ -69,6 +70,8 @@ struct MessageBox {
   std::string title, text;
   std::vector<std::string> buttons;
   uint32_t focus = 0;
+  bool ours = false;     // not the game's: it waits for the picture, and never becomes a window of the desktop
+  uint32_t seconds = 0;  // closes by itself after them; 0: never
 };
 // Shows the box and returns the index of the button pressed, or nullopt when it was closed without one. Runs on the
 // guest thread that asked, which waits for it.
@@ -167,6 +170,9 @@ class Kernel {
   // The XAudio render driver (runtime/kernel/audio_driver.h).
   AudioDriver& audio() { return *audio_; }
 
+  // The local network as the game's Xbox LIVE (runtime/kernel/online.h); nothing until connected.
+  Online& online() { return *online_; }
+
   // The virtual controller behind XamInput* (runtime/kernel/input.h); not connected until something connects it.
   Input& input() { return input_; }
 
@@ -185,6 +191,9 @@ class Kernel {
   // to start instead, empty for the dashboard. Does not return. None (the default): a guest fatal.
   void set_title_exit_handler(std::function<void(const std::string& image)> handler) { title_exit_handler_ = std::move(handler); }
   const std::function<void(const std::string&)>& title_exit_handler() const { return title_exit_handler_; }
+  // Who shows the players there are to invite (XamShowGameInviteUI, XamShowFriendsUI); none: those screens fail to open.
+  void set_players_handler(std::function<void()> handler) { players_handler_ = std::move(handler); }
+  const std::function<void()>& players_handler() const { return players_handler_; }
   // Who types into XamShowKeyboardUI; none (the default): the text it starts with is accepted.
   void set_text_prompt_handler(TextPromptHandler handler) { text_prompt_handler_ = std::move(handler); }
   const TextPromptHandler& text_prompt_handler() const { return text_prompt_handler_; }
@@ -211,6 +220,7 @@ class Kernel {
   std::string user_name_;
   MessageBoxHandler message_box_handler_;
   TextPromptHandler text_prompt_handler_;
+  std::function<void()> players_handler_;
   std::function<void(const std::string&)> title_exit_handler_;
   runtime::PageHeap heap4k_;
   runtime::PageHeap heap64k_;
@@ -231,6 +241,7 @@ class Kernel {
   std::unique_ptr<gpu::GpuSystem> gpu_;
   std::unique_ptr<AudioDriver> audio_;
   std::unique_ptr<audio::XmaDecoder> xma_;
+  std::unique_ptr<Online> online_;  // its thread is stopped by ~Kernel
 };
 
 // Creates the process-wide Kernel over `mem`, which must outlive all guest code and span the whole 4 GiB guest

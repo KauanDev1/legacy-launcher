@@ -25,6 +25,15 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 ## Estado atual
 
+**Jogar em rede local** (2026-12-24): o multijogador do próprio jogo, sobre a rede local (`src/runtime/net/lan.*`,
+`src/runtime/kernel/online.*`, `src/runtime/lan_play.*`; desenho em `docs/superpowers/specs/2026-12-24-lan-play-design.md`). Só se entra
+por convite, com as duas perguntas que o dono pediu, até 8 por mundo e sem nicks repetidos.
+
+**Tabelas de salto** (2026-12-24): dois defeitos que derrubavam o jogo. O XenonRecomp comparava os 64 bits do registrador num
+`switch` (o console olha 32): com sobra na metade alta, o jogo saltava para um endereço qualquer (patch 0013, atinge as 228 tabelas).
+E quatro `switch` sem limite escrito, três deles na rede, viravam chamadas indiretas (`resolve_trusted_switches`).
+Uma queda do jogo agora também escreve `[crash] +0x...` no log: `tools/crash_stack.py <jogo> <log>` diz em que função estava.
+
 **Mundos, nick e pasta** (2026-12-24): o launcher lista, importa e copia mundos (`src/pipeline/worlds.*`), guarda o nick
 (`src/common/player.*`) e abre a pasta de dados. O leitor de STFS segue as tabelas de hash (arquivos em pedaços). Um mundo copiado e
 importado de volta aparece no jogo; um pacote `CON` de um console de verdade não foi testado (só pacotes montados nos testes).
@@ -61,7 +70,8 @@ Alt+F4 fecha o jogo.
 **Queda ao criar um mundo** (aberto): voltou a acontecer com o dono em 2026-12-23, logo depois do aviso do modo Criativo, sem
 nenhuma mensagem do jogo. Não foi reproduzida em dez tentativas. Um processo que some assim foi morto por um sinal (palpite); o
 jogo agora ignora SIGPIPE, um dos candidatos, e o launcher escreve no fim de `work/logs/game.log` como o jogo terminou (código ou
-sinal): é a primeira coisa a olhar se acontecer de novo.
+sinal): é a primeira coisa a olhar se acontecer de novo. O defeito das tabelas de salto acima pode ser a causa (palpite: some sem mensagem do
+jogo e depende do que sobrou num registrador).
 
 **Mouse nos menus** (2026-12-23): uma cruz nossa aparece desde a abertura e escolhe botões, linhas, caixas, barras e dicas do rodapé
 (`src/runtime/guest_menu.*`, `title_hooks.cpp`, `docs/reverse-engineering/title-hooks.md`). Nada muda nos arquivos do jogo; os endereços são

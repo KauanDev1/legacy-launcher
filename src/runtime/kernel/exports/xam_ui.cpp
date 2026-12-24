@@ -163,6 +163,14 @@ void XamLoaderLaunchTitle(GuestCall& c, uint32_t image, uint32_t /*flags*/) {
   guest_fatal("the game asked to relaunch itself (XamLoaderLaunchTitle)");
 }
 
+// XamShowGameInviteUI(user, ...), XamShowFriendsUI(user): the players on the local network; it is open when they return.
+uint32_t XamShowGameInviteUI() {
+  if (!kernel().players_handler()) return ERROR_FUNCTION_FAILED;
+  kernel().players_handler()();
+  return ERROR_SUCCESS;
+}
+uint32_t XamShowFriendsUI() { return XamShowGameInviteUI(); }
+
 }  // namespace exports
 
 LR_KERNEL(XamShowMessageBoxUI);
@@ -175,8 +183,8 @@ LR_KERNEL_STUB(XamShowAchievementsUI, ERROR_FUNCTION_FAILED);
 LR_KERNEL_STUB(XamShowCustomMessageComposeUI, ERROR_FUNCTION_FAILED);
 LR_KERNEL_STUB(XamShowCustomPlayerListUI, ERROR_FUNCTION_FAILED);
 LR_KERNEL_STUB(XamShowFriendRequestUI, ERROR_FUNCTION_FAILED);
-LR_KERNEL_STUB(XamShowFriendsUI, ERROR_FUNCTION_FAILED);
-LR_KERNEL_STUB(XamShowGameInviteUI, ERROR_FUNCTION_FAILED);
+LR_KERNEL(XamShowFriendsUI);
+LR_KERNEL(XamShowGameInviteUI);
 LR_KERNEL_STUB(XamShowGameVoiceChannelUI, ERROR_FUNCTION_FAILED);
 LR_KERNEL_STUB(XamShowGamerCardUIForXUID, ERROR_FUNCTION_FAILED);
 LR_KERNEL_STUB(XamShowGoldUpgradeUI, ERROR_FUNCTION_FAILED);

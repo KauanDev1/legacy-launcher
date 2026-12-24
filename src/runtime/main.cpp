@@ -98,6 +98,7 @@
 #include "runtime/kernel/glue.h"
 #include "runtime/kernel/input.h"
 #include "runtime/kernel/kernel.h"
+#include "runtime/kernel/online.h"
 #include "runtime/kernel/registry.h"
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/trace.h"
@@ -106,6 +107,7 @@
 #include "runtime/key_glyphs.h"
 #include "runtime/loader.h"
 #include "runtime/dialog.h"
+#include "runtime/lan_play.h"
 #include "runtime/overlay.h"
 #include "runtime/text_dialog.h"
 #include "runtime/text_entry.h"
@@ -128,6 +130,7 @@ struct Options {
   std::string data;  // --data: the extracted game (read-only mount); default: the image directory
   std::string user;  // --user: writable data (saves, cache)
   bool headless = false;
+  bool lan = false;  // the local network without a window too
   bool coverage = false;
   bool strict_memory = false;  // uncommitted heap pages PROT_NONE (lr::kernel::KernelConfig::strict_memory)
   bool trace_imports = false;
@@ -719,7 +722,7 @@ class MessageBoxes {
       if (entry_) SDL_StartTextInput();
       drawn_ = false;
       swaps_ = gpu_swaps();
-      since_ = std::chrono::steady_clock::now();
+      opened_ = since_ = std::chrono::steady_clock::now();
       input().divert(true);
     }
     while (const auto e = input().next_diverted())
@@ -731,9 +734,14 @@ class MessageBoxes {
     if (const uint64_t now = gpu_swaps(); now != swaps_) {
       swaps_ = now;
       since_ = std::chrono::steady_clock::now();
-    } else if (std::chrono::steady_clock::now() - since_ > std::chrono::seconds(3)) {
+    } else if ((asked_ == nullptr || !asked_->ours) && std::chrono::steady_clock::now() - since_ > std::chrono::seconds(3)) {
       close();
       answer_in_window(window);
+      return opened;
+    }
+    if (asked_ != nullptr && asked_->seconds != 0 && std::chrono::steady_clock::now() - opened_ > std::chrono::seconds(asked_->seconds)) {
+      close();
+      answer(std::optional<uint32_t>());
       return opened;
     }
     const auto screen = g_vk_backend->screen_info();
@@ -822,6 +830,7 @@ class MessageBoxes {
   uint32_t revision_ = 0, width_ = 0, height_ = 0;  // of view_
   uint64_t swaps_ = 0;
   std::chrono::steady_clock::time_point since_;  // the picture last changed
+  std::chrono::steady_clock::time_point opened_;
 };
 
 // What the gamepad in use has printed on it, for the hints.
@@ -1003,9 +1012,11 @@ class HostInput {
   // The keys that are ours unless the player uses them in the game.
   bool own_key(const SDL_KeyboardEvent& key) {
     const SDL_Scancode code = key.keysym.scancode;
-    if ((code != SDL_SCANCODE_F3 && code != SDL_SCANCODE_F11) || controls_.action_of(static_cast<uint32_t>(code))) return false;
+    if ((code != SDL_SCANCODE_F2 && code != SDL_SCANCODE_F3 && code != SDL_SCANCODE_F11) || controls_.action_of(static_cast<uint32_t>(code))) return false;
     if (key.type != SDL_KEYDOWN || key.repeat != 0) return true;
-    if (code == SDL_SCANCODE_F3) {
+    if (code == SDL_SCANCODE_F2) {
+      if (const auto& players = lr::kernel::kernel().players_handler()) players();
+    } else if (code == SDL_SCANCODE_F3) {
       if (g_display_on) g_display.toggle();
     } else {
       const bool full = (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -1083,6 +1094,7 @@ int main(int argc, char** argv) {
     if (a == "--headless") opt.headless = true;
     else if (a == "--coverage") opt.coverage = true;
     else if (a == "--strict-memory") opt.strict_memory = true;
+    else if (a == "--lan") opt.lan = true;
     else if (a == "--trace-imports") opt.trace_imports = true;
     else if (a == "--trace-gpu") opt.trace_gpu = true;
     else if (a == "--dump-shaders") opt.dump_shaders = true;
@@ -1380,6 +1392,24 @@ int main(int argc, char** argv) {
     lr::kernel::kernel().set_message_box_handler([&boxes](const lr::kernel::MessageBox& b) { return boxes.ask(b); });
   if (!opt.headless) {
     lr::kernel::kernel().set_text_prompt_handler([&boxes](const lr::kernel::TextPrompt& p) { return boxes.ask(p); });
+  }
+  // The other games on the network. Alone, or without one, the game goes on as it always did.
+  std::unique_ptr<lr::runtime::LanPlay> lan_play;
+  if (!opt.headless || opt.lan) {
+    lr::kernel::Kernel& k = lr::kernel::kernel();
+    lan_play = std::make_unique<lr::runtime::LanPlay>(k.online(), [](const lr::kernel::MessageBox& b) {
+      const auto& handler = lr::kernel::kernel().message_box_handler();
+      return handler ? handler(b) : std::optional<uint32_t>(b.focus);
+    });
+    lr::kernel::Online::Handlers h;
+    h.invitation = [p = lan_play.get()](const lr::net::Invitation& v) { p->invited(v); };
+    h.answer = [p = lan_play.get()](const lr::net::Peer& who, bool yes) { p->answered(who, yes); };
+    if (auto r = k.online().connect({.nick = k.user_name()}, std::move(h)); r) {
+      k.set_players_handler([p = lan_play.get()] { p->show_players(); });
+      std::fprintf(stderr, "[lan] %s\n", k.user_name().c_str());
+    } else {
+      std::fprintf(stderr, "warning: %s: no play over the local network\n", r.error().message.c_str());
+    }
   }
   lr::kernel::kernel().set_title_exit_handler([](const std::string& image) {
     std::fprintf(stderr, "[game] the game closed itself%s%s\n", image.empty() ? "" : ", to start ", image.c_str());

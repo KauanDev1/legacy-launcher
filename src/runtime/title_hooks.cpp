@@ -231,3 +231,10 @@ extern "C" void lr_install_title_hooks(uint8_t* base) {
     return tick != 0 && now_ticks() - tick < kStalled.count();
   });
 }
+
+// XPartyGetUserList, which looks for its function in the console's system. Without one it says "not implemented", which the game
+// does not expect: it read a list nobody had written. There are no parties here: XPARTY_E_NOT_IN_PARTY.
+PPC_FUNC(sub_8280F5A0) {
+  (void)base;
+  ctx.r3.u64 = 0x807D0003;
+}

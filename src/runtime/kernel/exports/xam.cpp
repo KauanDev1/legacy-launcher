@@ -33,6 +33,7 @@
 #include "runtime/kernel/objects.h"
 #include "runtime/kernel/registry.h"
 #include "runtime/kernel/status.h"
+#include "runtime/kernel/online.h"
 #include "runtime/kernel/threads.h"
 #include "runtime/kernel/xam.h"
 
@@ -44,7 +45,7 @@ using U64Ptr = GuestPtr<be<uint64_t>>;
 using OverlappedPtr = GuestPtr<XAM_OVERLAPPED>;
 
 constexpr uint32_t kMaxUsers = 4;
-constexpr uint32_t kSigninStateLocal = 1;   // eXUserSigninState_SignedInLocally
+constexpr uint32_t kSigninStateLocal = 1, kSigninStateLive = 2;   // eXUserSigninState_SignedInLocally
 // XamUserGetXUID type mask bits the local profile answers: offline (1) and online (2, 4), as Xenia, whose local
 // profile matches every XUID type.
 constexpr uint32_t kUserTypeMask = 1 | 2 | 4;
@@ -135,6 +136,8 @@ class NotifyListener final : public KObject {
   std::mutex mutex_;
   std::deque<std::pair<uint32_t, uint32_t>> queue_;
 };
+std::mutex g_listeners_mutex;
+std::vector<std::weak_ptr<NotifyListener>> g_listeners;
 
 // --- Profile settings -------------------------------------------------------------------------------------------
 
@@ -192,6 +195,11 @@ constexpr DefaultSetting kDefaultSettings[] = {
     {0x10040039, 0},           // XPROFILE_GAMERCARD_TITLE_ACHIEVEMENTS_EARNED
 };
 
+bool is_local(uint64_t xuid) {
+  const Online& o = kernel().online();
+  return xuid == kLocalXuid || xuid == o.offline_xuid() || xuid == o.online_xuid();
+}
+
 const DefaultSetting* default_setting(uint32_t id) {
   for (const auto& d : kDefaultSettings)
     if (d.id == id) return &d;
@@ -213,6 +221,17 @@ Result<uint32_t> create_enumerator(uint32_t item_size, uint32_t items_per_enumer
   auto obj = std::make_shared<Enumerator>(k, body, item_size, items_per_enumerate, std::move(items));
   obj->set_guest_body(body);
   return k.objects().add(std::move(obj));
+}
+
+void notify_listeners(uint32_t id, uint32_t param) {
+  std::vector<std::shared_ptr<NotifyListener>> all;
+  {
+    std::lock_guard<std::mutex> lock(g_listeners_mutex);
+    std::erase_if(g_listeners, [](const auto& w) { return w.expired(); });
+    for (const auto& w : g_listeners) all.push_back(w.lock());
+  }
+  for (const auto& l : all)
+    if (l) l->enqueue(id, param);
 }
 
 uint32_t finish_overlapped(uint32_t overlapped, uint32_t result, uint32_t length) {
@@ -246,21 +265,6 @@ void complete_overlapped_for(GuestThread* t, uint32_t overlapped, uint32_t resul
 }
 
 namespace exports {
-
-// --- Sessions ---------------------------------------------------------------------------------------------------
-
-// XamSessionCreateHandle(handle*): a session (matchmaking, leaderboards) lives on Xbox LIVE, which does not exist
-// here, so none is created and XSessionCreate fails in the game's own library.
-uint32_t XamSessionCreateHandle(GuestCall& c, U32Ptr handle_out) {
-  if (handle_out.valid_range(4)) put(c, handle_out, 0);
-  return ERROR_FUNCTION_FAILED;
-}
-
-// XamSessionRefObjByHandle(handle, object*): no handle is a session's.
-uint32_t XamSessionRefObjByHandle(GuestCall& c, uint32_t /*handle*/, U32Ptr object_out) {
-  if (object_out.valid_range(4)) put(c, object_out, 0);
-  return ERROR_FUNCTION_FAILED;
-}
 
 // --- Enumerators and XOVERLAPPED --------------------------------------------------------------------------------
 
@@ -356,6 +360,11 @@ uint32_t XamNotifyCreateListener(uint64_t mask, uint32_t max_version) {
   listener->set_guest_header(header);
   listener->enqueue(kXnSysSigninChanged, 1);  // bit per signed-in user index
   listener->enqueue(kXnSysStorageDevicesChanged, 0);
+  if (k.online().on()) listener->enqueue(kXnLiveConnectionChanged, kOnlineLogonEstablished);
+  {
+    std::lock_guard<std::mutex> lock(g_listeners_mutex);
+    g_listeners.push_back(listener);
+  }
   return k.objects().add(std::move(listener));
 }
 
@@ -376,7 +385,10 @@ uint32_t XNotifyGetNext(GuestCall& c, uint32_t handle, uint32_t match_id, U32Ptr
 
 // --- User -------------------------------------------------------------------------------------------------------
 
-uint32_t XamUserGetSigninState(uint32_t user_index) { return user_index == 0 ? kSigninStateLocal : 0; }
+// The local network takes the place of Xbox LIVE: with it the player is signed in there too.
+uint32_t XamUserGetSigninState(uint32_t user_index) {
+  return user_index != 0 ? 0 : kernel().online().on() ? kSigninStateLive : kSigninStateLocal;
+}
 
 // XamUserCheckPrivilege(user_index, privilege, result*): the local profile (user 0, or 0xFF = any user) has every
 // privilege (*result = TRUE), as Xenia; other users are not signed in.
@@ -395,14 +407,14 @@ uint32_t XamUserGetDeviceContext(GuestCall& c, uint32_t user_index, uint32_t /*u
   return (user_index == 0 || (user_index & 0xFF) == 0xFF) ? ERROR_SUCCESS : X_E_INVALIDARG;
 }
 
-// XamUserGetXUID(user_index, type_mask, xuid*): the local XUID for any offline/online type bit.
+// XamUserGetXUID(user_index, type_mask, xuid*): the offline number (bit 0) or the online one (runtime/kernel/online.h).
 uint32_t XamUserGetXUID(GuestCall& c, uint32_t user_index, uint32_t type_mask, U64Ptr xuid_out) {
   if (!xuid_out.valid_range(8)) return X_E_INVALIDARG;
   if (user_index >= kMaxUsers) return X_E_INVALIDARG;
   uint64_t xuid = 0;
   uint32_t result = X_E_NO_SUCH_USER;
   if (user_index == 0 && (type_mask & kUserTypeMask) != 0) {
-    xuid = kLocalXuid;
+    xuid = (type_mask & 1) != 0 ? kernel().online().offline_xuid() : kernel().online().online_xuid();
     result = ERROR_SUCCESS;
   }
   *xuid_out.get(c.base) = xuid;
@@ -424,14 +436,14 @@ uint32_t XamUserGetName(GuestCall& c, uint32_t user_index, uint32_t buffer, uint
 
 // XamUserGetSigninInfo(user_index, flags, info*): X_USER_SIGNIN_INFO {xuid +0, unk +8, signin_state +0xC,
 // unk +0x10, unk +0x14, name[16] +0x18} (0x28 bytes, Xenia xam_user.cc), zeroed first.
-uint32_t XamUserGetSigninInfo(GuestCall& c, uint32_t user_index, uint32_t /*flags*/, uint32_t info) {
+uint32_t XamUserGetSigninInfo(GuestCall& c, uint32_t user_index, uint32_t flags, uint32_t info) {
   if (!GuestPtr<uint8_t>{info}.valid_range(0x28)) return X_E_INVALIDARG;
   uint8_t* p = c.base + info;
   std::memset(p, 0, 0x28);
   if (user_index >= kMaxUsers) return X_E_INVALIDARG;
   if (user_index != 0) return X_E_NO_SUCH_USER;
-  *reinterpret_cast<be<uint64_t>*>(p) = kLocalXuid;
-  *reinterpret_cast<be<uint32_t>*>(p + 0x0C) = kSigninStateLocal;
+  *reinterpret_cast<be<uint64_t>*>(p) = (flags & 1) != 0 ? kernel().online().offline_xuid() : kernel().online().online_xuid();
+  *reinterpret_cast<be<uint32_t>*>(p + 0x0C) = XamUserGetSigninState(0);
   const std::string& name = kernel().user_name();
   std::memcpy(p + 0x18, name.data(), std::min<size_t>(name.size(), 15));
   return ERROR_SUCCESS;
@@ -478,7 +490,7 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
       s->user = xuids ? xuid : uint64_t{user_index} << 32;
       s->setting_id = id;
       s->data_type = static_cast<uint8_t>(setting_type(id));
-      const bool local = !xuids || xuid == kLocalXuid;
+      const bool local = !xuids || is_local(xuid);
       if (const auto stored = local ? kernel().profile().get(id) : std::nullopt) {
         s->from = 2;
         if (is_blob(id)) {
@@ -491,7 +503,7 @@ uint32_t XamUserReadProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32_
         }
         continue;
       }
-      const DefaultSetting* d = (!xuids || xuid == kLocalXuid) ? default_setting(id) : nullptr;
+      const DefaultSetting* d = local ? default_setting(id) : nullptr;
       if (d != nullptr && (setting_type(id) == kSettingInt32 || setting_type(id) == kSettingFloat)) {
         s->from = 1;
         s->data_value = uint64_t{d->value} << 32;
@@ -530,15 +542,16 @@ uint32_t XamUserWriteProfileSettings(GuestCall& c, uint32_t /*title_id*/, uint32
 // XamUserGetIndexFromXUID(xuid (64-bit), flags, index*).
 uint32_t XamUserGetIndexFromXUID(GuestCall& c, uint64_t xuid, uint32_t /*flags*/, U32Ptr index) {
   if (!index.valid_range(4)) return X_E_INVALIDARG;
-  if (xuid != kLocalXuid) return X_E_NO_SUCH_USER;
+  if (!is_local(xuid)) return X_E_NO_SUCH_USER;
   *index.get(c.base) = 0;
   return ERROR_SUCCESS;
 }
 
-// XamUserAreUsersFriends(user, xuids*, count, result*, overlapped*): nobody is.
+// XamUserAreUsersFriends(user, xuids*, count, result*, overlapped*): on the local network everybody is, since a world is only
+// entered by invitation and the game turns away who is nobody's friend there; alone, nobody.
 uint32_t XamUserAreUsersFriends(GuestCall& c, uint32_t /*user*/, uint32_t /*xuids*/, uint32_t /*count*/, U32Ptr result,
                                 uint32_t overlapped) {
-  put(c, result, 0);
+  put(c, result, kernel().online().on() ? 1 : 0);
   return finish_overlapped(overlapped, ERROR_SUCCESS);
 }
 
@@ -588,12 +601,10 @@ LR_KERNEL(XamUserWriteProfileSettings);
 LR_KERNEL(XamUserCreateAchievementEnumerator);
 // Players the local user cannot know (no LIVE) and what LIVE keeps about them.
 LR_KERNEL(XamUserGetIndexFromXUID);
-LR_KERNEL_STUB_FN(XamUserAreUsersFriends);
+LR_KERNEL(XamUserAreUsersFriends);
 LR_KERNEL_STUB(XamUserCreateStatsEnumerator, ERROR_FUNCTION_FAILED);   // leaderboards
 LR_KERNEL_STUB(XamUserGetMembershipTierFromXUID, 0);                   // no membership
 LR_KERNEL_STUB(XamUserGetOnlineCountryFromXUID, 0);                    // unknown
-LR_KERNEL_STUB_FN(XamSessionCreateHandle);    // no Xbox LIVE, no session
-LR_KERNEL_STUB_FN(XamSessionRefObjByHandle);  // no session was created
 LR_KERNEL_STUB(XamVoiceIsActiveProcess, 0);  // voice chat is not active in this process (offline, no voice)
 LR_KERNEL_STUB(XamVoiceHeadsetPresent, 0);   // no headset on any controller port
 LR_KERNEL_STUB(XamIsUIActive, 0);  // no system UI (guide, dialogs) ever opens in M2
