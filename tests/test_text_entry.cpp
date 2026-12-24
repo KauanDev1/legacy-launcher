@@ -52,6 +52,28 @@ TEST_CASE("the keyboard's rows go round and wide keys are one step", "[unit][dia
   CHECK(e.answer() == std::nullopt);
 }
 
+TEST_CASE("the keys say which button of the controller does the same", "[unit][dialog]") {
+  const auto view = entry().render(1280, 720);
+  REQUIRE(view.buttons.size() == 46);
+  const auto has = [&](size_t key, uint32_t rgb) {
+    const auto& b = view.buttons[key];
+    for (uint32_t y = b.y; y < b.y + b.height; ++y)
+      for (uint32_t x = b.x; x < b.x + b.width; ++x) {
+        const uint8_t* p = view.image.rgba.data() + (size_t{y} * view.image.width + x) * 4;
+        if ((uint32_t{p[0]} << 16 | uint32_t{p[1]} << 8 | p[2]) == rgb) return true;
+      }
+    return false;
+  };
+  constexpr uint32_t kYellow = 0xB88600, kBlue = 0x1F5FC4, kRed = 0xB82020, kDark = 0x303030;
+  CHECK(has(40, kDark));    // LB: capitals
+  CHECK(has(41, kDark));    // RB: signs
+  CHECK(has(42, kYellow));  // Y: space
+  CHECK(has(43, kBlue));    // X: erase
+  CHECK(has(44, kRed));     // B: cancel
+  CHECK(has(45, kDark));    // Start: OK
+  CHECK_FALSE(has(39, kDark));
+}
+
 TEST_CASE("the real keyboard writes too", "[unit][dialog]") {
   TextEntry e = entry("", 8);
   e.type("Ilha");

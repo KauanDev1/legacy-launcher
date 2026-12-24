@@ -47,6 +47,7 @@ class App {
     bool edit_graphics = false;
     bool edit_skins = false;  // start with the skins open
     bool edit_worlds = false;  // or the worlds
+    bool edit_nick = false;    // or the nick
     // Gives SDL a mapping for a gamepad it does not know: it comes back as a known one (pad_connected).
     std::function<void(const std::string& mapping)> add_mapping;
   };
@@ -173,9 +174,12 @@ class App {
   bool worlds_failed_ = false;
 
   // The player's name in the game (common/player.h).
+  void show_nick();
   void draw_nick();
-  std::array<char, 32> nick_{};
-  std::string nick_status_;
+  Dialog nick_dialog_;
+  std::array<char, 32> nick_{};  // being written
+  std::string saved_nick_, nick_error_;
+  bool focus_nick_ = false;
 
   // The picture.
   graphics::Graphics graphics_;

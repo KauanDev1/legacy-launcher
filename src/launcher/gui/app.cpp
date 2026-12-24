@@ -86,7 +86,8 @@ App::App(Settings settings) : settings_(std::move(settings)) {
   if (settings_.edit_graphics) show_settings(SettingsTab::Graphics);
   if (settings_.edit_skins) show_skins();
   if (settings_.edit_worlds) show_worlds();
-  std::snprintf(nick_.data(), nick_.size(), "%s", player::load_nick(DataPaths::from_root(settings_.root).user).c_str());
+  saved_nick_ = player::load_nick(DataPaths::from_root(settings_.root).user);
+  if (settings_.edit_nick) show_nick();
   refresh_from_disk();
 }
 
@@ -103,7 +104,8 @@ bool App::animating() const {
       page_tween_.moving() || settings_dialog_.tween.moving() ||
       settings_dialog_.open != (settings_dialog_.tween.position == 1.0f) || skins_dialog_.tween.moving() ||
       skins_dialog_.open != (skins_dialog_.tween.position == 1.0f) || worlds_dialog_.tween.moving() ||
-      worlds_dialog_.open != (worlds_dialog_.tween.position == 1.0f))
+      worlds_dialog_.open != (worlds_dialog_.tween.position == 1.0f) || nick_dialog_.tween.moving() ||
+      nick_dialog_.open != (nick_dialog_.tween.position == 1.0f))
     return true;
   return std::any_of(stages_.begin(), stages_.end(), [](const StageRow& r) {
     return r.state == StageState::Running && r.shown != r.fraction;
@@ -521,6 +523,7 @@ void App::draw_header() {
   ImGui::BeginGroup();
   widgets::text(f.small, rgb(theme::kMuted), "Minecraft: Xbox 360 Edition · nativo no Linux");
   ImGui::EndGroup();
+  const float title_end = ImGui::GetItemRectMax().x;
   const float header_h = std::max(mark, ImGui::GetItemRectMax().y - top.y);
 
   const StatusPill pill =
@@ -548,6 +551,16 @@ void App::draw_header() {
       !open_folder(settings_.root))
     add_log("[ERROR] Não foi possível abrir a pasta do jogo (falta o xdg-open).");
   widgets::tooltip_for_last_item("Abrir a pasta do jogo (mundos, skins e registros)");
+  // Who is playing, by name where there is room.
+  const std::string who = saved_nick_ + "##nick";
+  const float after = top.x + width - ps.x - side * 4 - px(44);
+  const float named = widgets::button_size(who.c_str(), f.label, widgets::ButtonIcon::Person).x;
+  const bool fits = after - named > title_end + px(16);
+  ImGui::SetCursorScreenPos(ImVec2(after - (fits ? named : side), top.y + (header_h - side) * 0.5f));
+  if (widgets::button(fits ? who.c_str() : "##nick", ImVec2(fits ? named : side, side), widgets::ButtonKind::Secondary, true,
+                      widgets::ButtonIcon::Person, f.label))
+    show_nick();
+  widgets::tooltip_for_last_item("Mudar o nick");
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(width, header_h));
 }
@@ -685,32 +698,58 @@ void App::draw_install_card(float height) {
   widgets::end_card();
 }
 
+void App::show_nick() {
+  nick_dialog_.open = true;
+  focus_nick_ = true;
+  nick_error_.clear();
+  std::snprintf(nick_.data(), nick_.size(), "%s", saved_nick_.c_str());
+}
+
 void App::draw_nick() {
+  if (!begin_dialog("Nick##nick", nick_dialog_, px(460), px(232))) return;
   const auto& f = theme::fonts();
-  vertical_gap(px(12));
-  ImGui::AlignTextToFramePadding();
-  ImGui::PushFont(f.strong);
-  ImGui::TextUnformatted("Nick");
-  ImGui::PopFont();
-  ImGui::SameLine(0.0f, px(10));
-  ImGui::SetNextItemWidth(std::min(px(190), ImGui::GetContentRegionAvail().x));
+  const float inner = ImGui::GetContentRegionAvail().x, left = ImGui::GetCursorStartPos().x;
+  const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+  const bool outside = ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                       !ImGui::IsMouseHoveringRect(at, ImVec2(at.x + size.x, at.y + size.y), false);
+  bool leave = outside || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+
+  widgets::text(f.heading, rgb(theme::kText), "Nick");
+  widgets::text(f.small, rgb(theme::kMuted), "Seu nome dentro do jogo.");
+  vertical_gap(px(10));
   const auto allowed = [](ImGuiInputTextCallbackData* data) {
     const ImWchar c = data->EventChar;
     return c < 0x80 && (c == ' ' || !player::clean_nick(std::string(1, static_cast<char>(c))).empty()) ? 0 : 1;
   };
-  ImGui::InputText("##nick", nick_.data(), player::kMaxNick + 1, ImGuiInputTextFlags_CallbackCharFilter, allowed);
-  if (ImGui::IsItemDeactivatedAfterEdit()) {
+  if (std::exchange(focus_nick_, false)) ImGui::SetKeyboardFocusHere();
+  ImGui::SetNextItemWidth(inner);
+  bool save = ImGui::InputText("##nick", nick_.data(), player::kMaxNick + 1,
+                               ImGuiInputTextFlags_CallbackCharFilter | ImGuiInputTextFlags_EnterReturnsTrue |
+                                   ImGuiInputTextFlags_AutoSelectAll,
+                               allowed);
+  const bool failed = !nick_error_.empty();
+  widgets::text(f.small, rgb(failed ? theme::kError : theme::kMuted),
+                failed          ? nick_error_
+                : game_running_ ? std::string("O jogo está aberto: o nick novo vale quando ele reabrir.")
+                                : std::string("Até 15 letras sem acento, números, espaço, _ e -."));
+
+  const ImVec2 ok = widgets::button_size("Salvar", nullptr), cancel = widgets::button_size("Cancelar", nullptr);
+  const float footer = ImGui::GetWindowHeight() - px(18) - ok.y;
+  ImGui::SetCursorPos(ImVec2(left + inner - ok.x - px(10) - cancel.x, footer));
+  leave = widgets::button("Cancelar##nick", ImVec2(0, 0), widgets::ButtonKind::Ghost) || leave;
+  ImGui::SetCursorPos(ImVec2(left + inner - ok.x, footer));
+  save = widgets::button("Salvar##nick", ImVec2(0, 0), widgets::ButtonKind::Primary) || save;
+  if (save && nick_dialog_.open) {
     const auto user = DataPaths::from_root(settings_.root).user;
-    const auto r = player::save_nick(user, nick_.data());
-    nick_status_ = !r ? r.error().message : game_running_ ? "Vale quando o jogo reabrir." : "Salvo.";
-    std::snprintf(nick_.data(), nick_.size(), "%s", player::load_nick(user).c_str());
+    if (const auto r = player::save_nick(user, nick_.data()); !r) {
+      nick_error_ = r.error().message;
+    } else {
+      saved_nick_ = player::load_nick(user);
+      leave = true;
+    }
   }
-  widgets::tooltip_for_last_item("Seu nome no jogo: até 15 letras sem acento, números, espaço, _ e -.");
-  if (!nick_status_.empty()) {
-    ImGui::SameLine(0.0f, px(10));
-    ImGui::AlignTextToFramePadding();
-    widgets::text(f.small, rgb(theme::kMuted), nick_status_);
-  }
+  if (leave) nick_dialog_.open = false;
+  end_dialog(nick_dialog_);
 }
 
 void App::draw_play_card(float height) {
@@ -758,8 +797,6 @@ void App::draw_play_card(float height) {
   }
   if (game_error_)
     widgets::error_alert("game_error", "Não foi possível iniciar o jogo", game_error_->message, game_error_->hint);
-
-  if (!tight) draw_nick();
 
   // The call to action sits at the bottom of the card; a faint block watermark fills the space above it.
   const float cta_h = px(56);
@@ -901,6 +938,7 @@ void App::frame() {
   draw_settings();
   draw_skins();
   draw_worlds();
+  draw_nick();
   ImGui::End();
 }
 

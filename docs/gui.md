@@ -61,7 +61,7 @@ O launcher não oferece mundos para baixar nem traz conteúdo do jogo.
 
 O botão da **pasta** abre a pasta de dados inteira (mundos, skins, registros) no gerenciador de arquivos, pelo `xdg-open`.
 
-O campo **Nick**, em cima de **Jogar**, é o nome do jogador no jogo: até 15 caracteres, letras sem acento, números, espaço, `_` e
+O botão do **bonequinho**, no topo, mostra o **Nick** e abre a janela para mudar. É o nome do jogador no jogo: até 15 caracteres, letras sem acento, números, espaço, `_` e
 `-` (`common/player.h`). Fica em `<pasta de dados>/user/nick.txt` e vale quando o jogo abre; vazio, volta a ser "Player". Mudar
 o nick não mexe nos mundos nem no inventário.
 
@@ -132,6 +132,7 @@ erro, o fim dele aparece em **Registro**. A última linha diz como ele terminou:
 | `--graphics` | Abre nos gráficos. |
 | `--skins` | Abre nas skins. |
 | `--worlds` | Abre nos mundos. |
+| `--nick` | Abre no nick. |
 | `--events <arquivo>` | Diagnóstico: reproduz eventos, um por linha (`click x y`, `rclick x y`, `wheel n`, `key <scancode>`, `wait ms`, `shot arquivo.bmp`), antes da captura. Com `SDL_VIDEODRIVER=offscreen` testa a interface sem abrir janela. |
 | `--export-brand <pasta>` | Gera o ícone e o banner do projeto na pasta e sai. |
 | `--screenshot <arquivo.bmp>` | Salva a janela num BMP e fecha (depois da instalação, se `--install` foi dado). Útil para documentação e testes sem mouse. |

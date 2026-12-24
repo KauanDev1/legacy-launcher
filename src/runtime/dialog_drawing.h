@@ -87,15 +87,30 @@ inline void draw_panel(Canvas& canvas, uint32_t width, uint32_t height) {
   canvas.fill(kBorder, kBorder, width - kBorder - 1, height - kBorder - 1, 0x6A6A6A);
   canvas.fill(kBorder, kBorder, width - 2 * kBorder, height - 2 * kBorder, 0xC4C4C4);
 }
+// The controller's button that does the same as a dialog's, drawn before its text; none without a name.
+struct Badge {
+  const char* name = "";
+  uint32_t rgb = 0;
+};
 // `on`: it has the focus. `lit`: it is switched on.
 inline void draw_button(Canvas& canvas, uint32_t left, uint32_t top, uint32_t width, uint32_t height, const std::string& text, bool on,
-                        bool lit = false) {
+                        bool lit = false, const Badge& badge = {}) {
   canvas.fill(left, top, width, height, 0x101010);
   canvas.fill(left + 1, top + 1, width - 1, height - 2, on ? 0xB4BCE8 : 0x9A9A9A);
   canvas.fill(left + 2, top + 2, width > 3 ? width - 3 : 0, height - 3, on ? 0x5A639C : 0x5C5C5C);
   canvas.fill(left + 2, top + 2, width > 4 ? width - 4 : 0, height - 4, on ? 0x7680BE : lit ? 0x5E8C4A : 0x747474);
   const std::vector<TextGlyph> label = glyphs(text);
-  const uint32_t x = left + (width - std::min(width, width_of(label))) / 2, y = top + (height - kTextHeight) / 2;
+  const std::vector<TextGlyph> mark = glyphs(badge.name);
+  constexpr uint32_t kAround = 3, kApart = 4;  // the badge's edge from its letters, and the text from it
+  const uint32_t badge_width = mark.empty() ? 0 : width_of(mark) + 2 * kAround, before = mark.empty() ? 0 : badge_width + kApart;
+  uint32_t x = left + (width - std::min(width, before + width_of(label))) / 2;
+  const uint32_t y = top + (height - kTextHeight) / 2;
+  if (!mark.empty()) {
+    canvas.fill(x + 1, y + 1, badge_width - 2, 11, badge.rgb);  // its corners cut
+    canvas.fill(x, y + 2, badge_width, 9, badge.rgb);
+    canvas.text(mark, x + kAround, y, 0xFFFFFF);
+    x += before;
+  }
   canvas.text(label, x + 1, y + 1, 0x2A2A2A);
   canvas.text(label, x, y, on ? 0xFFFF80 : 0xFFFFFF);
 }

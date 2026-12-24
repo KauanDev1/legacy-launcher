@@ -36,6 +36,10 @@ std::string capital(std::string c) {
   return c;
 }
 
+// As on the controller.
+constexpr Badge kShoulderLeft{"LB", 0x303030}, kShoulderRight{"RB", 0x303030}, kYellow{"Y", 0xB88600}, kBlue{"X", 0x1F5FC4},
+    kRed{"B", 0xB82020}, kStart{"START", 0x303030};
+
 }  // namespace
 
 std::optional<TextEntry> TextEntry::open(const lr::kernel::TextPrompt& prompt) {
@@ -112,7 +116,17 @@ Dialog::View TextEntry::render(uint32_t window_width, uint32_t window_height) co
     const Key& k = all[i];
     const uint32_t left = kLeft + k.column * (kKeyWidth + kGap), width = k.span * (kKeyWidth + kGap) - kGap;
     const uint32_t top = keys_top + k.row * (kKeyHeight + kGap) + (k.row == kRows - 1 ? 4 : 0);  // the last row apart
-    draw_button(canvas, left, top, width, kKeyHeight, k.label, i == focus);
+    Badge badge;
+    switch (k.kind) {
+      case Kind::Letter: break;
+      case Kind::Capitals: badge = kShoulderLeft; break;
+      case Kind::Signs: badge = kShoulderRight; break;
+      case Kind::Space: badge = kYellow; break;
+      case Kind::Erase: badge = kBlue; break;
+      case Kind::Cancel: badge = kRed; break;
+      case Kind::Accept: badge = kStart; break;
+    }
+    draw_button(canvas, left, top, width, kKeyHeight, k.label, i == focus, false, badge);
     view.buttons.push_back({left * scale, top * scale, width * scale, kKeyHeight * scale});
   }
   return view;

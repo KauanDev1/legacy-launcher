@@ -209,12 +209,20 @@ void draw_folder(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
   dl->AddConcavePolyFilled(points, IM_ARRAYSIZE(kOutline), col);
 }
 
+// Head and shoulders.
+void draw_person(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
+  dl->AddCircleFilled(ImVec2(c.x, c.y - r * 0.46f), r * 0.44f, col, 24);
+  dl->PathArcTo(ImVec2(c.x, c.y + r * 0.88f), r * 0.82f, -IM_PI, 0.0f, 24);
+  dl->PathFillConvex(col);
+}
+
 }  // namespace
 
 ImVec2 button_size(const char* label, ImFont* font, ButtonIcon icon) {
   font = font ? font : theme::fonts().strong;
   float w = measure(font, visible_label(label)).x + px(18) * 2.0f;
   if (icon == ButtonIcon::Play) w += play_icon_width(font) + px(10);
+  if (icon == ButtonIcon::Person) w += font_size(font) + px(8);
   return ImVec2(std::round(w), std::round(font_size(font) + px(10) * 2.0f));
 }
 
@@ -272,7 +280,7 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const ImVec2 end = pos + sz;
   const float rounding = px(8);
   if (bg) dl->AddRectFilled(pos, end, bg, rounding);
-  if (border && icon != ButtonIcon::Gear && icon != ButtonIcon::Shirt &&
+  if (border && icon != ButtonIcon::Gear && icon != ButtonIcon::Person && icon != ButtonIcon::Shirt &&
       icon != ButtonIcon::Globe && icon != ButtonIcon::Folder)
     dl->AddRect(pos, end, border, rounding, ImDrawFlags_None, px(1));
 
@@ -280,11 +288,17 @@ bool button(const char* label, ImVec2 size, ButtonKind kind, bool enabled, Butto
   const ImVec2 ts = measure(font, text_label);
   float content_w = ts.x;
   if (icon == ButtonIcon::Play) content_w += play_icon_width(font) + px(10);
+  const float person_w = font_size(font) + (text_label.empty() ? 0.0f : px(8));
+  if (icon == ButtonIcon::Person) content_w += person_w;
   float x = pos.x + (sz.x - content_w) * 0.5f;
   const float cy = pos.y + sz.y * 0.5f;
   if (icon == ButtonIcon::Play) {
     draw_play_icon(dl, ImVec2(x, cy), font_size(font) * 0.66f, fg);
     x += play_icon_width(font) + px(10);
+  }
+  if (icon == ButtonIcon::Person) {
+    draw_person(dl, ImVec2(x + font_size(font) * 0.5f, cy), font_size(font) * 0.54f, fg);
+    x += person_w;
   }
   const ImVec2 center(pos.x + sz.x * 0.5f, cy);
   if (icon == ButtonIcon::Gear) draw_gear(dl, center, font_size(font) * 0.56f, fg);
