@@ -156,6 +156,14 @@ TEST_CASE("format_fault truncates safely", "[unit]") {
 #include <sys/wait.h>
 #include <unistd.h>
 
+// Until the child is done: the report comes in more than one write.
+static std::string read_all(int fd) {
+  std::string all;
+  char buf[256];
+  for (ssize_t n; (n = ::read(fd, buf, sizeof buf)) > 0;) all.append(buf, static_cast<size_t>(n));
+  return all;
+}
+
 TEST_CASE("install_fault_handlers reports a guest fault (forked child)", "[unit]") {
   auto r = GuestMemory::reserve(0x1'0000'0000ull);
   REQUIRE(r.ok());
@@ -173,15 +181,16 @@ TEST_CASE("install_fault_handlers reports a guest fault (forked child)", "[unit]
     ::_exit(0);  // not reached
   }
   ::close(fds[1]);
-  char buf[256] = {};
-  ssize_t n = ::read(fds[0], buf, sizeof buf - 1);
+  const std::string buf = read_all(fds[0]);
+  const size_t n = buf.size();
   ::close(fds[0]);
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);
   REQUIRE(WIFEXITED(status));
   CHECK(WEXITSTATUS(status) == 4);
   REQUIRE(n > 0);
-  CHECK(std::string(buf).find("SIGSEGV at guest 0x82000010") == 0);
+  CHECK(buf.find("SIGSEGV at guest 0x82000010") == 0);
+  CHECK(buf.find("\n[crash] +0x") != std::string::npos);  // where it was, for tools/crash_stack.py
 }
 
 #include "runtime/func_table.h"
@@ -311,8 +320,8 @@ TEST_CASE("fault in a second thread with its own altstack is reported (forked ch
     ::_exit(0);
   }
   ::close(fds[1]);
-  char buf[256] = {};
-  ssize_t n = ::read(fds[0], buf, sizeof buf - 1);
+  const std::string buf = read_all(fds[0]);
+  const size_t n = buf.size();
   ::close(fds[0]);
   int status = 0;
   REQUIRE(::waitpid(pid, &status, 0) == pid);

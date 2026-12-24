@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "runtime/fault.h"
 
+#include <execinfo.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -13,6 +14,10 @@
 
 #include "runtime/kernel/trace.h"
 #include "runtime/write_watch.h"
+
+extern "C" {
+extern const char __executable_start, etext;  // the linker's
+}
 
 namespace lr::runtime {
 
@@ -89,6 +94,24 @@ struct Installed {
 };
 Installed g_installed;
 
+// Where the thread was: "[crash] +0x1f4d9a6 +0x1eebb90 ...", places in the executable (tools/crash_stack.py names them).
+void report_stack() {
+  void* frames[48];
+  const int count = ::backtrace(frames, 48);  // loaded beforehand: it only allocates the first time
+  char buf[1024];
+  Out o{buf, sizeof buf - 1};
+  o.str("[crash]");
+  for (int i = 0; i < count; ++i) {
+    const auto a = reinterpret_cast<uintptr_t>(frames[i]), first = reinterpret_cast<uintptr_t>(&__executable_start);
+    if (a < first || a >= reinterpret_cast<uintptr_t>(&etext)) continue;
+    o.str(" +");
+    o.hex(a - first, 1);
+  }
+  o.put('\n');
+  ssize_t ignored = ::write(2, buf, o.len);
+  (void)ignored;
+}
+
 void handler(int signo, siginfo_t* info, void* uctx) {
   // A write into a --watch-guest page is let through (runtime/write_watch.h); every other fault is reported.
   if (signo == SIGSEGV && write_watch_handle_segv(info, uctx)) return;
@@ -97,6 +120,7 @@ void handler(int signo, siginfo_t* info, void* uctx) {
   buf[n++] = '\n';
   lr::kernel::flush_import_trace_from_signal();  // async-signal-safe: never blocks, may skip (kernel/trace.h)
   ssize_t ignored = ::write(2, buf, n);
+  report_stack();
   (void)ignored;
   ::_exit(4);
 }
@@ -206,6 +230,8 @@ Result<void> install_thread_altstack() {
 }
 
 Result<void> install_fault_handlers(const GuestMemory& mem) {
+  void* first[1];
+  ::backtrace(first, 1);
   LR_TRY(install_thread_altstack());
   g_installed = {mem.base(), mem.size()};
   struct sigaction sa{};
