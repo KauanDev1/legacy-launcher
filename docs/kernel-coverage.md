@@ -398,8 +398,8 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamReadBiometricData | function | missing |
 | XamReadString | function | missing |
 | XamReadTileToTexture | function | missing |
-| XamSessionCreateHandle | function | missing |
-| XamSessionRefObjByHandle | function | missing |
+| XamSessionCreateHandle | function | stub |
+| XamSessionRefObjByHandle | function | stub |
 | XamShowAchievementsUI | function | stub |
 | XamShowCustomMessageComposeUI | function | stub |
 | XamShowCustomPlayerListUI | function | stub |

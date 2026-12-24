@@ -247,6 +247,21 @@ void complete_overlapped_for(GuestThread* t, uint32_t overlapped, uint32_t resul
 
 namespace exports {
 
+// --- Sessions ---------------------------------------------------------------------------------------------------
+
+// XamSessionCreateHandle(handle*): a session (matchmaking, leaderboards) lives on Xbox LIVE, which does not exist
+// here, so none is created and XSessionCreate fails in the game's own library.
+uint32_t XamSessionCreateHandle(GuestCall& c, U32Ptr handle_out) {
+  if (handle_out.valid_range(4)) put(c, handle_out, 0);
+  return ERROR_FUNCTION_FAILED;
+}
+
+// XamSessionRefObjByHandle(handle, object*): no handle is a session's.
+uint32_t XamSessionRefObjByHandle(GuestCall& c, uint32_t /*handle*/, U32Ptr object_out) {
+  if (object_out.valid_range(4)) put(c, object_out, 0);
+  return ERROR_FUNCTION_FAILED;
+}
+
 // --- Enumerators and XOVERLAPPED --------------------------------------------------------------------------------
 
 // XamCreateEnumeratorHandle(user_index, app_id, open_message, close_message, extra_size, items_per_enumerate,
@@ -577,6 +592,8 @@ LR_KERNEL_STUB_FN(XamUserAreUsersFriends);
 LR_KERNEL_STUB(XamUserCreateStatsEnumerator, ERROR_FUNCTION_FAILED);   // leaderboards
 LR_KERNEL_STUB(XamUserGetMembershipTierFromXUID, 0);                   // no membership
 LR_KERNEL_STUB(XamUserGetOnlineCountryFromXUID, 0);                    // unknown
+LR_KERNEL_STUB_FN(XamSessionCreateHandle);    // no Xbox LIVE, no session
+LR_KERNEL_STUB_FN(XamSessionRefObjByHandle);  // no session was created
 LR_KERNEL_STUB(XamVoiceIsActiveProcess, 0);  // voice chat is not active in this process (offline, no voice)
 LR_KERNEL_STUB(XamVoiceHeadsetPresent, 0);   // no headset on any controller port
 LR_KERNEL_STUB(XamIsUIActive, 0);  // no system UI (guide, dialogs) ever opens in M2

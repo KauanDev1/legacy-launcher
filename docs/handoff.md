@@ -499,14 +499,13 @@ regenera do build. Por área:
 | `XeCrypt*`/`XeKeys*` | 8 | 0 | 4 | faltam `XeKeysGetKey`, `XeKeysGetConsoleID`, `XeCryptBnQwBeSigVerify` (M4) e `XeCryptRotSumSha` |
 | `Vd*` (vídeo) | 5 | 18 | 0 | o M3 deixou as que não importam como stub |
 | `XAudio*`/`XMA*` | 5 | 8 | 0 | som de verdade (ADR 0006); os stubs são o ducker, o volume e os alto-falantes |
-| `Xam*` | 31 | 10 | 95 | ver abaixo |
+| `Xam*` | 31 | 12 | 93 | ver abaixo |
 | `NetDll_*` (Winsock e XNet) | 0 | 5 | 114 | só a inicialização, offline |
 | outras (`Dbg*`, `Etx*`, `Fsc*`, `Hal*`, `LDI*`, `XGet*`, `XMsg*`, `XNotify*`, printf da CRT, `PsCam*`) | 22 | 9 | 3 | |
 
-As 95 `Xam*` que faltam: 23 `XamShow*UI`, 13 de avatar, 13 de Kinect/NUI/biometria, 12 `XamContent*`, 11 de
-usuário/perfil/gamer tile, 11 de LIVE (tokens, XAuth, Xlfs, Live hive, XStudio), 3 de voz, 3 `XamCache*` e 6
-outras (`XamGetActiveDashAppInfo`, `XamGetAppliesTo`, `XamLoaderSetLaunchData`, `XamReadString`,
-`XamSessionCreateHandle`, `XamSessionRefObjByHandle`). Uma importação `missing` chamada pelo jogo sai com 3 e o
+As 93 `Xam*` que faltam: 23 `XamShow*UI`, 13 de avatar, 13 de Kinect/NUI/biometria, 12 `XamContent*`, 11 de
+usuário/perfil/gamer tile, 11 de LIVE (tokens, XAuth, Xlfs, Live hive, XStudio), 3 de voz, 3 `XamCache*` e 4
+outras (`XamGetActiveDashAppInfo`, `XamGetAppliesTo`, `XamLoaderSetLaunchData`, `XamReadString`). Uma importação `missing` chamada pelo jogo sai com 3 e o
 nome: o laço "rodar, ver onde para, implementar" do M2 continua valendo.
 
 ### Respostas provisórias de hardware a revisitar no M4 (fato, Tarefa 12)

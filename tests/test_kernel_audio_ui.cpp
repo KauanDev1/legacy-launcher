@@ -281,6 +281,18 @@ TEST_CASE("XamNuiGetDeviceStatus reports no Kinect sensor", "[unit][kernel][xam]
   for (uint32_t i = 0; i < 24; i += 4) CHECK(rd(f, status + i) == 0);  // status (offset 12) 0: not connected
 }
 
+TEST_CASE("there is no session to open without Xbox LIVE", "[unit][kernel][xam]") {
+  KernelFixture f;
+  const uint32_t out = f.alloc(4);
+  *f.mem.translate<be<uint32_t>>(out) = 0xABABABABu;
+  CHECK(f.call("XamSessionCreateHandle", out) == ERROR_FUNCTION_FAILED);
+  CHECK(rd(f, out) == 0);
+  CHECK(f.call("XamSessionCreateHandle", 0u) == ERROR_FUNCTION_FAILED);
+  *f.mem.translate<be<uint32_t>>(out) = 0xABABABABu;
+  CHECK(f.call("XamSessionRefObjByHandle", 0u, out) == ERROR_FUNCTION_FAILED);
+  CHECK(rd(f, out) == 0);
+}
+
 TEST_CASE("the console's own screens fail to open", "[unit][kernel][xam]") {
   KernelFixture f;
   for (const char* name : {"XamShowAchievementsUI", "XamShowFriendsUI", "XamShowMarketplaceUI"})
