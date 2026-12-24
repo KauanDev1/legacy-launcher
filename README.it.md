@@ -35,10 +35,11 @@ Si può giocare, ed è ancora in sviluppo. Aspettati difetti e conserva una copi
 | Menu, tutorial, creare mondi e giocarci | Funziona |
 | Salvare e caricare | Funziona |
 | Musica e suoni | Funziona; serve FFmpeg |
-| Tastiera e mouse | Funziona; nell'inventario della modalità Creativa il mouse non muove ancora il puntatore |
+| Tastiera e mouse | Funziona nel mondo, nei menu e negli inventari |
 | Controller Xbox, PlayStation e generici | Supportati; per ora provati solo con controller virtuali |
 | Velocità | Da 40 a 60 fotogrammi al secondo su una Intel Iris Xe, a 1280x720 |
-| Xbox LIVE e gioco online | No, e non è previsto: si gioca sempre offline |
+| Giocare insieme in rete locale | Funziona, su invito, fino a 8 giocatori; per ora provato solo con copie su uno stesso computer |
+| Xbox LIVE | No, e non è previsto: nulla esce dalla tua rete |
 
 ## Per iniziare
 
@@ -132,12 +133,13 @@ Per ora il launcher è in portoghese: *Procurar* significa sfoglia, *Instalar* i
 |---|---|
 | Camminare | `W` `A` `S` `D` |
 | Guardare | Mouse (prima fai clic sulla finestra) |
-| Saltare, abbassarsi | `Spazio`, `Maiusc sinistro` |
+| Saltare, abbassarsi, correre | `Spazio`, `Maiusc sinistro`, `Ctrl sinistro` |
 | Scavare, piazzare o usare | Clic sinistro, clic destro |
 | Inventario, creazione | `E`, `C` |
 | Cambiare oggetto | Rotellina, o `1` e `2` |
 | Lasciare l'oggetto | `Q` |
 | Pausa, e liberare il mouse | `Esc` |
+| Invitare giocatori della tua rete | `F2` |
 
 Si possono cambiare tutti in **Controles**, per tastiera, mouse e controller. I suggerimenti nel gioco mostrano il tasto che hai scelto.
 
@@ -145,9 +147,21 @@ Si possono cambiare tutti in **Controles**, per tastiera, mouse e controller. I 
   <img src="docs/assets/gui-controls.png" alt="La schermata dei comandi" width="700">
 </p>
 
+## Giocare insieme
+
+Fino a 8 persone possono condividere un mondo sulla stessa rete locale, ognuna sul proprio computer. Non serve un account e nulla passa da internet.
+
+1. Ogni giocatore sceglie un nick diverso, con il primo pulsante in alto nel launcher.
+2. Uno apre un mondo creato con **Jogo online** attivo, preme `F2` e sceglie chi invitare. Con il controller è nella lista dei giocatori, con Back.
+3. Chi è invitato accetta, e conferma per entrare subito.
+
+Ciò che ogni visitatore porta con sé viene salvato nel mondo con il suo nick. Le cose del creatore restano sue, qualunque sia il nick.
+
+Tutti devono avere la stessa versione del launcher. Se non compare nessuno, consenti UDP nel firewall (la porta 36360 e quelle dalla 32768 in su). La connessione non è cifrata: usa una rete di cui ti fidi.
+
 ## Grafica
 
-**Gráficos** ha impostazioni pronte: **Original** è come su Xbox 360 (720p, 60 fps), e le altre arrivano al 4K, con bordi più morbidi e immagine più nitida. Puoi scegliere 60 o 120 fps, schermo intero, luminosità, contrasto e colori.
+**Gráficos** ha impostazioni pronte: **Original** è come su Xbox 360 (720p, 60 fps), e le altre arrivano al 4K, con bordi più morbidi e immagine più nitida. Puoi scegliere 60 o 120 fps, schermo intero, luminosità, contrasto e colori. Puoi anche togliere la nebbia che nasconde ciò che è lontano.
 
 Il gioco può mostrare in alto a sinistra gli FPS e l'uso di memoria, processore e scheda video, e scegli tu cosa vedere. `F3` mostra e nasconde; `F11` attiva lo schermo intero.
 
@@ -158,6 +172,8 @@ Il gioco può mostrare in alto a sinistra gli FPS e l'uso di memoria, processore
 ## Come piace a te
 
 **Personalização** cambia il blocco del logo: ce ne sono 18, dall'erba all'ossidiana. I colori del launcher e l'icona lo seguono. Dalla stessa schermata puoi aggiungere LegacyRecomp al menu delle applicazioni.
+
+Gli altri pulsanti in alto importano **skin** (PNG, 64x32 o 64x64) e **mondi**, anche quelli salvati su una Xbox 360 (non ancora provato con un file di una console reale), e salvano copie dei tuoi mondi.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="La schermata che cambia il logo" width="700">

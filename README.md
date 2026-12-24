@@ -35,7 +35,7 @@ It is playable, and still in development. Expect bugs, and keep a copy of worlds
 | Menus, tutorial, creating and playing worlds | Works |
 | Saving and loading | Works |
 | Music and sounds | Works; needs FFmpeg |
-| Keyboard and mouse | Works; the mouse does not move the pointer in the Creative inventory yet |
+| Keyboard and mouse | Works, in the world, the menus and the inventories |
 | Xbox, PlayStation and generic gamepads | Supported; tested only with virtual ones so far |
 | Speed | About 40 to 60 frames per second on an Intel Iris Xe, at 1280x720 |
 | Playing together on a local network | Works, by invitation, up to 8 players; tested only with copies on one computer so far |
@@ -133,7 +133,7 @@ The launcher is in Portuguese for now: *Procurar* is browse, *Instalar* install,
 |---|---|
 | Walk | `W` `A` `S` `D` |
 | Look | Mouse (click the window first) |
-| Jump, sneak | `Space`, `Left Shift` |
+| Jump, sneak, sprint | `Space`, `Left Shift`, `Left Ctrl` |
 | Mine, place or use | Left click, right click |
 | Inventory, crafting | `E`, `C` |
 | Change item | Mouse wheel, or `1` and `2` |
@@ -147,9 +147,21 @@ Every one of them can be changed in **Controles**, for the keyboard, the mouse a
   <img src="docs/assets/gui-controls.png" alt="The controls screen" width="700">
 </p>
 
+## Play together
+
+Up to 8 people can share a world on the same local network, each on their own computer. Nobody needs an account, and nothing goes through the internet.
+
+1. Each player chooses a different nick, with the first button at the top of the launcher.
+2. One opens a world created with **Jogo online** on, presses `F2` and picks who to invite. On a gamepad it is in the player list, with Back.
+3. Whoever is invited accepts, and confirms to enter right away.
+
+What visitors carry is saved in the world under their nick. The creator's things stay theirs, whatever the nick.
+
+Everyone needs the same version of the launcher. If nobody shows up, let UDP through your firewall (port 36360 and the ones from 32768 up). The connection is not encrypted, so use a network you trust.
+
 ## Graphics
 
-**Gráficos** has ready-made settings: **Original** looks as it did on the Xbox 360 (720p, 60 fps), and the others go up to 4K, with smoother edges and a sharper picture. You can choose 60 or 120 fps, full screen, brightness, contrast and colours.
+**Gráficos** has ready-made settings: **Original** looks as it did on the Xbox 360 (720p, 60 fps), and the others go up to 4K, with smoother edges and a sharper picture. You can choose 60 or 120 fps, full screen, brightness, contrast and colours. You can also remove the distance fog.
 
 The game can show its FPS, memory, processor and graphics card use in the top left corner, and you choose which. `F3` shows and hides it; `F11` fills the screen.
 
@@ -160,6 +172,8 @@ The game can show its FPS, memory, processor and graphics card use in the top le
 ## Make it yours
 
 **Personalização** changes the block of the logo: there are 18, from grass to obsidian. The colours of the launcher and the icon follow. The same screen adds LegacyRecomp to your applications menu.
+
+The other buttons at the top import **skins** (PNG, 64x32 or 64x64) and **worlds**, including ones saved on an Xbox 360 (not tested with a real console save yet), and save copies of your worlds.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="The screen that changes the logo" width="700">
@@ -188,9 +202,6 @@ No. It is only read.
 
 **Where are my worlds?**<br>
 In `~/.local/share/legacyrecomp/user`. The launcher never deletes that folder.
-
-**How do I play with someone else?**<br>
-Open the game on two or more computers on the same network, each with its own nick. In a world created with **Jogo online** on, press `F2` and pick who to invite. If nobody shows up, let UDP through your firewall (port 36360 and the ones above 32768).
 
 **Does it run on Windows?**<br>
 No, only on Linux.

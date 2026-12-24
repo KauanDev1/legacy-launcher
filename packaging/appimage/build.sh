@@ -11,7 +11,7 @@
 #
 # Downloads are cached in packaging/appimage/cache/ (git-ignored) and checked against toolchain.lock before
 # they are unpacked. Re-runnable: build directories are kept, the AppDir is rebuilt from scratch.
-# LR_VERSION overrides the version in the file names (default 0.1.0-m1). The source archive is made from HEAD,
+# LR_VERSION overrides the version in the file names (default 0.1.0). The source archive is made from HEAD,
 # so a work tree with uncommitted changes is refused unless --allow-dirty is given.
 # Also writes LegacyRecomp-<version>-runtime-sources.tar.gz: the source of the AppImage runtime and of the
 # libfuse it links statically (LGPL-2.1), as pinned in toolchain.lock.
@@ -23,7 +23,7 @@ repo=$(cd "$here/../.." && pwd)
 out=$here/out
 jobs=$(nproc)
 allow_dirty=0
-version=${LR_VERSION:-0.1.0-m1}
+version=${LR_VERSION:-0.1.0}
 glibc_target=2.31
 
 log() { printf '==> %s\n' "$*" >&2; }

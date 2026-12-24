@@ -35,10 +35,11 @@ Man kann spielen, und die Entwicklung läuft weiter. Rechne mit Fehlern und sich
 | Menüs, Tutorial, Welten erstellen und spielen | Funktioniert |
 | Speichern und Laden | Funktioniert |
 | Musik und Töne | Funktioniert; braucht FFmpeg |
-| Tastatur und Maus | Funktioniert; im Inventar des Kreativmodus bewegt die Maus den Zeiger noch nicht |
+| Tastatur und Maus | Funktioniert in der Welt, in den Menüs und in den Inventaren |
 | Controller von Xbox, PlayStation und andere | Unterstützt; bisher nur mit virtuellen Controllern getestet |
 | Geschwindigkeit | Etwa 40 bis 60 Bilder pro Sekunde auf einer Intel Iris Xe bei 1280x720 |
-| Xbox LIVE und Online-Spiel | Nein, auch nicht geplant: gespielt wird immer offline |
+| Zusammen im lokalen Netzwerk spielen | Funktioniert, auf Einladung, bis zu 8 Spieler; bisher nur mit Kopien auf einem Computer getestet |
+| Xbox LIVE | Nein, auch nicht geplant: nichts verlässt dein Netzwerk |
 
 ## Erste Schritte
 
@@ -132,12 +133,13 @@ Der Launcher ist vorerst auf Portugiesisch: *Procurar* heißt durchsuchen, *Inst
 |---|---|
 | Laufen | `W` `A` `S` `D` |
 | Umsehen | Maus (vorher ins Fenster klicken) |
-| Springen, schleichen | `Leertaste`, `Umschalt links` |
+| Springen, schleichen, sprinten | `Leertaste`, `Umschalt links`, `Strg links` |
 | Abbauen, platzieren oder benutzen | Linksklick, Rechtsklick |
 | Inventar, Herstellung | `E`, `C` |
 | Gegenstand wechseln | Mausrad, oder `1` und `2` |
 | Gegenstand fallen lassen | `Q` |
 | Pause, und die Maus freigeben | `Esc` |
+| Spieler im eigenen Netzwerk einladen | `F2` |
 
 Alles lässt sich unter **Controles** ändern, für Tastatur, Maus und Controller. Die Hinweise im Spiel zeigen die Taste, die du gewählt hast.
 
@@ -145,9 +147,21 @@ Alles lässt sich unter **Controles** ändern, für Tastatur, Maus und Controlle
   <img src="docs/assets/gui-controls.png" alt="Die Steuerungseinstellungen" width="700">
 </p>
 
+## Zusammen spielen
+
+Bis zu 8 Personen können sich im selben lokalen Netzwerk eine Welt teilen, jede am eigenen Computer. Niemand braucht ein Konto, und nichts läuft über das Internet.
+
+1. Alle wählen einen eigenen Nick, mit dem ersten Knopf oben im Launcher.
+2. Jemand öffnet eine Welt, die mit **Jogo online** erstellt wurde, drückt `F2` und wählt, wer eingeladen wird. Mit dem Controller geht es über die Spielerliste, mit Back.
+3. Wer eingeladen ist, nimmt an und bestätigt, um gleich beizutreten.
+
+Was Besucher bei sich haben, wird in der Welt unter ihrem Nick gespeichert. Die Sachen des Erstellers bleiben seine, egal unter welchem Nick.
+
+Alle brauchen dieselbe Version des Launchers. Erscheint niemand, erlaube UDP in der Firewall (Port 36360 und die ab 32768). Die Verbindung ist nicht verschlüsselt: Nutze ein Netzwerk, dem du vertraust.
+
 ## Grafik
 
-**Gráficos** hat fertige Einstellungen: **Original** sieht aus wie auf der Xbox 360 (720p, 60 fps), die anderen gehen bis 4K, mit glatteren Kanten und schärferem Bild. Wählbar sind 60 oder 120 fps, Vollbild, Helligkeit, Kontrast und Farben.
+**Gráficos** hat fertige Einstellungen: **Original** sieht aus wie auf der Xbox 360 (720p, 60 fps), die anderen gehen bis 4K, mit glatteren Kanten und schärferem Bild. Wählbar sind 60 oder 120 fps, Vollbild, Helligkeit, Kontrast und Farben. Auch der Nebel, der die Ferne verdeckt, lässt sich abschalten.
 
 Das Spiel kann oben links die FPS und die Auslastung von Speicher, Prozessor und Grafikkarte anzeigen, und du bestimmst, was erscheint. `F3` blendet die Anzeige ein und aus, `F11` schaltet das Vollbild um.
 
@@ -158,6 +172,8 @@ Das Spiel kann oben links die FPS und die Auslastung von Speicher, Prozessor und
 ## Nach deinem Geschmack
 
 **Personalização** ändert den Block im Logo: Es gibt 18, von Gras bis Obsidian. Die Farben des Launchers und das Symbol passen sich an. Dort kannst du LegacyRecomp auch ins Anwendungsmenü aufnehmen.
+
+Die anderen Knöpfe oben importieren **Skins** (PNG, 64x32 oder 64x64) und **Welten**, auch auf einer Xbox 360 gespeicherte (noch nicht mit einer Datei von einer echten Konsole getestet), und speichern Kopien deiner Welten.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="Hier wird das Logo geändert" width="700">

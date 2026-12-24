@@ -32,7 +32,7 @@ packaging/appimage/build.sh [--out DIR] [--jobs N] [--allow-dirty]
 Saída em `packaging/appimage/out/` (ou `--out`): `LegacyRecomp-x86_64.AppImage`,
 `LegacyRecomp-<versão>-source.tar.gz`, `LegacyRecomp-<versão>-runtime-sources.tar.gz` e o `AppDir/` usado
 para montar o AppImage. Uma release anexa os três arquivos. A versão vem de `LR_VERSION` (padrão
-`0.1.0-m1`). Com mudanças não commitadas o script se recusa a rodar, porque o arquivo-fonte sai do `HEAD` e
+`0.1.0`). Com mudanças não commitadas o script se recusa a rodar, porque o arquivo-fonte sai do `HEAD` e
 não corresponderia ao AppImage; `--allow-dirty` libera isso para builds de teste. Downloads, fontes extraídas, builds e o cache do zig ficam em
 `packaging/appimage/cache/`; as duas pastas são ignoradas pelo git. O script pode ser rodado de novo: os
 builds são incrementais e o `AppDir` é refeito do zero.
@@ -45,8 +45,9 @@ header não encontra; o resumo fica em `cache/build/sdl2.log`. FUSE não é nece
 com `APPIMAGE_EXTRACT_AND_RUN=1`). O binário `git` é obrigatório na máquina que gera o AppImage (ou que compila
 de um checkout): para o arquivo-fonte e no configure do LegacyRecomp, que aplica os patches de
 `thirdparty/patches/xenonrecomp/` com `git apply` (ADR 0004, M7); o script precisa rodar num checkout git com os
-submódulos. O AppImage instalado não precisa de `git` (o aceite do M2 rodou numa máquina sem ele). A versão padrão
-do `build.sh` continua `0.1.0-m1`: numa release, defina `LR_VERSION` (o aceite do M2 usou `0.2.0-m2`).
+submódulos. O AppImage instalado não precisa de `git` (o aceite do M2 rodou numa máquina sem ele). A primeira versão
+publicada é a `v0.1.0` (decisão do dono, 2026-12-24), e esse é o padrão do `build.sh`; na próxima, defina `LR_VERSION`. Os nomes
+`0.2.0-m2` e `0.3.0-m3` abaixo são de pacotes de teste, nunca publicados.
 
 O que o `build.sh` faz:
 

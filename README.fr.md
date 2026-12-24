@@ -35,10 +35,11 @@ On peut y jouer, et le développement continue. Attendez-vous à des défauts et
 | Menus, tutoriel, création de mondes et jeu | Fonctionne |
 | Sauvegarde et chargement | Fonctionne |
 | Musique et sons | Fonctionne ; nécessite FFmpeg |
-| Clavier et souris | Fonctionne ; dans l'inventaire du mode Créatif, la souris ne déplace pas encore le pointeur |
+| Clavier et souris | Fonctionne dans le monde, les menus et les inventaires |
 | Manettes Xbox, PlayStation et génériques | Prises en charge ; testées pour l'instant avec des manettes virtuelles seulement |
 | Vitesse | Environ 40 à 60 images par seconde sur une Intel Iris Xe, en 1280x720 |
-| Xbox LIVE et jeu en ligne | Non, et ce n'est pas prévu : le jeu est toujours hors ligne |
+| Jouer ensemble sur le réseau local | Fonctionne, sur invitation, jusqu'à 8 joueurs ; testé pour l'instant avec des copies sur un seul ordinateur |
+| Xbox LIVE | Non, et ce n'est pas prévu : rien ne sort de votre réseau |
 
 ## Pour commencer
 
@@ -132,12 +133,13 @@ Le launcher est en portugais pour l'instant : *Procurar* veut dire parcourir, *I
 |---|---|
 | Marcher | `W` `A` `S` `D` (positions d'un clavier US) |
 | Regarder | Souris (cliquez d'abord dans la fenêtre) |
-| Sauter, s'accroupir | `Espace`, `Maj gauche` |
+| Sauter, s'accroupir, courir | `Espace`, `Maj gauche`, `Ctrl gauche` |
 | Miner, placer ou utiliser | Clic gauche, clic droit |
 | Inventaire, fabrication | `E`, `C` |
 | Changer d'objet | Molette, ou `1` et `2` |
 | Jeter l'objet | `Q` |
 | Pause, et libérer la souris | `Échap` |
+| Inviter des joueurs de votre réseau | `F2` |
 
 Tout se change dans **Controles**, pour le clavier, la souris et la manette. Les indications du jeu montrent la touche que vous avez choisie.
 
@@ -145,9 +147,21 @@ Tout se change dans **Controles**, pour le clavier, la souris et la manette. Les
   <img src="docs/assets/gui-controls.png" alt="L'écran des commandes" width="700">
 </p>
 
+## Jouer ensemble
+
+Jusqu'à 8 personnes peuvent partager un monde sur le même réseau local, chacune sur son ordinateur. Aucun compte n'est nécessaire, et rien ne passe par internet.
+
+1. Chaque joueur choisit un pseudo différent, avec le premier bouton en haut du launcher.
+2. L'un d'eux ouvre un monde créé avec **Jogo online** activé, appuie sur `F2` et choisit qui inviter. À la manette, c'est dans la liste des joueurs, avec Back.
+3. La personne invitée accepte, puis confirme pour entrer tout de suite.
+
+Ce que porte chaque visiteur est enregistré dans le monde sous son pseudo. Les affaires du créateur restent les siennes, quel que soit son pseudo.
+
+Tout le monde doit avoir la même version du launcher. Si personne n'apparaît, autorisez l'UDP dans le pare-feu (le port 36360 et ceux à partir de 32768). La connexion n'est pas chiffrée : utilisez un réseau de confiance.
+
 ## Graphismes
 
-**Gráficos** propose des réglages prêts à l'emploi : **Original** ressemble à la Xbox 360 (720p, 60 fps), et les autres vont jusqu'à la 4K, avec des bords plus doux et une image plus nette. Vous pouvez choisir 60 ou 120 fps, le plein écran, la luminosité, le contraste et les couleurs.
+**Gráficos** propose des réglages prêts à l'emploi : **Original** ressemble à la Xbox 360 (720p, 60 fps), et les autres vont jusqu'à la 4K, avec des bords plus doux et une image plus nette. Vous pouvez choisir 60 ou 120 fps, le plein écran, la luminosité, le contraste et les couleurs. Vous pouvez aussi retirer le brouillard qui cache le lointain.
 
 Le jeu peut afficher en haut à gauche les FPS et l'utilisation de la mémoire, du processeur et de la carte graphique, et vous choisissez quoi. `F3` affiche ou masque ces informations ; `F11` active le plein écran.
 
@@ -158,6 +172,8 @@ Le jeu peut afficher en haut à gauche les FPS et l'utilisation de la mémoire, 
 ## À votre goût
 
 **Personalização** change le bloc du logo : il y en a 18, de l'herbe à l'obsidienne. Les couleurs du launcher et l'icône suivent. Le même écran ajoute LegacyRecomp au menu des applications.
+
+Les autres boutons du haut importent des **skins** (PNG, 64x32 ou 64x64) et des **mondes**, y compris ceux enregistrés sur une Xbox 360 (pas encore testé avec un fichier de vraie console), et gardent des copies de vos mondes.
 
 <p align="center">
   <img src="docs/assets/gui-customize.png" alt="L'écran qui change le logo" width="700">

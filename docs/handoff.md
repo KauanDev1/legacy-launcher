@@ -25,6 +25,9 @@ Convenção deste arquivo: **(fato)** foi medido ou está no código; **(palpite
 
 ## Estado atual
 
+**Versão publicada** (2026-12-24): o dono escolheu `v0.1.0` para a primeira release no GitHub, com o AppImage, no lugar da `v0.3.0-m3`
+que os planos citavam. As capturas do README são tiradas com uma pasta pessoal de mentira, para não mostrar o nick de ninguém.
+
 **Jogar em rede local** (2026-12-24): o multijogador do próprio jogo, sobre a rede local (`src/runtime/net/lan.*`,
 `src/runtime/kernel/online.*`, `src/runtime/lan_play.*`; desenho em `docs/superpowers/specs/2026-12-24-lan-play-design.md`). Só se entra
 por convite, com as duas perguntas que o dono pediu, até 8 por mundo e sem nicks repetidos. Conferido com oito cópias de verdade no
@@ -396,7 +399,7 @@ O quarto, o "(esta)" na linha da Tarefa 22 do `docs/m3-status.md`, foi resolvido
 Texto da tarefa: `docs/superpowers/plans/2026-10-19-legacyrecomp-m3.md`, Tarefa 24. Arquivos e critérios:
 
 - `packaging/appimage/build.sh`:
-  - versão `0.3.0-m3` (hoje o padrão do script é `0.1.0-m1`; `LR_VERSION` sobrescreve);
+  - versão `0.3.0-m3` (superado: a primeira release é a `v0.1.0`);
   - o runtime preparado agora leva o tradutor, os cabeçalhos do SPIRV-Headers e a `liblr_vulkan.a`, tudo compilado
     pelo zig para glibc 2.31;
   - registrar em `docs/packaging.md` o piso de glibc do binário do jogo (`readelf -V`).
