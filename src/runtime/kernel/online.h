@@ -57,6 +57,9 @@ class Online {
   Result<void> connect(const net::Lan::Options& options, Handlers handlers);
   void disconnect();
   bool on() const { return lan_ != nullptr; }
+  // From being let in to being in the session. After it the way there is given up.
+  std::chrono::steady_clock::duration on_the_way = std::chrono::seconds(45);
+
   net::Lan& lan() { return *lan_; }
   Sockets& sockets() { return sockets_; }
 

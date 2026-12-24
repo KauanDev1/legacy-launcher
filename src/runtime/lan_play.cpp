@@ -2,6 +2,7 @@
 #include "runtime/lan_play.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <set>
 #include <utility>
@@ -70,8 +71,10 @@ void LanPlay::invited(const lr::net::Invitation& v) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!inviting_.emplace(v.from, true).second) return;  // the same one, insisting
   }
-  add([this, v] {
-    invitation(v);
+  add([this, v, came = std::chrono::steady_clock::now()] {
+    // Another box may have been open for long; who invited is not waiting any more.
+    if (std::chrono::steady_clock::now() - came < std::chrono::seconds(kSeconds)) invitation(v);
+    else online_.lan().answer(v, false);
     std::lock_guard<std::mutex> lock(mutex_);
     inviting_.erase(v.from);
   });

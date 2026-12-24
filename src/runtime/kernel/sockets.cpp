@@ -18,6 +18,7 @@ using lr::runtime::be;
 namespace {
 
 constexpr size_t kMostQueued = 4 << 20;  // bytes a socket keeps for a game that does not read
+constexpr size_t kEach = 64;  // what a datagram costs besides its bytes
 constexpr uint32_t kReadEvent = 1, kWriteEvent = 2;
 constexpr uint32_t kErrorOption = 0x1007, kTypeOption = 0x1008;
 
@@ -208,7 +209,7 @@ uint32_t Sockets::receive(uint32_t handle, std::span<const GuestBuffer> buffers,
   const uint32_t error = write(buffers, d, out.bytes);
   out.from = d.from;
   if (!peek) {
-    s->queued -= d.data.size();
+    s->queued -= d.data.size() + kEach;
     s->queue.pop_front();
   }
   return error;
@@ -225,7 +226,7 @@ uint32_t Sockets::receive_later(uint32_t handle, Pending p) {
   }
   const Datagram d = std::move(s->queue.front());
   s->queue.pop_front();
-  s->queued -= d.data.size();
+  s->queued -= d.data.size() + kEach;
   uint32_t bytes = 0;
   const uint32_t error = write(p.buffers, d, bytes);
   if (room(p.received, 4)) *kernel_.memory().translate<be<uint32_t>>(p.received) = bytes;  // only now: see complete
@@ -283,8 +284,8 @@ void Sockets::deliver(uint32_t from, uint16_t from_port, uint16_t to_port, std::
       complete(p, error, bytes, &d.from);
       return;
     }
-    if (s.queued + data.size() > kMostQueued) return;
-    s.queued += data.size();
+    if (s.queued + data.size() + kEach > kMostQueued) return;
+    s.queued += data.size() + kEach;
     s.queue.push_back(std::move(d));
     if (s.event != 0 && (s.events & kReadEvent) != 0) set_event(s.event);
     arrived_.notify_all();

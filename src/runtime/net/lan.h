@@ -65,6 +65,8 @@ class Lan {
 
   static Result<std::unique_ptr<Lan>> open(const Options& options, Handlers handlers);
   ~Lan();
+  // Tells the others now, for a program about to end without destroying this. Nothing is sent after it.
+  void leave();
   Lan(const Lan&) = delete;
   Lan& operator=(const Lan&) = delete;
 
@@ -94,12 +96,18 @@ class Lan {
     uint16_t port = 0;
     bool operator==(const Endpoint&) const = default;
   };
+  struct Path {
+    Endpoint at;
+    std::chrono::steady_clock::time_point seen;
+  };
   struct Known {
     Peer peer;
-    std::vector<Endpoint> endpoints;  // the first is used
+    std::vector<Path> paths;  // it may be on several networks; the first is used. Never empty
+    bool at(const Endpoint& e) const;
     std::chrono::steady_clock::time_point seen;
   };
   struct Waiting {
+    uint64_t who = 0;  // may answer
     std::vector<uint8_t> reply;
     bool done = false;
   };

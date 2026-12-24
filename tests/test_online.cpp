@@ -5,6 +5,9 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_adapters.hpp>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -377,6 +380,70 @@ TEST_CASE("the friends list exists and is empty", "[unit][kernel][online]") {
   f.wr(got, 7);
   CHECK(f.c("XamEnumerate", f.rd(handle), 0u, items, 0xC4u, got, 0u) == ERROR_NO_MORE_FILES);
   CHECK(f.rd(got) == 0);
+}
+
+TEST_CASE("a player is one, by either of their numbers", "[unit][kernel][online]") {
+  Fixture f;
+  const uint32_t object = f.session(1, f.alloc(60));
+  REQUIRE(f.join(object, 0) == 0);
+  REQUIRE(f.join(object, Online::visitor_xuid_of("Bia")) == 0);
+  REQUIRE(f.join(object, Online::online_xuid_of("Bia")) == 0);
+  CHECK(kernel().online().players() == 2);
+  REQUIRE(f.join(object, Online::visitor_xuid_of("Bia"), 0x000B0013) == 0);
+  CHECK_FALSE(kernel().online().inside("Bia"));
+}
+
+TEST_CASE("leaving one's own world may take long before the other one", "[unit][kernel][online]") {
+  Fixture f("Leo");
+  net::Lan::Handlers h;
+  h.entry = [](const net::Peer&, const net::SessionId&) { return net::Entry::Welcome; };
+  auto host = net::Lan::open({.nick = "Bia", .port = port(), .this_machine = true}, std::move(h));
+  REQUIRE(host);
+  const uint64_t us = kernel().online().lan().id();
+  REQUIRE(soon([&] { return host.value()->peer(us) && kernel().online().lan().peer(host.value()->id()); }));
+  const uint32_t own = f.session(1, f.alloc(60)), b = f.alloc(0x40);
+  kernel().online().on_the_way = 300ms;
+  net::Invitation v;
+  v.owner = host.value()->id();
+  REQUIRE(kernel().online().enter(v) == net::Entry::Welcome);
+  std::this_thread::sleep_for(400ms);  // saving
+  CHECK_FALSE(kernel().online().visiting());
+  f.wr(b, own);
+  REQUIRE(f.c("XMsgStartIORequest", 0xFBu, 0x000B0011u, 0u, b, 4u) == 0);
+  CHECK(kernel().online().visiting());
+  std::this_thread::sleep_for(400ms);
+  CHECK_FALSE(kernel().online().visiting());  // it never went
+}
+
+TEST_CASE("the answers to a lookup that was let go do not reach the next one", "[unit][kernel][online]") {
+  Fixture f;
+  // There, and never answers.
+  const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+  sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  to.sin_port = htons(port());
+  const std::string hello("LRLN\x01\x01\x4D\0\0\0\0\0\0\0\x03" "Bia\0", 19);
+  (void)!::sendto(s, hello.data(), hello.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+  REQUIRE(soon([&] { return kernel().online().lan().peers().size() == 1; }));
+  const uint32_t addr = f.alloc(36), id = f.alloc(8), addrs = f.alloc(4), ids = f.alloc(4), out = f.alloc(4);
+  *f.mem.translate<be<uint64_t>>(addr + 0x18) = 0x4D;
+  f.wr(addrs, addr);
+  f.wr(ids, id);
+  const auto look = [&] {
+    REQUIRE(f.c("NetDll_XNetQosLookup", 1u, 1u, addrs, ids, 0u, 0u, 0u, 0u, 4u, 0u, 0u, 0u, out) == 0);
+    return f.rd(out);
+  };
+  const uint32_t first = look();
+  CHECK(f.c("NetDll_XNetQosRelease", 1u, first) == 0);
+  std::this_thread::sleep_for(1s);
+  const uint32_t second = look();
+  REQUIRE(second == first);  // the same memory again
+  std::this_thread::sleep_for(1300ms);
+  CHECK(f.rd(second + 4) == 1);
+  CHECK(soon([&] { return f.rd(second + 4) == 0; }));
+  CHECK(f.c("NetDll_XNetQosRelease", 1u, second) == 0);
+  ::close(s);
 }
 
 TEST_CASE("quality of service probes reach the host", "[unit][kernel][online]") {

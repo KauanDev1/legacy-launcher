@@ -160,3 +160,92 @@ TEST_CASE("garbage and strangers on the network are ignored", "[unit][lan]") {
   CHECK(a.count(a.invitations) == 0);
   CHECK(a.lan->peer(b.lan->id()).has_value());
 }
+
+namespace {
+
+// A game made by hand, to say what ours would not.
+struct Raw {
+  int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+  uint64_t id;
+  explicit Raw(uint64_t i) : id(i) {
+    const timeval wait{0, 300'000};
+    ::setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+  }
+  Raw(const Raw&) = delete;
+  Raw& operator=(const Raw&) = delete;
+  ~Raw() { ::close(s); }
+  void says(char type, const std::string& body) const {
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    to.sin_port = htons(port());
+    std::string p("LRLN\x01", 5);
+    p += type;
+    p.append(reinterpret_cast<const char*>(&id), 8);
+    p += body;
+    (void)!::sendto(s, p.data(), p.size(), 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+  }
+  void hello(const std::string& nick) const { says(1, static_cast<char>(nick.size()) + nick + '\0'); }
+  // What comes after the header of the next packet of `type`; empty: none came.
+  std::string hears(char type) const {
+    for (;;) {
+      char b[2048];
+      const ssize_t n = ::recv(s, b, sizeof b, 0);
+      if (n < 0) return {};
+      if (n > 14 && b[5] == type) return {b + 14, static_cast<size_t>(n) - 14};
+    }
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a nick no launcher would keep is not let in", "[unit][lan]") {
+  Game a("A");
+  uint64_t id = 100;
+  std::vector<std::unique_ptr<Raw>> raws;
+  for (const char* nick : {"", "Ana ", " Ana", "\xFF\xFE", "a\nb", "Zo\xC3\xA9", "a name that is far too long for one"}) {
+    raws.push_back(std::make_unique<Raw>(id++));
+    raws.back()->hello(nick);
+  }
+  Raw good(id);
+  good.hello("Ana");
+  REQUIRE(soon([&] { return !a.sees(0); }));
+  std::this_thread::sleep_for(50ms);
+  REQUIRE(a.sees(1));
+  CHECK(a.lan->peers()[0].nick == "Ana");
+}
+
+TEST_CASE("a game that moved to another network is found there", "[unit][lan]") {
+  Game a("A");
+  Raw before(77), after(77);
+  before.hello("Ana");
+  REQUIRE(soon([&] { return a.sees(1); }));
+  for (int i = 0; i < 9; ++i) {  // always heard, never again from the first
+    after.hello("Ana");
+    std::this_thread::sleep_for(500ms);
+  }
+  REQUIRE(a.lan->send(1, Lan::address_of(77), 2, bytes("hey")));
+  CHECK(after.hears(4).ends_with("hey"));
+  CHECK(before.hears(4).empty());
+}
+
+TEST_CASE("only who was asked can answer", "[unit][lan]") {
+  Game a("A");
+  Raw asked(5), other(6);
+  asked.hello("Bia");
+  other.hello("Caio");
+  REQUIRE(soon([&] { return a.sees(2); }));
+  std::thread meddler([&] {
+    const std::string question = asked.hears(5);
+    if (question.size() >= 4) other.says(9, question.substr(0, 4));
+  });
+  CHECK_FALSE(a.lan->invite(5, Invitation{}));
+  meddler.join();
+}
+
+TEST_CASE("a game that closes says so while it still exists", "[unit][lan]") {
+  Game a("A"), b("B");
+  REQUIRE(soon([&] { return a.sees(1) && b.sees(1); }));
+  b.lan->leave();
+  CHECK(soon([&] { return a.sees(0); }, 1500ms));
+}

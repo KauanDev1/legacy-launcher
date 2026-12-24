@@ -11,9 +11,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <thread>
 #include <vector>
 
@@ -48,14 +48,14 @@ struct Target {
 };
 // The lookups the guest has not released: a thread answers them.
 std::mutex g_probes_mutex;
-std::set<uint32_t> g_probes;
+std::map<uint32_t, uint64_t> g_probes;  // each with its own number: the next lookup may get the same memory
 
 void put16(uint8_t* p, uint16_t v) { *reinterpret_cast<be<uint16_t>*>(p) = v; }
 void put32(uint8_t* p, uint32_t v) { *reinterpret_cast<be<uint32_t>*>(p) = v; }
 
-void answer_probe(uint32_t qos, uint32_t index, std::optional<std::vector<uint8_t>> data, uint32_t milliseconds) {
+void answer_probe(uint32_t qos, uint64_t number, uint32_t index, std::optional<std::vector<uint8_t>> data, uint32_t milliseconds) {
   std::lock_guard<std::mutex> lock(g_probes_mutex);
-  if (!g_probes.contains(qos)) return;
+  if (const auto it = g_probes.find(qos); it == g_probes.end() || it->second != number) return;
   uint8_t* base = kernel().memory().base();
   uint8_t* info = base + qos + 8 + index * kProbeBytes;
   uint8_t flags = kProbeComplete;
@@ -92,16 +92,18 @@ uint32_t look_up(std::vector<Target> targets, uint32_t event) {
   if (qos == 0) return 0;
   put32(kernel().memory().base() + qos, count);
   put32(kernel().memory().base() + qos + 4, count);
+  uint64_t number = 0;
   {
+    static uint64_t last = 0;
     std::lock_guard<std::mutex> lock(g_probes_mutex);
-    g_probes.insert(qos);
+    g_probes[qos] = number = ++last;
   }
-  std::thread([targets = std::move(targets), qos, event] {
+  std::thread([targets = std::move(targets), qos, number, event] {
     for (uint32_t i = 0; i < targets.size(); ++i) {
       const auto start = std::chrono::steady_clock::now();
       auto data = online().lan().ask_details(targets[i].ip, targets[i].session);
       const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-      answer_probe(qos, i, std::move(data), static_cast<uint32_t>(std::max<int64_t>(took, 1)));
+      answer_probe(qos, number, i, std::move(data), static_cast<uint32_t>(std::max<int64_t>(took, 1)));
       if (event != 0) set_event(event);
     }
   }).detach();

@@ -51,6 +51,7 @@
 // nothing is mixed or decoded). Without a usable audio device the game runs
 // silent after one warning. --audio-wav <wav> (a diagnostic) also writes the final mix, 48 kHz 16-bit stereo, to a
 // file; --volume <0-100> scales the mix (default 100). The exit report adds "[audio] ..." lines.
+// --lan connects to the local network without a window (runtime/lan_play.h); with one the game always does.
 // Exit codes: 0 ok (also: window closed by the user, SIGTERM/SIGINT/SIGHUP), 2 usage/load error (also: no usable
 // Vulkan device), 3 unimplemented import, 4 fault, 5 guest fatal (lr::kernel::guest_fatal), 6 deadlock.
 
@@ -161,7 +162,7 @@ int usage(const char* msg) {
                "[--strict-memory] [--trace-imports] [--trace-file <path>] [--trace-gpu] [--gpu-trace-file <path>] "
                "[--exit-after-swaps <n>] [--screenshot-after <n> <png>] [--shader-cache-dir <dir>] "
                "[--dump-shaders] [--watch-guest <addr>:<len>[:rw]]... [--press <swap>:<button>]... [--answer <n>] [--remote <fifo>] "
-               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>] [--resolution-scale 1|1.5|2|3]\n");
+               "[--audio sdl|null|off] [--audio-wav <wav>] [--volume <0-100>] [--resolution-scale 1|1.5|2|3] [--lan]\n");
   return kExitUsage;
 }
 
@@ -246,6 +247,7 @@ void start_shutdown_watchdog(int rc) {
   }
   start_shutdown_watchdog(rc);
   g_stopping.store(true, std::memory_order_release);
+  if (g_kernel_ready && lr::kernel::kernel().online().on()) lr::kernel::kernel().online().lan().leave();
   if (g_vk_backend != nullptr) g_vk_backend->request_stop();
   if (g_kernel_ready) lr::kernel::kernel().gpu().stop();
   if (g_vk_backend != nullptr) g_vk_backend->shutdown();
@@ -716,6 +718,10 @@ class MessageBoxes {
         else entry_ = TextEntry::open(*asked_text_);
       }
       if (!open()) {
+        if (asked_ != nullptr && asked_->ours) {  // the game did not ask: it is not worth a window over it
+          answer(std::optional<uint32_t>());
+          return false;
+        }
         answer_in_window(window);
         return true;
       }

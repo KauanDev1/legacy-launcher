@@ -31,6 +31,20 @@ por convite, com as duas perguntas que o dono pediu, até 8 por mundo e sem nick
 mesmo mundo (o nono é barrado). A queda com 5 ou 6 jogadores era nossa: uma recepção pedida antes (`WSARecvFrom` com overlapped)
 escrevia a contagem de bytes na pilha de quem pediu, já de outra função; o Winsock só a escreve quando recebe na hora.
 
+Uma revisão independente do código de rede achou sete defeitos, corrigidos com teste (menos o prazo do convite e os limites de
+memória, sem teste): caminho morto para quem troca de rede, consulta de qualidade respondendo na seguinte, nick inválido vindo da rede,
+identidade de visitante vencendo durante um salvamento longo, o mesmo jogador contado duas vezes, resposta aceita de quem não foi
+perguntado e o adeus que nunca era enviado ao fechar. Conferido no jogo: quem aceita um convite com o próprio mundo aberto, salvando,
+encontra os itens ao voltar. Falta testar entre computadores de verdade: tudo foi com cópias numa máquina só.
+
+**Classificações e serviços que faltam** (2026-12-24): a tela "Classificações" fechava o jogo (`XamReadString`, agora com o leitor de
+`docs/formats/xdbf.md`). Um serviço `Xam*`, `XMsg*` ou `NetDll_*` que falte responde erro, com um aviso no log, em vez de encerrar.
+Três jogadores aleatórios (teclado, mouse, controle e menus) jogaram 20 minutos cada depois disso, sem queda.
+
+**Launcher** (2026-12-24): o cartão de erro da instalação derrubava o launcher (uma variável de estilo a mais retirada, defeito de
+2026-12-23); o texto do fim do jogo empurrava o botão Jogar para fora do cartão; e fechar o launcher com o jogo aberto deixava a janela
+parada na tela. Achados por roteiros aleatórios de cliques e teclas (compilação com ASan).
+
 **Tabelas de salto** (2026-12-24): dois defeitos que derrubavam o jogo. O XenonRecomp comparava os 64 bits do registrador num
 `switch` (o console olha 32): com sobra na metade alta, o jogo saltava para um endereço qualquer (patch 0013, atinge as 228 tabelas).
 E quatro `switch` sem limite escrito, três deles na rede, viravam chamadas indiretas (`resolve_trusted_switches`). Dois desses
@@ -41,6 +55,7 @@ Uma queda do jogo agora também escreve `[crash] +0x...` no log: `tools/crash_st
 
 **Espera pela GPU** (2026-12-24): a thread principal do jogo girava à toa esperando a GPU; agora cochila (`title_hooks.cpp`,
 `0x824308D8`). Medido na Iris Xe: título de 126% para 25% de CPU; num mundo, de 309% para 222%, e de 56,7 para 59,9 quadros/s.
+A thread que refaz os pedaços do mundo também girava à toa (`0x82267F58`): no mesmo mundo, a 60 quadros/s, de ~200% para ~150%.
 
 **Mundos, nick e pasta** (2026-12-24): o launcher lista, importa e copia mundos (`src/pipeline/worlds.*`), guarda o nick
 (`src/common/player.*`) e abre a pasta de dados. O leitor de STFS segue as tabelas de hash (arquivos em pedaços). Um mundo copiado e
@@ -517,14 +532,14 @@ regenera do build. Por área:
 | `XeCrypt*`/`XeKeys*` | 8 | 0 | 4 | faltam `XeKeysGetKey`, `XeKeysGetConsoleID`, `XeCryptBnQwBeSigVerify` (M4) e `XeCryptRotSumSha` |
 | `Vd*` (vídeo) | 5 | 18 | 0 | o M3 deixou as que não importam como stub |
 | `XAudio*`/`XMA*` | 5 | 8 | 0 | som de verdade (ADR 0006); os stubs são o ducker, o volume e os alto-falantes |
-| `Xam*` | 31 | 12 | 93 | ver abaixo |
+| `Xam*` | 33 | 11 | 92 | ver abaixo |
 | `NetDll_*` (Winsock e XNet) | 0 | 5 | 114 | só a inicialização, offline |
 | outras (`Dbg*`, `Etx*`, `Fsc*`, `Hal*`, `LDI*`, `XGet*`, `XMsg*`, `XNotify*`, printf da CRT, `PsCam*`) | 22 | 9 | 3 | |
 
-As 93 `Xam*` que faltam: 23 `XamShow*UI`, 13 de avatar, 13 de Kinect/NUI/biometria, 12 `XamContent*`, 11 de
-usuário/perfil/gamer tile, 11 de LIVE (tokens, XAuth, Xlfs, Live hive, XStudio), 3 de voz, 3 `XamCache*` e 4
-outras (`XamGetActiveDashAppInfo`, `XamGetAppliesTo`, `XamLoaderSetLaunchData`, `XamReadString`). Uma importação `missing` chamada pelo jogo sai com 3 e o
-nome: o laço "rodar, ver onde para, implementar" do M2 continua valendo.
+As 92 `Xam*` que faltam: 23 `XamShow*UI`, 13 de avatar, 13 de Kinect/NUI/biometria, 12 `XamContent*`, 11 de
+usuário/perfil/gamer tile, 11 de LIVE (tokens, XAuth, Xlfs, Live hive, XStudio), 3 de voz, 3 `XamCache*` e 3
+outras (`XamGetActiveDashAppInfo`, `XamGetAppliesTo`, `XamLoaderSetLaunchData`). Uma `missing` do kernel chamada pelo jogo sai com 3 e o
+nome; as `Xam*`, `XMsg*` e `NetDll_*` respondem "falhou", com um aviso no registro (desde 24/12/2026): o laço "rodar, ver onde para, implementar" do M2 continua valendo.
 
 ### Respostas provisórias de hardware a revisitar no M4 (fato, Tarefa 12)
 

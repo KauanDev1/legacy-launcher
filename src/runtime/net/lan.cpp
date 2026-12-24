@@ -15,6 +15,8 @@
 #include <cerrno>
 #include <cstring>
 
+#include "common/player.h"
+
 namespace lr::net {
 namespace {
 
@@ -68,7 +70,7 @@ struct Reader {
     if (n > kLongestNick) ok = false;
     const auto b = bytes(n);
     std::string s(b.begin(), b.end());
-    if (std::any_of(s.begin(), s.end(), [](char c) { return static_cast<uint8_t>(c) < 0x20; })) ok = false;
+    if (s.empty() || s != player::clean_nick(s)) ok = false;  // it is shown, and tells the players apart
     return s;
   }
 };
@@ -95,6 +97,10 @@ sockaddr_in at(uint32_t ip, uint16_t port) {
 }
 
 }  // namespace
+
+bool Lan::Known::at(const Endpoint& e) const {
+  return std::any_of(paths.begin(), paths.end(), [&](const Path& x) { return x.at == e; });
+}
 
 SessionId id_of(const SessionInfo& info) {
   SessionId id{};
@@ -152,6 +158,11 @@ Lan::~Lan() {
   }
   for (const int fd : {socket_, discovery_, wake_})
     if (fd >= 0) ::close(fd);
+}
+
+void Lan::leave() {
+  stop_ = true;
+  announce(true);
 }
 
 void Lan::run() {
@@ -246,10 +257,10 @@ void Lan::handle(std::span<const uint8_t> data, const Endpoint& from) {
       fresh = added;
       k.peer = std::move(p);
       const auto now = Clock::now();
-      if (std::find(k.endpoints.begin(), k.endpoints.end(), from) == k.endpoints.end()) {
-        if (!added && now - k.seen > 3 * kEvery) k.endpoints.clear();  // it moved
-        if (k.endpoints.size() < 4) k.endpoints.push_back(from);
-      }
+      for (Path& x : k.paths)
+        if (x.at == from) x.seen = now;
+      std::erase_if(k.paths, [&](const Path& x) { return now - x.seen > 3 * kEvery; });  // that network is gone
+      if (!k.at(from) && k.paths.size() < 4) k.paths.push_back({from, now});
       k.seen = now;
     }
     if (fresh && type == kHello) send_to(from, beacon(kHelloBack));
@@ -261,7 +272,7 @@ void Lan::handle(std::span<const uint8_t> data, const Endpoint& from) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = known_.find(who);
-    if (it == known_.end() || std::find(it->second.endpoints.begin(), it->second.endpoints.end(), from) == it->second.endpoints.end()) return;
+    if (it == known_.end() || !it->second.at(from)) return;
     peer = it->second.peer;
   }
   if (type == kData) {
@@ -273,7 +284,7 @@ void Lan::handle(std::span<const uint8_t> data, const Endpoint& from) {
   if (!r.ok) return;
   if (type == kReply) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (const auto it = waiting_.find(question); it != waiting_.end() && !it->second.done) {
+    if (const auto it = waiting_.find(question); it != waiting_.end() && it->second.who == who && !it->second.done) {
       it->second.reply.assign(r.in.begin(), r.in.end());
       it->second.done = true;
       replied_.notify_all();
@@ -324,6 +335,10 @@ void Lan::handle(std::span<const uint8_t> data, const Endpoint& from) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     answered_[{who, question}] = reply.out;
+    // A question is repeated for seconds; the older ones of the same game are over.
+    auto first = answered_.lower_bound({who, 0});
+    const auto last = answered_.upper_bound({who, 0xFFFFFFFF});
+    for (auto n = std::distance(first, last); n > 64; --n) first = first->first.second == question ? std::next(first) : answered_.erase(first);
   }
   send_to(from, reply.out);
 }
@@ -339,7 +354,7 @@ bool Lan::send_peer(uint64_t id, std::span<const uint8_t> data) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = known_.find(id);
     if (it == known_.end()) return false;
-    to = it->second.endpoints.front();
+    to = it->second.paths.front().at;
   }
   send_to(to, data);
   return true;
@@ -384,7 +399,7 @@ bool Lan::send(uint16_t from_port, uint32_t to, uint16_t to_port, std::span<cons
   {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& [id, k] : known_)
-      if (to == 0xFFFFFFFF || address_of(id) == to) ends.push_back(k.endpoints.front());
+      if (to == 0xFFFFFFFF || address_of(id) == to) ends.push_back(k.paths.front().at);
   }
   for (const Endpoint& e : ends) send_to(e, w.out);
   return !ends.empty();
@@ -394,7 +409,7 @@ bool Lan::send(uint16_t from_port, uint32_t to, uint16_t to_port, std::span<cons
 std::optional<std::vector<uint8_t>> Lan::ask(uint64_t who, uint8_t type, std::span<const uint8_t> body, milliseconds timeout) {
   std::unique_lock<std::mutex> lock(mutex_);
   const uint32_t question = next_question_++;
-  waiting_[question];
+  waiting_[question].who = who;
   lock.unlock();
   Writer w = packet(type, id_);
   w.u32(question);

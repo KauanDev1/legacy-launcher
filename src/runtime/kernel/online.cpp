@@ -15,7 +15,8 @@ namespace lr::kernel {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr auto kOnTheWay = std::chrono::seconds(45);  // from being let in to being in the session
+
+constexpr auto kMostSaving = std::chrono::minutes(5);  // from accepting an invitation to leaving the world the player was in
 
 void store(uint8_t* p, uint64_t v, int bytes) {  // big-endian
   for (int i = bytes - 1; i >= 0; --i, v >>= 8) p[i] = static_cast<uint8_t>(v);
@@ -116,7 +117,7 @@ bool Online::visiting() const {
   if (!on()) return false;
   std::lock_guard<std::mutex> lock(mutex_);
   const auto s = current();
-  return s != nullptr ? !s->host : leaving_for_ && Clock::now() - *leaving_for_ < kOnTheWay;
+  return s != nullptr ? !s->host : leaving_for_ && Clock::now() - *leaving_for_ < on_the_way;
 }
 uint64_t Online::offline_xuid() const { return visiting() ? visitor_xuid_of(lan_->nick()) : kLocalXuid; }
 
@@ -204,6 +205,11 @@ void Online::end(Session& s) {
     std::lock_guard<std::mutex> lock(mutex_);
     s.created = false;
     s.members.clear();
+    // The player's own world was saved first, for as long as it took: the way to the other one starts here.
+    if (leaving_for_) {
+      if (Clock::now() - *leaving_for_ < kMostSaving) leaving_for_ = Clock::now();
+      else leaving_for_.reset();
+    }
     probe_answers_.erase(net::id_of(s.info));
   }
   tell();
@@ -212,7 +218,7 @@ void Online::end(Session& s) {
 void Online::join(Session& s, uint64_t xuid, uint32_t user, bool in_private_slot) {
   if (xuid == 0) xuid = offline_xuid();
   std::lock_guard<std::mutex> lock(mutex_);
-  std::erase_if(s.members, [&](const auto& m) { return m.xuid == xuid; });
+  std::erase_if(s.members, [&](const auto& m) { return as_online(m.xuid) == as_online(xuid); });
   s.members.push_back({xuid, user, in_private_slot});
   std::fprintf(stderr, "[lan] session %08x: %s joined (%016llx), %zu in it\n", s.guest_body(), nick_of(xuid).c_str(),
                static_cast<unsigned long long>(xuid), s.members.size());
@@ -232,7 +238,7 @@ std::string Online::nick_of(uint64_t xuid) const {
 void Online::leave(Session& s, uint64_t xuid) {
   if (xuid == 0) xuid = offline_xuid();
   std::lock_guard<std::mutex> lock(mutex_);
-  std::erase_if(s.members, [&](const auto& m) { return m.xuid == xuid; });
+  std::erase_if(s.members, [&](const auto& m) { return as_online(m.xuid) == as_online(xuid); });
   admitted_.erase(as_online(xuid));
   std::fprintf(stderr, "[lan] session %08x: %s left (%016llx), %zu in it\n", s.guest_body(), nick_of(xuid).c_str(),
                static_cast<unsigned long long>(xuid), s.members.size());
@@ -324,7 +330,7 @@ net::Entry Online::entry(const net::Peer& who, const net::SessionId& id) {
   const auto inside = [&](uint64_t x) { return std::any_of(s->members.begin(), s->members.end(), [&](const auto& m) { return as_online(m.xuid) == x; }); };
   const auto now = Clock::now();
   std::erase_if(admitted_, [&](const auto& a) {
-    return !inside(a.first) && (now - a.second.when > kOnTheWay || !lan_->peer(a.second.game));
+    return !inside(a.first) && (now - a.second.when > on_the_way || !lan_->peer(a.second.game));
   });
   if (const auto it = admitted_.find(xuid); it != admitted_.end()) {
     // The same game again, or one that is gone whose place the session has not noticed empty yet.
