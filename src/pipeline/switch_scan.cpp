@@ -635,7 +635,8 @@ SwitchFit fit_switch_functions(std::span<const uint8_t> image, uint32_t image_ba
   };
   std::vector<Leaf> leaf;  // tables waiting for range validation
   for (auto& t : tables) {
-    const uint32_t lo = *std::min_element(t.labels.begin(), t.labels.end());
+    // The impossible cases (0, below every address) have no place.
+    const uint32_t lo = *std::min_element(t.labels.begin(), t.labels.end(), [](uint32_t a, uint32_t b) { return a - 1 < b - 1; });
     const uint32_t hi = *std::max_element(t.labels.begin(), t.labels.end());
     auto next = std::upper_bound(pdata.begin(), pdata.end(), t.base,
                                  [](uint32_t a, const FunctionRange& f) { return a < f.start; });
@@ -1065,9 +1066,10 @@ std::vector<SwitchTable> resolve_trusted_switches(std::span<const uint8_t> image
     t.r = *index;
     for (uint32_t v = 0; v < kMaxCases; ++v) {
       const auto target = evaluate(mem, window, *index, 0, v);
-      if (!target || (*target & 3) != 0 || *target <= start || *target >= end) break;
-      t.labels.push_back(*target);
+      if (!target || (*target & 3) != 0 || *target <= start || *target > end) break;
+      t.labels.push_back(*target == end ? kImpossibleCase : *target);
     }
+    while (!t.labels.empty() && t.labels.back() == kImpossibleCase) t.labels.pop_back();
     if (t.labels.size() >= 2) out.push_back(std::move(t));
   }
   return out;

@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kauan Turcato Storto <159664484+KauanDev1@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 04:00:00 -0400
+Subject: [PATCH] fix: a switch stops at a case that cannot happen
+
+A value with no case was undefined behaviour: with a table read short, the
+compiler dropped the check and the game took a wrong case without a word.
+Label 0 marks a case the game's compiler was told never happens.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ XenonRecomp/recompiler.cpp | 9 ++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -639,7 +639,12 @@
+             {
+                 println("\tcase {}:", i);
+                 auto label = switchTable->second.labels[i];
+-                if (label < fn.base || label >= fn.base + fn.size)
++                if (label == 0)
++                {
++                    // The compiler was told this case never happens: say so if it does, whatever follows would be wrong.
++                    println("\t\t__builtin_trap();");
++                }
++                else if (label < fn.base || label >= fn.base + fn.size)
+                 {
+                     println("\t\t// ERROR: 0x{:X}", label);
+                     fmt::println("ERROR: Switch case at {:X} is trying to jump outside function: {:X}", base, label);
+@@ -652,7 +657,7 @@
+             }
+ 
+             println("\tdefault:");
+-            println("\t\t__builtin_unreachable();");
++            println("\t\t__builtin_trap();");
+             println("\t}}");
+ 
+             switchTable = config.switchTables.end();
+-- 
+2.51.0
+

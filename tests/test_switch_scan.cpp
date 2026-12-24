@@ -1044,6 +1044,30 @@ TEST_CASE("resolve_trusted_switches reads a table with no bound while its entrie
   CHECK(t[0].labels == std::vector<uint32_t>{kBase + 0x24, kBase + 0x28, kBase + 0x2C});
 }
 
+TEST_CASE("resolve_trusted_switches goes on past a case the compiler holds impossible", "[unit]") {
+  TrustedFixture f;  // such an entry points right past the function's last instruction
+  f.img.bytes[0x381] = 0x80 - 0x24;
+  f.img.bytes[0x383] = 4;
+  f.img.bytes[0x384] = 0x80 - 0x24;  // the last ones say nothing: anything may follow the table
+  f.img.bytes[0x385] = 0xFF;
+  SECTION("in a .pdata function") {
+    const auto t = f.resolve();
+    REQUIRE(t.size() == 1);
+    CHECK(t[0].labels == std::vector<uint32_t>{kBase + 0x24, kImpossibleCase, kBase + 0x2C, kBase + 0x28});
+  }
+  SECTION("in a leaf, which is then given its extent") {
+    f.pdata = {{kBase - 0x10, 0x10, false}, {kBase + 0x80, 0x40, false}};
+    auto t = f.resolve();
+    REQUIRE(t.size() == 1);
+    CHECK(t[0].labels == std::vector<uint32_t>{kBase + 0x24, kImpossibleCase, kBase + 0x2C, kBase + 0x28});
+    const auto fit = fit_switch_functions(f.img.bytes, kBase, kCode, f.pdata, std::move(t));
+    CHECK(fit.dropped.empty());
+    REQUIRE(fit.tables.size() == 1);
+    REQUIRE(fit.functions.size() == 1);
+    CHECK(fit.functions[0].start == kBase);
+  }
+}
+
 TEST_CASE("resolve_trusted_switches leaves calls through an array and functions of unknown size alone", "[unit]") {
   SECTION("an array of functions") {
     TrustedFixture f;

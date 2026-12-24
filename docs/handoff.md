@@ -33,7 +33,10 @@ escrevia a contagem de bytes na pilha de quem pediu, já de outra função; o Wi
 
 **Tabelas de salto** (2026-12-24): dois defeitos que derrubavam o jogo. O XenonRecomp comparava os 64 bits do registrador num
 `switch` (o console olha 32): com sobra na metade alta, o jogo saltava para um endereço qualquer (patch 0013, atinge as 228 tabelas).
-E quatro `switch` sem limite escrito, três deles na rede, viravam chamadas indiretas (`resolve_trusted_switches`).
+E quatro `switch` sem limite escrito, três deles na rede, viravam chamadas indiretas (`resolve_trusted_switches`). Dois desses
+(`0x8261F07C`, `0x826282C0`) foram lidos pela metade: uma entrada que aponta para o fim exato da função é um caso que o compilador
+do jogo diz impossível, não o fim da tabela. Por isso quem saía do mundo de outro ficava preso em "A sair do jogo". Um valor sem
+caso agora para o jogo com relatório (patch 0014), em vez de seguir por um caminho qualquer.
 Uma queda do jogo agora também escreve `[crash] +0x...` no log: `tools/crash_stack.py <jogo> <log>` diz em que função estava.
 
 **Espera pela GPU** (2026-12-24): a thread principal do jogo girava à toa esperando a GPU; agora cochila (`title_hooks.cpp`,

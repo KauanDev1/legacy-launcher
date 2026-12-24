@@ -32,7 +32,7 @@ namespace {
 
 // Bumped whenever scan_switch_tables, fit_switch_functions, resolve_*_switches or discover_pointer_functions changes
 // behaviour (part of the fingerprint).
-constexpr const char* kScannerVersion = "switch-scan-20";
+constexpr const char* kScannerVersion = "switch-scan-21";
 
 Result<std::vector<uint8_t>> read_file(const fs::path& p) {
   std::ifstream f(p, std::ios::binary | std::ios::ate);

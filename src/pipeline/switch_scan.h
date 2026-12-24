@@ -13,6 +13,10 @@ namespace lr::pipeline {
 // A jump table in XenonAnalyse's switch_tables.toml format. `base` is any instruction address in the
 // function at or before the bctr (XenonRecomp attaches the table to the next bctr); `r` is the index
 // register XenonRecomp switches on.
+// A label that stands for a case the compiler was told never happens; its entry points right past the function. The
+// recompiled code stops there with a report (thirdparty/patches/xenonrecomp 0014).
+inline constexpr uint32_t kImpossibleCase = 0;
+
 struct SwitchTable {
   uint32_t base = 0;
   uint32_t r = 0;
@@ -116,8 +120,8 @@ std::vector<SwitchTable> resolve_dominated_switches(std::span<const uint8_t> ima
 // Unguarded jump sites (`SwitchScan::unbounded`) in a .pdata function, or relative ones in a leaf between two (its tables
 // go through fit_switch_functions), whose table is elsewhere and whose bound nothing
 // proves: the compiler was told the default cannot happen. The table is read while its entries land inside the
-// function, past its start: every true entry does, so what is read holds the whole table, and an entry read past its
-// end is a case that never comes up. A call through an array of function pointers has its first entry outside and stays
+// function, past its start, or right at its end (kImpossibleCase): every true entry does, so what is read holds the whole
+// table, and an entry read past its end is a case that never comes up. A call through an array of function pointers has its first entry outside and stays
 // out. The index is the register of the shortest straight-line suffix before the bctr that makes its CTR computable by
 // a load that moves with it.
 std::vector<SwitchTable> resolve_trusted_switches(std::span<const uint8_t> image, uint32_t image_base,
