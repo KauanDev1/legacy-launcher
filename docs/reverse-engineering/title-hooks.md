@@ -25,6 +25,7 @@ observando o jogo rodando (comparação de memória entre telas e pontos de obse
 | `+0x0C` → `+0x2E` | no jogador (a parte que `0x82661170` recebe): a entrada dele e, nela, o byte que o botão de agachar inverte | únicos bytes que seguiram o botão; gravar neles agacha e levanta |
 | `0x822A2DC8` | liga e desliga a corrida: `r3` = o jogador inteiro (`0x138` antes da parte acima), `r4` = 1 ou 0 | pilha de quem gravou o bit ao empurrar o analógico duas vezes |
 | `+0x350` | no jogador: a fome, 0 a 20 | 20 e 5,0 seguidos, como a comida e a saciedade iniciais |
+| `0x824308D8` | uma volta da espera do D3D pela GPU, chamada sem parar (cerca de 4 600 vezes por segundo): depois de 20 voltas dormimos 50 µs em cada uma | perfil por thread: na tela de título, 126% de CPU antes e 25% depois |
 | `0x8280F5A0` | pergunta quem está na festa (party) do console: `r3` = lista; respondemos que não há festa, senão o jogo lê uma lista que ninguém escreveu | pilha da queda ao criar um mundo com jogo online |
 | `0x825AC558` | muda o valor de um slider: `r3` = seus dados, `r4` = valor, `r5` = 0 | pilha de quem grava o valor |
 

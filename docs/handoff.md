@@ -34,6 +34,9 @@ por convite, com as duas perguntas que o dono pediu, até 8 por mundo e sem nick
 E quatro `switch` sem limite escrito, três deles na rede, viravam chamadas indiretas (`resolve_trusted_switches`).
 Uma queda do jogo agora também escreve `[crash] +0x...` no log: `tools/crash_stack.py <jogo> <log>` diz em que função estava.
 
+**Espera pela GPU** (2026-12-24): a thread principal do jogo girava à toa esperando a GPU; agora cochila (`title_hooks.cpp`,
+`0x824308D8`). Medido na Iris Xe: título de 126% para 25% de CPU; num mundo, de 309% para 222%, e de 56,7 para 59,9 quadros/s.
+
 **Mundos, nick e pasta** (2026-12-24): o launcher lista, importa e copia mundos (`src/pipeline/worlds.*`), guarda o nick
 (`src/common/player.*`) e abre a pasta de dados. O leitor de STFS segue as tabelas de hash (arquivos em pedaços). Um mundo copiado e
 importado de volta aparece no jogo; um pacote `CON` de um console de verdade não foi testado (só pacotes montados nos testes).

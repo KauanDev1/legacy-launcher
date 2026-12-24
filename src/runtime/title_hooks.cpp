@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <thread>
 #include <utility>
 
 #include "ppc_config.h"
@@ -73,6 +74,7 @@ PPC_FUNC_IMPL(__imp__sub_823981D0);
 PPC_FUNC_IMPL(__imp__sub_82398600);
 PPC_FUNC_IMPL(__imp__sub_82654CF8);
 PPC_FUNC_IMPL(__imp__sub_822A2DC8);
+PPC_FUNC_IMPL(__imp__sub_824308D8);
 
 // The interface's turn, once per frame: it hands the controller's presses to the focused control. The mouse goes first: what
 // it points at gets the focus, and a click is A there.
@@ -237,4 +239,18 @@ extern "C" void lr_install_title_hooks(uint8_t* base) {
 PPC_FUNC(sub_8280F5A0) {
   (void)base;
   ctx.r3.u64 = 0x807D0003;
+}
+
+// One turn of the wait for the GPU, with the thread that draws: on the console it only burns cycles, here a whole core, most of
+// each frame. The first turns stay as they are (a short wait ends in them); then the thread sleeps between looks.
+PPC_FUNC(sub_824308D8) {
+  constexpr uint32_t kTurnsAwake = 20;
+  constexpr auto kNap = std::chrono::microseconds(50);  // about 0.1 ms with the system's own slack
+  static thread_local uint32_t wait = 0, turns = 0;
+  if (const uint32_t since = load_u32(base, ctx.r3.u32 + 12); since != wait) {  // when this wait last saw the GPU move
+    wait = since;
+    turns = 0;
+  }
+  if (++turns > kTurnsAwake) std::this_thread::sleep_for(kNap);
+  __imp__sub_824308D8(ctx, base);
 }
