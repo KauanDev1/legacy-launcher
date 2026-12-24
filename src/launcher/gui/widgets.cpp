@@ -670,7 +670,7 @@ void error_alert(const char* id, const char* title, const std::string& message, 
   text_wrapped(f.small, rgb(theme::kText), message);
   if (!hint.empty()) text_wrapped(f.small, rgb(theme::kMuted), "Dica: " + hint);
   ImGui::EndChild();
-  ImGui::PopStyleVar(4);
+  ImGui::PopStyleVar(3);
 }
 
 }  // namespace lr::gui::widgets

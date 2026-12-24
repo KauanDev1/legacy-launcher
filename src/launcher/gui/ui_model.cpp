@@ -100,6 +100,12 @@ std::string_view status_label(StatusPill pill) {
   return "";
 }
 
+std::string exit_caption(int code) {
+  if (code == 0) return "O jogo terminou normalmente.";
+  if (code == 2) return "O jogo não conseguiu abrir. O Registro, abaixo, diz por quê.";
+  return "O jogo fechou sozinho (código " + std::to_string(code) + "). O Registro, abaixo, tem os detalhes.";
+}
+
 std::string abbreviate_home(const std::filesystem::path& path, const char* home) {
   std::string p = path.string();
   if (!home) return p;

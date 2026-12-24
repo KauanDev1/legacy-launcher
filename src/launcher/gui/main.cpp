@@ -494,7 +494,9 @@ int main(int argc, char** argv) {
       }
       SDL_RenderPresent(renderer);
     }
-    // ~App cancels a running install and joins every worker thread before the window goes away.
+    // ~App cancels a running install and waits for the threads: the game's ends with the game. The window goes first, or it would
+    // stay there, not answering.
+    SDL_HideWindow(window);
   }
 
   ImGui_ImplSDLRenderer2_Shutdown();

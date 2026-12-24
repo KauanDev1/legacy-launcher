@@ -238,10 +238,10 @@ void App::pump_events() {
   if (game_sink_) {
     for (auto& e : game_sink_->drain()) {
       if (e.kind == QueueSink::Event::Log) {
-        game_status_ = e.text;
         add_log(e.text);
       } else if (e.kind == QueueSink::Event::Finished) {
         game_running_ = false;
+        game_status_ = exit_caption(game_exit_code_);
         if (e.error) {
           game_error_ = e.error;
           game_status_.clear();
@@ -304,9 +304,11 @@ void App::play() {
   QueueSink* sink = game_sink_.get();
   pipeline::Options opts;
   opts.root = settings_.root;
-  game_thread_ = std::thread([sink, opts = std::move(opts)]() {
+  game_exit_code_ = 0;
+  game_thread_ = std::thread([this, sink, opts = std::move(opts)]() {
     const auto log = pipeline::game_log_file(pipeline::data_root(opts));
     auto r = pipeline::launch(opts, std::span<const std::string>{}, log);
+    if (r) game_exit_code_ = r.value();
     if (r && r.value() != 0)
       for (const std::string& line : last_lines(log, 12)) sink->on_log(line);
     if (r && r.value() != 0)

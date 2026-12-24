@@ -132,6 +132,9 @@ No jogo, **F3** mostra e esconde o mostrador e **F11** troca a tela cheia, a nã
 
 O que o jogo imprime fica em `<pasta de dados>/work/logs/game.log`, e o da vez anterior em `game-previous.log`. Se o jogo parar com
 erro, o fim dele aparece em **Registro**. A última linha diz como ele terminou: com que código, ou por qual sinal foi encerrado.
+Junto do botão Jogar fica só uma frase curta.
+
+Fechar o launcher não fecha o jogo: a janela some na hora, e o processo fica por trás até o jogo terminar, para guardar o registro.
 
 ## Opções de linha de comando
 

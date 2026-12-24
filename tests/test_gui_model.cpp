@@ -7,6 +7,13 @@
 using namespace lr::gui;
 using lr::pipeline::StageId;
 
+TEST_CASE("how the game ended fits in a short sentence", "[unit]") {
+  CHECK(exit_caption(0) == "O jogo terminou normalmente.");
+  CHECK(exit_caption(2).find("abrir") != std::string::npos);
+  for (const int code : {1, 2, 3, 4, 5, 6, 134, 137, 139}) CHECK(exit_caption(code).size() < 90);
+  CHECK(exit_caption(139).find("139") != std::string::npos);
+}
+
 TEST_CASE("abbreviate_home replaces a leading $HOME component with ~", "[unit]") {
   CHECK(abbreviate_home("/home/ana/.local/share/legacyrecomp", "/home/ana") == "~/.local/share/legacyrecomp");
   CHECK(abbreviate_home("/home/ana", "/home/ana") == "~");

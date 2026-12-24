@@ -33,6 +33,9 @@ std::string_view status_label(StatusPill pill);
 // getenv("HOME"); null/empty/"/" leaves the path untouched.
 std::string abbreviate_home(const std::filesystem::path& path, const char* home);
 
+// How the game ended, for the player: one short sentence, so that the Play button keeps its place under it. The log has the rest.
+std::string exit_caption(int code);
+
 // Eases the displayed progress towards `target` (exponential approach with `rate` per second, snapping when
 // within half a percent). Moving backwards (a new run) snaps immediately.
 float approach_progress(float displayed, float target, float dt_seconds, float rate = 10.0f);

@@ -221,6 +221,7 @@ class App {
   std::optional<Error> game_error_;
   std::string install_status_;
   std::string game_status_;
+  std::atomic<int> game_exit_code_{0};  // of the last game; written by game_thread_
   std::string browse_program_;  // zenity / kdialog, empty if neither is installed
 
   // Install worker. The Options live inside the thread's closure for the whole run (stages hold them by reference).
