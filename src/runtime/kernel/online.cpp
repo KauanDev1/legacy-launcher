@@ -102,17 +102,17 @@ void Online::disconnect() {
 }
 
 uint64_t Online::online_xuid_of(const std::string& nick) { return kOnline | (hash_of(nick) & kNickBits); }
-uint64_t Online::online_xuid() const { return on() ? online_xuid_of(lan_->nick()) : kLocalXuid; }
+uint64_t Online::online_xuid() const { return visiting() ? online_xuid_of(lan_->nick()) : kLocalXuid; }
 
 uint64_t Online::visitor_xuid_of(const std::string& nick) { return kVisitor | (hash_of(nick) & kNickBits); }
 
-uint64_t Online::offline_xuid() const {
-  if (!on()) return kLocalXuid;
+bool Online::visiting() const {
+  if (!on()) return false;
   std::lock_guard<std::mutex> lock(mutex_);
   const auto s = current();
-  const bool visiting = s != nullptr ? !s->host : leaving_for_ && Clock::now() - *leaving_for_ < kOnTheWay;
-  return visiting ? visitor_xuid_of(lan_->nick()) : kLocalXuid;
+  return s != nullptr ? !s->host : leaving_for_ && Clock::now() - *leaving_for_ < kOnTheWay;
 }
+uint64_t Online::offline_xuid() const { return visiting() ? visitor_xuid_of(lan_->nick()) : kLocalXuid; }
 
 XnAddr Online::address() const { return address_of(lan_->id()); }
 uint64_t Online::machine_of(const uint8_t* xnaddr) { return load(xnaddr + kMachine, 8); }

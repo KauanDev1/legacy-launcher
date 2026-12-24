@@ -60,10 +60,11 @@ class Online {
   net::Lan& lan() { return *lan_; }
   Sockets& sockets() { return sockets_; }
 
-  // The saves know a player by the offline number. In a world of the player's own it is always the same, whatever the name; in
-  // somebody else's it comes from the name, so that who returns with it finds what was left.
+  // The saves know a player by the online number. In a world of the player's own both are always the same, whatever the name; in
+  // somebody else's they come from the name, so that who returns with it finds what was left.
   uint64_t offline_xuid() const;
   uint64_t online_xuid() const;
+  bool visiting() const;  // in somebody else's world, or on the way there
   static uint64_t online_xuid_of(const std::string& nick);
   static uint64_t visitor_xuid_of(const std::string& nick);  // the offline number in somebody else's world
 

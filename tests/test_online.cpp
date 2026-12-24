@@ -288,6 +288,10 @@ TEST_CASE("who enters somebody's world is known there by the name; at home alway
     CHECK(f.c("XamUserGetXUID", 0u, 1u, xuid) == 0);
     return static_cast<uint64_t>(*f.mem.translate<be<uint64_t>>(xuid));
   };
+  const auto online = [&] {
+    CHECK(f.c("XamUserGetXUID", 0u, 2u, xuid) == 0);
+    return static_cast<uint64_t>(*f.mem.translate<be<uint64_t>>(xuid));
+  };
   CHECK(offline() == kLocalXuid);
   const uint32_t mine = f.alloc(60), theirs = f.alloc(60), b = f.alloc(0x40);
   const uint32_t own = f.session(1, mine);
@@ -299,13 +303,13 @@ TEST_CASE("who enters somebody's world is known there by the name; at home alway
   const uint32_t visit = f.session(0, theirs);
   const uint64_t there = offline();
   CHECK(there != kLocalXuid);
+  CHECK(online() == Online::online_xuid_of("leo"));
   CHECK((there >> 48) == 0xE001);
   CHECK(f.info(theirs)[0] == 0x81);  // the host's, untouched
   f.wr(b, visit);
   CHECK(f.c("XMsgStartIORequest", 0xFBu, 0x000B0011u, 0u, b, 4u) == 0);
   CHECK(offline() == kLocalXuid);
-  CHECK(f.c("XamUserGetXUID", 0u, 2u, xuid) == 0);
-  CHECK(static_cast<uint64_t>(*f.mem.translate<be<uint64_t>>(xuid)) == Online::online_xuid_of("leo"));
+  CHECK(online() == kLocalXuid);  // at home the name tells nothing apart
   CHECK(Online::online_xuid_of("Leo") != Online::online_xuid_of("Lea"));
 }
 

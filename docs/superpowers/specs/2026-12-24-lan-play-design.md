@@ -32,6 +32,8 @@ O jogo já traz o multijogador do Xbox 360. O runtime dá a ele, na rede local, 
 - **Quem é quem:** o jogo guarda cada jogador pelo XUID. Quem cria o mundo tem sempre o mesmo XUID (o de hoje, por isso os mundos e o
   inventário de antes continuam dele, com qualquer nick). Quem entra no mundo de outro usa um XUID tirado do nick: com o mesmo nick,
   volta com o que tinha.
+- **Os dois números:** o jogo guarda o inventário pelo XUID *online* (visto no jogo), então o dono tem o mesmo número fixo nos dois,
+  offline e online, e só o visitante tem números tirados do nick.
 - **Número de visitante:** vale desde que o jogador aceita entrar (o jogo lê o XUID antes de entrar na sessão) até sair; se a entrada
   não acontece em 45 s, volta o de dono.
 - **Sem rede:** o mundo próprio funciona igual; a tela do Xbox LIVE continua sem aparecer.
