@@ -2,8 +2,8 @@
 
 Estado das 459 importações (`xboxkrnl.exe` e `xam.xex`) que a imagem TU1 do Minecraft usa. Três estados:
 `implemented` (implementação de verdade, `LR_KERNEL`), `stub` (devolve uma constante, `LR_KERNEL_STUB`, com
-um comentário dizendo por que basta) e `missing` (nada registrado; chamar uma delas aborta o jogo com saída
-3). A tabela lista as importações de função (`function`, as que ganham thunk) e as de variável (`variable`,
+um comentário dizendo por que basta) e `missing` (nada registrado: chamar uma do kernel encerra o jogo com saída
+3; as `Xam*`, `XMsg*` e `NetDll_*` respondem "falhou"). A tabela lista as importações de função (`function`, as que ganham thunk) e as de variável (`variable`,
 listadas por `--coverage --image <xex>` desde a Task 14 do M2; ver `docs/formats/xex2.md` e
 `docs/reverse-engineering/kernel-imports.md`). Apenas nomes de importação, nada do jogo.
 
@@ -396,7 +396,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamProfileEnumerate | function | missing |
 | XamQueryLiveHiveA | function | missing |
 | XamReadBiometricData | function | missing |
-| XamReadString | function | missing |
+| XamReadString | function | implemented |
 | XamReadTileToTexture | function | missing |
 | XamSessionCreateHandle | function | implemented |
 | XamSessionRefObjByHandle | function | implemented |
@@ -429,7 +429,7 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | XamUserAreUsersFriends | function | implemented |
 | XamUserCheckPrivilege | function | implemented |
 | XamUserCreateAchievementEnumerator | function | implemented |
-| XamUserCreateStatsEnumerator | function | stub |
+| XamUserCreateStatsEnumerator | function | implemented |
 | XamUserGetDeviceContext | function | implemented |
 | XamUserGetIndexFromXUID | function | implemented |
 | XamUserGetMembershipTierFromXUID | function | stub |
@@ -502,5 +502,5 @@ do binário que roda o jogo sobre a GPU emulada (NullBackend) por mais de 700 sw
 | KeDebugMonitorData | variable | implemented |
 | ExThreadObjectType | variable | implemented |
 
-Functions: implemented 252, stub 93, missing 114 / 459
+Functions: implemented 254, stub 92, missing 113 / 459
 Variables: implemented 15, stub 0, missing 0 / 15

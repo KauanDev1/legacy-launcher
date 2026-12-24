@@ -35,7 +35,8 @@ struct ImportEntry {
 // programming error: it prints the name and aborts. Safe to call from static initializers.
 void register_import(const char* name, ImportState state, KernelFn fn);
 
-// The registered entry, or {Missing, nullptr}.
+// The registered entry; otherwise Missing, with a function that answers "failed" for the console's services (Xam*, XMsg*,
+// NetDll_*) and nullptr for the kernel's own.
 ImportEntry find_import(std::string_view name);
 
 // Throws UnimplementedImport carrying the calling thread's current trail.

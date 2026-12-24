@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "runtime/kernel/registry.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 
 namespace lr::kernel {
@@ -33,6 +35,23 @@ std::map<std::string, ImportEntry, std::less<>>& table() {
   static auto& t = *new std::map<std::string, ImportEntry, std::less<>>;
   return t;
 }
+
+// The console's services, whose failure every caller expects: the network's, the profiles', the screens of the system.
+bool is_service(std::string_view name) {
+  return std::ranges::any_of(std::array{"Xam", "XMsg", "NetDll_"}, [&](const char* p) { return name.starts_with(p); });
+}
+
+// What a missing service answers. The game goes on without it; closing would lose what the player did.
+void refuse(GuestCall& c) {
+  constexpr uint64_t kFunctionFailed = 0x65B;
+  const std::vector<std::string> trail = current_trail();
+  const std::string name = trail.empty() ? "?" : trail.back();
+  static std::mutex mutex;
+  static auto& told = *new std::set<std::string>;
+  if (std::lock_guard<std::mutex> lock(mutex); told.insert(name).second)
+    std::fprintf(stderr, "warning: %s is not implemented (called from 0x%08X): answered \"failed\"\n", name.c_str(), c.lr);
+  c.ret_gpr = kFunctionFailed;
+}
 }  // namespace
 
 void register_import(const char* name, ImportState state, KernelFn fn) {
@@ -50,7 +69,8 @@ void register_import(const char* name, ImportState state, KernelFn fn) {
 ImportEntry find_import(std::string_view name) {
   std::lock_guard<std::mutex> lock(table_mutex());
   const auto it = table().find(name);
-  return it == table().end() ? ImportEntry{} : it->second;
+  if (it != table().end()) return it->second;
+  return {ImportState::Missing, is_service(name) ? refuse : nullptr};
 }
 
 void trace(const char* name) {

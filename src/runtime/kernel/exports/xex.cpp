@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 
 #include "runtime/be.h"
@@ -23,7 +24,9 @@
 #include "runtime/kernel/marshal.h"
 #include "runtime/kernel/registry.h"
 #include "runtime/kernel/status.h"
+#include "runtime/kernel/title_strings.h"
 #include "runtime/kernel/trace.h"
+#include "runtime/kernel/xam.h"
 
 namespace lr::kernel {
 namespace {
@@ -78,6 +81,10 @@ std::string lower(std::string s) {
 
 namespace exports {
 
+uint32_t XGetLanguage();         // config.cpp
+uint32_t XamGetCurrentTitleId();  // config.cpp
+
+
 // RtlImageXexHeaderField(header*, key): see header_field; 0 when the key is absent.
 uint32_t RtlImageXexHeaderField(GuestCall& c, uint32_t header, uint32_t key) {
   uint32_t v = 0;
@@ -125,28 +132,66 @@ uint32_t XexCheckExecutablePrivilege(GuestCall& c, uint32_t privilege) {
   return (flags >> privilege) & 1;
 }
 
-// XexGetModuleSection(module, name*, data_out*, size_out*): a resource of the executable (resource info header:
-// u32 size, then {char name[8], u32 address, u32 size}). STATUS_INVALID_HANDLE for a module that is not the
-// executable, STATUS_NOT_FOUND for an unknown section.
-uint32_t XexGetModuleSection(GuestCall& c, uint32_t module, uint32_t name, U32Ptr data_out, U32Ptr size_out) {
-  if (module == 0 || !is_executable(module)) return STATUS_INVALID_HANDLE;
+// A resource of the executable (resource info header: u32 size, then {char name[8], u32 address, u32 size}).
+bool find_resource(const GuestCall& c, const std::string& wanted, uint32_t& address, uint32_t& bytes) {
   uint32_t res = 0;
   if (!header_field(c, kernel().executable_header(), kXexHeaderResourceInfo, res) ||
       !GuestPtr<char>{res}.valid_range(4))
-    return STATUS_NOT_FOUND;
-  const std::string wanted = read_guest_string(c.base, name, 8);
+    return false;
   const uint32_t size = *reinterpret_cast<const be<uint32_t>*>(c.base + res);
   const uint32_t entries = size >= 4 ? (size - 4) / 16 : 0;
-  if (!GuestPtr<char>{res}.valid_range(4 + uint64_t{entries} * 16)) return STATUS_NOT_FOUND;
+  if (!GuestPtr<char>{res}.valid_range(4 + uint64_t{entries} * 16)) return false;
   for (uint32_t i = 0; i < entries; ++i) {
     const uint8_t* e = c.base + res + 4 + i * 16;
     const std::string n(reinterpret_cast<const char*>(e), strnlen(reinterpret_cast<const char*>(e), 8));
     if (n != wanted) continue;
-    put_u32(c, data_out, *reinterpret_cast<const be<uint32_t>*>(e + 8));
-    put_u32(c, size_out, *reinterpret_cast<const be<uint32_t>*>(e + 12));
-    return STATUS_SUCCESS;
+    address = *reinterpret_cast<const be<uint32_t>*>(e + 8);
+    bytes = *reinterpret_cast<const be<uint32_t>*>(e + 12);
+    return true;
   }
-  return STATUS_NOT_FOUND;
+  return false;
+}
+
+// XexGetModuleSection(module, name*, data_out*, size_out*): see find_resource. STATUS_INVALID_HANDLE for a module that is not
+// the executable, STATUS_NOT_FOUND for an unknown section.
+uint32_t XexGetModuleSection(GuestCall& c, uint32_t module, uint32_t name, U32Ptr data_out, U32Ptr size_out) {
+  if (module == 0 || !is_executable(module)) return STATUS_INVALID_HANDLE;
+  uint32_t address = 0, bytes = 0;
+  if (!find_resource(c, read_guest_string(c.base, name, 8), address, bytes)) return STATUS_NOT_FOUND;
+  put_u32(c, data_out, address);
+  put_u32(c, size_out, bytes);
+  return STATUS_SUCCESS;
+}
+
+// XamReadString(title (0: this one), id, language (0xFE: the console's), text*, size*, overlapped*): a text the title registered,
+// in UTF-16 with its NUL. *size: characters, in and out. No reference for it: read off the one call the game makes, for the
+// names of the leaderboards (docs/reverse-engineering/kernel-imports.md).
+uint32_t XamReadString(GuestCall& c, uint32_t title, uint64_t id, uint32_t language, uint32_t text, U32Ptr size,
+                       uint32_t overlapped) {
+  constexpr uint32_t kConsoleLanguage = 0xFE;
+  if (!size.valid_range(4)) return kErrorInvalidParameter;
+  uint32_t address = 0, bytes = 0, result = ERROR_NOT_FOUND, length = 0;
+  std::optional<std::u16string> s;
+  char name[9];
+  std::snprintf(name, sizeof name, "%08X", XamGetCurrentTitleId());
+  if ((title == 0 || title == XamGetCurrentTitleId()) && id <= 0xFFFF && find_resource(c, name, address, bytes) &&
+      GuestPtr<uint8_t>{address}.valid_range(bytes))
+    s = title_string({c.base + address, bytes}, language == kConsoleLanguage ? XGetLanguage() : language,
+                     static_cast<uint16_t>(id));
+  if (s) {
+    const uint32_t room = *size.get(c.base);
+    length = static_cast<uint32_t>(s->size()) + 1;
+    put_u32(c, size, length);
+    result = room < length ? ERROR_INSUFFICIENT_BUFFER : ERROR_SUCCESS;
+    if (result == ERROR_SUCCESS) {
+      if (!GuestPtr<uint8_t>{text}.valid_range(uint64_t{length} * 2)) return kErrorInvalidParameter;
+      auto* out = reinterpret_cast<be<uint16_t>*>(c.base + text);
+      for (uint32_t i = 0; i < length; ++i) out[i] = i + 1 < length ? static_cast<uint16_t>((*s)[i]) : uint16_t{0};
+    }
+  }
+  if (overlapped == 0) return result;
+  complete_overlapped(overlapped, result, length);
+  return ERROR_IO_PENDING;
 }
 
 // XexGetProcedureAddress(module, ordinal, out*): the thunk of `ordinal` in a system module (see the file note).
@@ -201,6 +246,7 @@ LR_KERNEL(XexGetModuleSection);
 LR_KERNEL(XexGetProcedureAddress);
 LR_KERNEL(XexLoadImage);
 LR_KERNEL(XexUnloadImage);
+LR_KERNEL(XamReadString);
 LR_KERNEL(XamGetExecutionId);
 LR_KERNEL(XamLoaderGetLaunchDataSize);
 LR_KERNEL(XamLoaderGetLaunchData);

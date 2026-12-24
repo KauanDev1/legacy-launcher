@@ -50,6 +50,18 @@ TEST_CASE("unregistered import is missing", "[unit]") {
   CHECK(e.fn == nullptr);
 }
 
+TEST_CASE("a missing service of the console answers that it failed", "[unit]") {
+  for (const char* name : {"XamLrNever", "NetDll_LrNever", "XMsgLrNever"}) {
+    const ImportEntry e = find_import(name);
+    CHECK(e.state == ImportState::Missing);
+    REQUIRE(e.fn != nullptr);
+    trace(name);
+    GuestCall c;
+    e.fn(c);
+    CHECK(c.ret_gpr == 0x65Bu);
+  }
+}
+
 TEST_CASE("register_import records state and function", "[unit]") {
   register_import("LrTestDirect", ImportState::Implemented, [](GuestCall& c) { c.ret_gpr = 7; });
   const ImportEntry e = find_import("LrTestDirect");

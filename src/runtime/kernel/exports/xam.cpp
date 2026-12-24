@@ -569,6 +569,21 @@ uint32_t XamUserCreateAchievementEnumerator(GuestCall& c, uint32_t /*title_id*/,
   return ERROR_SUCCESS;
 }
 
+// XamUserCreateStatsEnumerator(title_id, how, pivot, rows, view_count, views*, buffer_size*, handle*): the leaderboards live in
+// the service; here every one of them is empty.
+uint32_t XamUserCreateStatsEnumerator(GuestCall& c, uint32_t /*title_id*/, uint32_t /*how*/, uint64_t /*pivot*/, uint32_t rows,
+                                      uint32_t view_count, uint32_t /*views*/, U32Ptr buffer_size, U32Ptr handle_out) {
+  constexpr uint32_t kResults = 8, kView = 0x18, kRow = 0x30, kMostRows = 100, kMostViews = 5;
+  if (!handle_out.valid_range(4) || rows == 0 || rows > kMostRows || view_count == 0 || view_count > kMostViews)
+    return ERROR_INVALID_PARAMETER;
+  const uint32_t size = kResults + view_count * (kView + rows * kRow);
+  auto r = create_enumerator(size, 1, {});
+  if (!r) return ERROR_FUNCTION_FAILED;
+  put(c, buffer_size, size);
+  put(c, handle_out, r.value());
+  return ERROR_SUCCESS;
+}
+
 // --- UI, input and audio probes ---------------------------------------------------------------------------------
 
 // XamShowDirtyDiscErrorUI(user_index): the title gave up on a disc read; on the console this never returns.
@@ -602,7 +617,7 @@ LR_KERNEL(XamUserCreateAchievementEnumerator);
 // Players the local user cannot know (no LIVE) and what LIVE keeps about them.
 LR_KERNEL(XamUserGetIndexFromXUID);
 LR_KERNEL(XamUserAreUsersFriends);
-LR_KERNEL_STUB(XamUserCreateStatsEnumerator, ERROR_FUNCTION_FAILED);   // leaderboards
+LR_KERNEL(XamUserCreateStatsEnumerator);
 LR_KERNEL_STUB(XamUserGetMembershipTierFromXUID, 0);                   // no membership
 LR_KERNEL_STUB(XamUserGetOnlineCountryFromXUID, 0);                    // unknown
 LR_KERNEL_STUB(XamVoiceIsActiveProcess, 0);  // voice chat is not active in this process (offline, no voice)

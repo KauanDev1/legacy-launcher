@@ -140,6 +140,14 @@ TEST_CASE("enumerator returns items then no more files", "[unit][kernel][xam]") 
     CHECK(f.call("XamEnumerate", rd(f, out), 0u, buf, 0x48u, count, 0u) == ERROR_NO_MORE_FILES);
     CHECK(f.call("XamUserCreateAchievementEnumerator", 0u, 4u, 0ull, 0x20u, 0u, 2u, size, out) == ERROR_INVALID_PARAMETER);
   }
+  SECTION("XamUserCreateStatsEnumerator: empty leaderboards") {
+    const uint32_t size = f.alloc(4), out = f.alloc(4);
+    // (title_id, how, pivot, rows, view_count, views*, buffer_size*, handle*)
+    REQUIRE(f.call("XamUserCreateStatsEnumerator", 0u, 1u, kLocalXuid, 10u, 1u, buf, size, out) == ERROR_SUCCESS);
+    CHECK(rd(f, size) >= 8u);
+    CHECK(f.call("XamEnumerate", rd(f, out), 0u, buf, rd(f, size), count, 0u) == ERROR_NO_MORE_FILES);
+    CHECK(f.call("XamUserCreateStatsEnumerator", 0u, 1u, kLocalXuid, 0u, 1u, buf, size, out) == ERROR_INVALID_PARAMETER);
+  }
   SECTION("XamContentCreateEnumerator: no content") {
     const uint32_t size = f.alloc(4), out = f.alloc(4);
     // (user_index, device_id, content_type, content_flags, max_count, buffer_size*, handle*)

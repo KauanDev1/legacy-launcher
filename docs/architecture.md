@@ -529,6 +529,15 @@ estrutura, são registradas como `stub` (`LR_KERNEL_STUB` ou `LR_KERNEL_STUB_FN`
   `NetDll_XNetGetEthernetLinkStatus` 0 (sem link), `XamBackgroundDownloadSetMode` aceita qualquer modo e `XamBackgroundDownloadGetMode` responde 0 (Tarefa 22 do M3). `XamIsUIActive` 0, `XNotifyPositionUI` no-op,
   `XAudioGetSpeakerConfig` estéreo (`0x00010001`) e
   `XamShowDirtyDiscErrorUI` encerra com `guest_fatal("dirty disc")` (saída 5).
+- **Rede local** (`runtime/net/lan.h`, `kernel/online.h`, `kernel/sockets.h`, `runtime/lan_play.h`): o que era a LIVE para o
+  jogo passa pela rede local. `net::Lan` acha os outros jogos (UDP 36360, anúncio na rede), leva os datagramas do convidado,
+  os convites e a pergunta "posso entrar?" (mundo cheio, nick em uso). `Sockets` são os sockets de datagrama do jogo, com
+  portas que são só números. `Online` é a identidade (XUID do dono fixo, o do visitante tirado do nick), as sessões
+  (`exports/session.cpp`, `exports/msg.cpp`) e o convite aceito. `LanPlay` faz as perguntas ao jogador na sua thread. Liga
+  com a janela; sem janela, só com `--lan`. Sem `Online::connect` não há rede nenhuma. Desenho completo:
+  `docs/superpowers/specs/2026-12-24-lan-play-design.md`.
+- **Serviço que falta:** uma importação `Xam*`, `XMsg*` ou `NetDll_*` sem implementação responde `ERROR_FUNCTION_FAILED` e avisa
+  uma vez no registro (`registry.cpp`); só as do próprio kernel encerram o jogo com 3. Fechar perderia o que o jogador fez.
 - **Entrada** (`runtime/kernel/input.h`, `exports/input.cpp`): um controle virtual no usuário 0, de `Kernel::input()`. Com
   janela, `HostInput` (`main.cpp`) o alimenta com o teclado, o mouse e um controle físico do SDL, somados, como manda
   `common/controls.h` (o arquivo que o launcher edita) (a tabela está

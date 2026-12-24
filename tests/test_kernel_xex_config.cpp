@@ -12,6 +12,7 @@
 #include "formats/xex2.h"
 #include "runtime/be.h"
 #include "runtime/kernel/status.h"
+#include "runtime/kernel/title_strings.h"
 #include "runtime/kernel/variables.h"
 #include "runtime/loader.h"
 #include "support/kernel_fixture.h"
@@ -245,4 +246,65 @@ TEST_CASE("XeCryptRandom fills the buffer", "[unit][kernel][crypto]") {
   bool nonzero = false;
   for (int i = 0; i < 64; ++i) nonzero |= *f.mem.translate<uint8_t>(buf + static_cast<uint32_t>(i)) != 0;
   CHECK(nonzero);
+}
+
+namespace {
+
+// A resource with one text table per language: {language, {id, text}...}.
+std::vector<uint8_t> texts(const std::vector<std::pair<uint32_t, std::vector<std::pair<uint16_t, std::string>>>>& tables) {
+  std::vector<uint8_t> out, data;
+  const auto p16 = [](std::vector<uint8_t>& v, uint32_t x) { v.push_back(static_cast<uint8_t>(x >> 8)), v.push_back(static_cast<uint8_t>(x)); };
+  const auto p32 = [&](std::vector<uint8_t>& v, uint32_t x) { p16(v, x >> 16), p16(v, x & 0xFFFF); };
+  const auto count = static_cast<uint32_t>(tables.size());
+  for (const uint32_t x : {0x58444246u, 0x10000u, count + 2, count, 1u, 0u}) p32(out, x);
+  for (const auto& [language, entries] : tables) {
+    std::vector<uint8_t> t;
+    for (const uint32_t x : {0x58535452u, 1u, 0u}) p32(t, x);
+    p16(t, static_cast<uint32_t>(entries.size()));
+    for (const auto& [id, text] : entries) {
+      p16(t, id), p16(t, static_cast<uint32_t>(text.size()));
+      t.insert(t.end(), text.begin(), text.end());
+    }
+    p16(out, 3), p32(out, 0), p32(out, language), p32(out, static_cast<uint32_t>(data.size())), p32(out, static_cast<uint32_t>(t.size()));
+    data.insert(data.end(), t.begin(), t.end());
+  }
+  out.resize(out.size() + 2 * 18 + 8);  // room for two more entries, and one free block
+  out.insert(out.end(), data.begin(), data.end());
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a title's texts are read by language, in English when it is not there", "[unit][kernel]") {
+  const auto d = texts({{1, {{7, "Kills"}, {0x2CB, "Mining"}}}, {9, {{0x2CB, "Mineração"}, {8, "\xF0\x9F\x90\x94"}, {9, "a\xC3"}}}});
+  CHECK(title_string(d, 9, 0x2CB) == u"Mineração");
+  CHECK(title_string(d, 9, 7) == u"Kills");
+  CHECK(title_string(d, 4, 0x2CB) == u"Mining");
+  CHECK(title_string(d, 9, 8) == u"\U0001F414");
+  CHECK(title_string(d, 9, 9) == u"a\uFFFD");
+  CHECK_FALSE(title_string(d, 9, 99).has_value());
+  for (size_t n = 0; n < d.size(); ++n) (void)title_string(std::span(d).first(n), 9, 0x2CB);  // cut anywhere: no reading past it
+}
+
+TEST_CASE("XamReadString gives a text of the title in the console's language", "[unit][kernel]") {
+  KernelFixture f;
+  const auto d = texts({{1, {{0x2CB, "Mining"}}}});
+  const uint32_t data = put_bytes(f, {d.begin(), d.end()}), header = f.alloc(0x40), text = f.alloc(32), size = f.alloc(4);
+  const auto put = [&](uint32_t a, uint32_t v) { *f.mem.translate<be<uint32_t>>(a) = v; };
+  put(header + 0x14, 1), put(header + 0x18, 0x2FF), put(header + 0x1C, 0x20);  // one header field: the resources
+  put(header + 0x20, 20);
+  std::memcpy(f.mem.translate<char>(header + 0x24), "584111F7", 8);
+  put(header + 0x2C, data), put(header + 0x30, static_cast<uint32_t>(d.size()));
+  lr::kernel::kernel().set_executable_module(0x80001000, header);
+
+  put(size, 16);
+  CHECK(f.call("XamReadString", 0u, uint64_t{0x2CB}, 0xFEu, text, size, 0u) == 0);
+  CHECK(u32(f, size) == 7);
+  CHECK(u32(f, text) == 0x004D0069u);         // "Mi"
+  CHECK(u32(f, text + 8) == 0x006E0067u);     // "ng"
+  CHECK(u32(f, text + 12) >> 16 == 0);        // and the end
+  put(size, 6);
+  CHECK(f.call("XamReadString", 0u, uint64_t{0x2CB}, 0xFEu, text, size, 0u) == ERROR_INSUFFICIENT_BUFFER);
+  CHECK(u32(f, size) == 7);
+  CHECK(f.call("XamReadString", 0u, uint64_t{1}, 0xFEu, text, size, 0u) == ERROR_NOT_FOUND);
 }
